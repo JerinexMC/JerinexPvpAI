@@ -12,15 +12,13 @@ import java.util.UUID;
 
 public final class BotManager {
     private static final Map<UUID, BotState> BOTS = new LinkedHashMap<>();
-
     private BotManager() {}
 
     public static BotState spawn(ServerPlayer owner, String name) {
-        ServerLevel level = owner.serverLevel();
+        ServerLevel level = (ServerLevel) owner.level();
         String safeName = sanitizeName(name);
         UUID id = UUID.randomUUID();
-        GameProfile profile = new GameProfile(id, safeName);
-        JerinexBot bot = new JerinexBot(level, profile, safeName);
+        JerinexBot bot = new JerinexBot(level, new GameProfile(id, safeName), safeName);
         bot.setPos(owner.getX() + 1.25, owner.getY(), owner.getZ() + 0.5);
         bot.setYRot(owner.getYRot());
         bot.setXRot(owner.getXRot());
@@ -39,33 +37,27 @@ public final class BotManager {
 
     public static void remove(BotState state) {
         BOTS.remove(state.id());
-        state.entity().serverLevel().removePlayerImmediately(
-            state.entity(), Entity.RemovalReason.DISCARDED
-        );
+        ((ServerLevel) state.entity().level()).removePlayerImmediately(
+            state.entity(), Entity.RemovalReason.DISCARDED);
     }
 
     public static int removeAll() {
         int count = BOTS.size();
-        for (BotState state : BOTS.values().toArray(BotState[]::new)) {
-            remove(state);
-        }
+        for (BotState state : BOTS.values().toArray(BotState[]::new)) remove(state);
         return count;
     }
 
     public static BotState find(String name) {
         return BOTS.values().stream()
-            .filter(state -> state.entity().getBotName().equalsIgnoreCase(name))
+            .filter(s -> s.entity().getBotName().equalsIgnoreCase(name))
             .findFirst().orElse(null);
     }
 
-    public static Collection<BotState> all() {
-        return BOTS.values();
-    }
+    public static Collection<BotState> all() { return BOTS.values(); }
 
-    public static String sanitizeName(String name) {
+    private static String sanitizeName(String name) {
         String cleaned = name.replaceAll("[^A-Za-z0-9_]", "");
-        if (cleaned.isBlank()) throw new IllegalArgumentException("Bot name must contain letters, numbers, or underscores.");
-        if (cleaned.length() > 16) cleaned = cleaned.substring(0, 16);
-        return cleaned;
+        if (cleaned.isBlank()) throw new IllegalArgumentException("Name must use letters, numbers, or underscores.");
+        return cleaned.substring(0, Math.min(16, cleaned.length()));
     }
 }
