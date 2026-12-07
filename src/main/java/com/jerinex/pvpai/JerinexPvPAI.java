@@ -1,7 +1,6 @@
 package com.jerinex.pvpai;
 
-import com.jerinex.pvpai.bot.BotTicker;
-import com.jerinex.pvpai.command.BotCommand;
+import com.jerinex.pvpai.compat.JerinexCommandCompat;
 import net.fabricmc.api.ModInitializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,8 +11,7 @@ public final class JerinexPvPAI implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        BotCommand.register();
-        BotTicker.register();
-        LOGGER.info("JerinexPvPAI initialized.");
+        JerinexCommandCompat.register();
+        LOGGER.info("JerinexPvPAI initialized. Upstream PvP Bot is bundled; /bot redirects to /pvpbot.");
     }
 }
