@@ -1,38 +1,39 @@
 # JerinexPvPAI
 
-Original Fabric PvP bot mod for Minecraft **1.21.11**.
+A Fabric 1.21.11 compatibility package for **Stepan1411's PvP Bot v0.0.15**, bundled as a nested Fabric mod, with Jerinex branding and the preferred `/bot` command alias.
+
+## Included upstream features
+
+The upstream mod provides the complete bot system: spawning and mass spawning, combat AI, sword/axe/bow/crossbow/mace combat, crystal PvP, anchor PvP, shields, potions, food, totems, automatic equipment, navigation, factions, kits, paths, settings, and bot persistence.
+
+## Commands
+
+Use `/bot` as the alias for the complete upstream `/pvpbot` command tree. The original `/pvpbot` command remains available too.
+
+Examples:
+- `/bot spawn`
+- `/bot spawn <name>`
+- `/bot bot-management list`
+- `/bot bot-management attack <bot> <target>`
+- `/bot settings`
+- `/bot faction`
+- `/bot kit`
+- `/bot path`
+
+Refer to the [upstream command documentation](https://github.com/Stepan1411/pvp-bot-fabric/wiki) for the complete command list.
 
 ## Requirements
 
-- Java 21 JDK
-- Gradle 9.x (CI uses the Gradle setup action)
-- Minecraft 1.21.11
-- Fabric Loader 0.18.1+
-- Fabric API 0.141.1+1.21.11
+- Minecraft Java 1.21.11
+- Java 21
+- Fabric Loader 0.18.4+
+- Fabric API 0.141.3+1.21.11
+- HeroBot (required by the upstream PvP Bot mod)
 
-## Build
+The upstream v0.0.15 jar is downloaded during the GitHub Actions build and packaged inside JerinexPvPAI as a nested Fabric mod. You install the resulting JerinexPvPAI jar plus HeroBot; you do not need to install the upstream PvP Bot jar separately.
 
-```bash
-gradle build
-```
+## Attribution and license
 
-The remapped mod JAR is created in `build/libs/`.
+The bundled PvP Bot v0.0.15 is by **Stepan1411** and its source repository includes the [Unlicense](https://unlicense.org/). Its original mod metadata and license are retained inside the nested jar. JerinexPvPAI adds the command compatibility layer and packaging.
 
-## Current Stage
-
-Stage 1: project foundation.
-
-- Fabric mod metadata and common initializer
-- `/bot` root command and `/bot help`
-- Java 21 / Gradle / Fabric Loom build configuration
-- GitHub Actions build workflow
-
-Bot spawning and AI are intentionally not implemented yet. They will be added in later stages with separate classes and tests.
-
-## Design rules
-
-- One Fabric mod, not a Paper/Bukkit plugin.
-- Supports client and dedicated-server environments.
-- Keep client-only code separate from common/server-safe code.
-- Split features into focused classes; avoid giant all-in-one Java files.
-- Do not mark a feature complete until it has been built and tested in-game.
+Upstream: https://github.com/Stepan1411/pvp-bot-fabric
