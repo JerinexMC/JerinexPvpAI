@@ -2,70 +2,50 @@ plugins {
     id 'net.fabricmc.fabric-loom-remap' version "${loom_version}"
     id 'maven-publish'
 }
-
 version = project.mod_version
 group = project.maven_group
-
-base {
-    archivesName = project.archives_base_name
+base { archivesName = project.archives_base_name }
+loom {
+    splitEnvironmentSourceSets()
+    mods {
+        "jerinexpvpai" {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
 }
-
 repositories {
     maven { url = 'https://maven.fabricmc.net/' }
     mavenCentral()
+    maven { url = 'https://jitpack.io' }
+    maven {
+        url = 'https://api.modrinth.com/maven'
+        content { includeGroup "maven.modrinth" }
+    }
 }
-
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    mappings loom.officialMojangMappings()
+    mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 }
-
-def nestedModsDir = layout.buildDirectory.dir("generated/nested-mods")
-def pvpBotJar = nestedModsDir.map { it.file("PVP_bot-0.0.15.jar") }
-
-tasks.register("downloadPvpBot") {
-    outputs.file(pvpBotJar)
-    doLast {
-        def outputFile = pvpBotJar.get().asFile
-        outputFile.parentFile.mkdirs()
-        def sourceUrl = new URL("https://raw.githubusercontent.com/Stepan1411/pvp-bot-fabric/v0.0.15/build/libs/PVP_bot-0.0.15.jar")
-        sourceUrl.withInputStream { input ->
-            outputFile.withOutputStream { output -> output << input }
-        }
-        logger.lifecycle("Bundled upstream PvP Bot v0.0.15: ${outputFile}")
-    }
-}
-
 processResources {
     inputs.property "version", project.version
-    filesMatching("fabric.mod.json") {
-        expand "version": project.version
-    }
+    filesMatching("fabric.mod.json") { expand "version": project.version }
 }
-
 tasks.withType(JavaCompile).configureEach {
     options.release = 21
     options.encoding = 'UTF-8'
 }
-
 java {
     withSourcesJar()
     sourceCompatibility = JavaVersion.VERSION_21
     targetCompatibility = JavaVersion.VERSION_21
 }
-
 tasks.named("jar") {
-    dependsOn tasks.named("downloadPvpBot")
-    from(pvpBotJar) {
-        into "META-INF/jars"
-    }
-    from("LICENSE") {
-        rename { "${it}_${project.archives_base_name}" }
-    }
+    from("LICENSE") { rename { "${it}_${project.archives_base_name}" } }
+    from("LICENSE_STEPAN1411") { rename { "${it}_Stepan1411" } }
 }
-
 publishing {
     publications {
         create("mavenJava", MavenPublication) {
