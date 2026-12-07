@@ -8,23 +8,19 @@ public final class BotBrain {
 
     public static void tick(BotState state) {
         if (state.entity().isRemoved() || !state.entity().isAlive()) return;
-
         ServerPlayer target = state.target();
         if (target == null || !target.isAlive()
-            || target.serverLevel() != state.entity().serverLevel()) {
+            || target.level() != state.entity().level()) {
             state.setAttacking(false);
             state.setFollowing(false);
             state.setTarget(null);
             return;
         }
-
-        if (state.attacking()) {
-            BotCombat.tick(state);
-        } else if (state.following()) {
+        if (state.attacking()) BotCombat.tick(state);
+        else if (state.following()) {
             BotMovement.face(state, target);
-            if (BotMovement.distanceSquared(state, target) > 2.25) {
+            if (BotMovement.distanceSquared(state, target) > 2.25)
                 BotMovement.approach(state, target);
-            }
         }
     }
 }
