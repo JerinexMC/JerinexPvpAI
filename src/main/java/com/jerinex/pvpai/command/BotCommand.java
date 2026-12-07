@@ -70,7 +70,7 @@ public final class BotCommand {
                                 state.setAttacking(true);
                                 state.setAttackCooldown(0);
                                 context.getSource().sendSuccess(
-                                    () -> Component.literal(state.entity().getBotName() + " is attacking " + target.getGameProfile().getName() + "."),
+                                    () -> Component.literal(state.entity().getBotName() + " is attacking " + target.getGameProfile().name() + "."),
                                     false);
                                 return Command.SINGLE_SUCCESS;
                             }))))
@@ -86,7 +86,7 @@ public final class BotCommand {
                                 state.setAttacking(false);
                                 state.setFollowing(true);
                                 context.getSource().sendSuccess(
-                                    () -> Component.literal(state.entity().getBotName() + " is following " + target.getGameProfile().getName() + "."),
+                                    () -> Component.literal(state.entity().getBotName() + " is following " + target.getGameProfile().name() + "."),
                                     false);
                                 return Command.SINGLE_SUCCESS;
                             }))))
