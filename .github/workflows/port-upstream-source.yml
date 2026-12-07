@@ -1,0 +1,202 @@
+name: Port Stepan PvP Bot source into JerinexPvPAI
+
+on:
+  push:
+    paths:
+      - ".github/workflows/port-upstream-source.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  port-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.2"
+      - name: Copy source and build
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, shutil, urllib.request, zipfile, io
+          root = pathlib.Path(".")
+          url = "https://github.com/Stepan1411/pvp-bot-fabric/archive/refs/tags/v0.0.15.zip"
+          with urllib.request.urlopen(url, timeout=90) as response:
+              archive = zipfile.ZipFile(io.BytesIO(response.read()))
+          temp = pathlib.Path("/tmp/stepan-source")
+          temp.mkdir(parents=True, exist_ok=True)
+          archive.extractall(temp)
+          upstream = temp / "pvp-bot-fabric-0.0.15"
+
+          old = root / "src/main/java/com/jerinex/pvpai"
+          if old.exists():
+              legacy = root / "src/legacy/java/com/jerinex/pvpai"
+              legacy.parent.mkdir(parents=True, exist_ok=True)
+              if legacy.exists():
+                  shutil.rmtree(legacy)
+              shutil.move(str(old), str(legacy))
+
+          for source_set in ("main", "client"):
+              src = upstream / "src" / source_set / "java"
+              if src.exists():
+                  dst = root / "src" / source_set / "java"
+                  dst.mkdir(parents=True, exist_ok=True)
+                  shutil.copytree(src, dst, dirs_exist_ok=True)
+              src = upstream / "src" / source_set / "resources"
+              if src.exists():
+                  dst = root / "src" / source_set / "resources"
+                  dst.mkdir(parents=True, exist_ok=True)
+                  shutil.copytree(src, dst, dirs_exist_ok=True)
+
+          command_file = root / "src/main/java/org/stepan1411/pvp_bot/command/BotCommand.java"
+          command = command_file.read_text(encoding="utf-8")
+          old_sig = '    public static void register(CommandDispatcher<ServerCommandSource> dispatcher) {\n        dispatcher.register(cmd("pvpbot", "PvP Bot control")'
+          new_sig = ('    public static void register(CommandDispatcher<ServerCommandSource> dispatcher) {\n'
+                     '        registerRoot(dispatcher, "pvpbot");\n'
+                     '        registerRoot(dispatcher, "bot");\n'
+                     '    }\n\n'
+                     '    private static void registerRoot(CommandDispatcher<ServerCommandSource> dispatcher, String rootLiteral) {\n'
+                     '        dispatcher.register(cmd(rootLiteral, "PvP Bot control")')
+          if old_sig not in command:
+              raise SystemExit("Expected upstream command registration was not found; refusing partial port.")
+          command_file.write_text(command.replace(old_sig, new_sig, 1), encoding="utf-8")
+
+          own_pkg = root / "src/main/java/com/jerinex/pvpai"
+          own_pkg.mkdir(parents=True, exist_ok=True)
+          (own_pkg / "JerinexPvPAI.java").write_text("""package com.jerinex.pvpai;
+
+          import net.fabricmc.api.ModInitializer;
+          import org.slf4j.Logger;
+          import org.slf4j.LoggerFactory;
+
+          public final class JerinexPvPAI implements ModInitializer {
+              public static final String MOD_ID = "jerinexpvpai";
+              public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+              @Override
+              public void onInitialize() {
+                  LOGGER.info("JerinexPvPAI source port loaded. Commands: /bot and /pvpbot.");
+              }
+          }
+          """.replace("          ", ""), encoding="utf-8")
+
+          metadata_path = root / "src/main/resources/fabric.mod.json"
+          metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+          metadata["id"] = "jerinexpvpai"
+          metadata["name"] = "JerinexPvPAI"
+          metadata["version"] = "${version}"
+          metadata["description"] = "Editable source port of Stepan1411 PvP Bot v0.0.15 with Jerinex /bot command support."
+          metadata["authors"] = ["JerinexMC", "Stepan1411"]
+          metadata["contact"] = {"sources":"https://github.com/JerinexMC/JerinexPvpAI","upstream":"https://github.com/Stepan1411/pvp-bot-fabric"}
+          metadata["entrypoints"]["main"] = ["com.jerinex.pvpai.JerinexPvPAI","org.stepan1411.pvp_bot.Pvp_bot"]
+          metadata["depends"]["minecraft"] = "1.21.11"
+          metadata["depends"]["fabricloader"] = ">=0.18.1"
+          metadata["depends"]["herobot"] = "*"
+          metadata.pop("jars", None)
+          metadata_path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+
+          shutil.copy2(upstream / "LICENSE", root / "LICENSE_STEPAN1411")
+          props = root / "gradle.properties"
+          p = props.read_text(encoding="utf-8")
+          if "yarn_mappings=" not in p:
+              p += "\nyarn_mappings=1.21.11+build.1\n"
+          props.write_text(p, encoding="utf-8")
+
+          gradle = """plugins {
+              id 'net.fabricmc.fabric-loom-remap' version "${loom_version}"
+              id 'maven-publish'
+          }
+          version = project.mod_version
+          group = project.maven_group
+          base { archivesName = project.archives_base_name }
+          loom {
+              splitEnvironmentSourceSets()
+              mods {
+                  "jerinexpvpai" {
+                      sourceSet sourceSets.main
+                      sourceSet sourceSets.client
+                  }
+              }
+          }
+          repositories {
+              maven { url = 'https://maven.fabricmc.net/' }
+              mavenCentral()
+              maven { url = 'https://jitpack.io' }
+              maven {
+                  url = 'https://api.modrinth.com/maven'
+                  content { includeGroup "maven.modrinth" }
+              }
+          }
+          dependencies {
+              minecraft "com.mojang:minecraft:${project.minecraft_version}"
+              mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
+              modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+              modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+          }
+          processResources {
+              inputs.property "version", project.version
+              filesMatching("fabric.mod.json") { expand "version": project.version }
+          }
+          tasks.withType(JavaCompile).configureEach {
+              options.release = 21
+              options.encoding = 'UTF-8'
+          }
+          java {
+              withSourcesJar()
+              sourceCompatibility = JavaVersion.VERSION_21
+              targetCompatibility = JavaVersion.VERSION_21
+          }
+          tasks.named("jar") {
+              from("LICENSE") { rename { "${it}_${project.archives_base_name}" } }
+              from("LICENSE_STEPAN1411") { rename { "${it}_Stepan1411" } }
+          }
+          publishing {
+              publications {
+                  create("mavenJava", MavenPublication) {
+                      artifactId = project.archives_base_name
+                      from components.java
+                  }
+              }
+          }
+          """
+          (root / "build.gradle").write_text(gradle, encoding="utf-8")
+
+          readme = """# JerinexPvPAI
+
+          Editable Fabric 1.21.11 source port based on Stepan1411's PvP Bot v0.0.15.
+
+          ## Commands
+          - /bot ... — Jerinex command root.
+          - /pvpbot ... — original upstream command root.
+
+          ## Included source
+          Upstream main and client Java sources are copied into this repository, not hidden in a nested JAR. Combat, crystal PvP, anchor PvP, equipment, settings, navigation, factions, networking, statistics, and the full command implementation are directly editable.
+
+          ## Requirements
+          - Minecraft 1.21.11
+          - Fabric Loader 0.18.4+
+          - Fabric API 0.141.3+
+          - HeroBot
+
+          ## Attribution
+          PvP Bot source is from https://github.com/Stepan1411/pvp-bot-fabric, tag v0.0.15, by Stepan1411. The upstream LICENSE file is included as LICENSE_STEPAN1411. Jerinex compatibility changes and the /bot command alias are maintained in this repository.
+          """
+          (root / "README.md").write_text(readme, encoding="utf-8")
+          print("Main Java:", len(list((root / "src/main/java/org/stepan1411").rglob("*.java"))))
+          print("Client Java:", len(list((root / "src/client/java").rglob("*.java"))))
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Port complete PvP Bot v0.0.15 source into JerinexPvPAI"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+          gradle build
