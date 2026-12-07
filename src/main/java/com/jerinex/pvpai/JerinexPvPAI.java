@@ -12,8 +12,8 @@ public final class JerinexPvPAI implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        BotTicker.register();
         BotCommand.register();
+        BotTicker.register();
         LOGGER.info("JerinexPvPAI initialized.");
     }
 }
