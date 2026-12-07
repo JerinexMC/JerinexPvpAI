@@ -3,11 +3,17 @@
   "id": "jerinexpvpai",
   "version": "${version}",
   "name": "JerinexPvPAI",
-  "description": "An original Fabric PvP bot mod for Minecraft 1.21.11.",
-  "authors": ["JerinexMC"],
-  "contact": {},
-  "license": "All-Rights-Reserved",
+  "description": "Jerinex PvP AI compatibility package. Includes Stepan1411's PvP Bot v0.0.15 and adds the /bot command alias.",
+  "authors": ["JerinexMC", "Stepan1411"],
+  "contact": {
+    "sources": "https://github.com/JerinexMC/JerinexPvpAI",
+    "upstream": "https://github.com/Stepan1411/pvp-bot-fabric"
+  },
+  "license": "Unlicense",
   "environment": "*",
+  "jars": [
+    { "file": "META-INF/jars/PVP_bot-0.0.15.jar" }
+  ],
   "entrypoints": {
     "main": [
       "com.jerinex.pvpai.JerinexPvPAI"
@@ -17,6 +23,8 @@
     "fabricloader": ">=0.18.1",
     "minecraft": "1.21.11",
     "java": ">=21",
-    "fabric-api": "*"
+    "fabric-api": "*",
+    "herobot": "*",
+    "pvp_bot": "*"
   }
 }

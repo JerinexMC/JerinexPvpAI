@@ -11,7 +11,8 @@ base {
 }
 
 repositories {
-    // Fabric Loom provides the Minecraft and Fabric repositories.
+    maven { url = 'https://maven.fabricmc.net/' }
+    mavenCentral()
 }
 
 dependencies {
@@ -21,9 +22,24 @@ dependencies {
     modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 }
 
+def nestedModsDir = layout.buildDirectory.dir("generated/nested-mods")
+def pvpBotJar = nestedModsDir.map { it.file("PVP_bot-0.0.15.jar") }
+
+tasks.register("downloadPvpBot") {
+    outputs.file(pvpBotJar)
+    doLast {
+        def outputFile = pvpBotJar.get().asFile
+        outputFile.parentFile.mkdirs()
+        def sourceUrl = new URL("https://raw.githubusercontent.com/Stepan1411/pvp-bot-fabric/v0.0.15/build/libs/PVP_bot-0.0.15.jar")
+        sourceUrl.withInputStream { input ->
+            outputFile.withOutputStream { output -> output << input }
+        }
+        logger.lifecycle("Bundled upstream PvP Bot v0.0.15: ${outputFile}")
+    }
+}
+
 processResources {
     inputs.property "version", project.version
-
     filesMatching("fabric.mod.json") {
         expand "version": project.version
     }
@@ -40,7 +56,11 @@ java {
     targetCompatibility = JavaVersion.VERSION_21
 }
 
-jar {
+tasks.named("jar") {
+    dependsOn tasks.named("downloadPvpBot")
+    from(pvpBotJar) {
+        into "META-INF/jars"
+    }
     from("LICENSE") {
         rename { "${it}_${project.archives_base_name}" }
     }
