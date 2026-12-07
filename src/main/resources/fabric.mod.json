@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "jerinexpvpai",
+  "version": "${version}",
+  "name": "JerinexPvPAI",
+  "description": "An original Fabric PvP bot mod for Minecraft 1.21.11.",
+  "authors": ["JerinexMC"],
+  "contact": {},
+  "license": "All-Rights-Reserved",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.jerinex.pvpai.JerinexPvPAI"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.1",
+    "minecraft": "1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
