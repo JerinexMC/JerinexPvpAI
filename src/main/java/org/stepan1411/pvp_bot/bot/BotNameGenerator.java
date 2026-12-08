@@ -12,342 +12,98 @@ import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-
 public class BotNameGenerator {
-    
+
     private static final List<String> PREFIXES = new ArrayList<>();
     private static final List<String> SUFFIXES = new ArrayList<>();
     private static final Random random = new Random();
-    
 
     private static final String SPECIAL_NAMES_URL = "https://stepan1411.github.io/pvp-bot-fabric/special_names.json";
-    
 
     private static List<String> specialNames = new ArrayList<>();
     private static int spawnChance = 10;
     private static boolean specialNamesLoaded = false;
     private static long lastLoadTime = 0;
     private static final long RELOAD_INTERVAL = 60000;
-    
 
     private static final Pattern CAMEL_CASE = Pattern.compile("([A-Z][a-z0-9]+)");
-    
 
     private static final String[] BASE_NAMES = {
-        "AetherClaw", "BlazeRunner", "NetherScribe", "VoidCarver", "StoneVigil",
-        "HexaStrike", "CinderBlade", "FrostShard", "NightRavager", "WarpedSentinel",
-        "CrimsonBolt", "EchoMiner", "ShadowCrafter", "IronSpecter", "BlueTalon",
-        "CoreBreaker", "SilentObsidian", "EnderHarvester", "GhastSilencer", "LavaWalker",
-        "NullCaster", "RiftHunter", "DeepStrider", "BoneSpark", "PhantomTide",
-        "AncientSting", "SolarVortex", "HollowKnight", "PixelNomad", "DustReaver",
-        "AmberWarden", "FuryCrafter", "BedrockFang", "ThunderFloe", "DreadCircuit",
-        "QuartzStalker", "SkyboundRogue", "FallenCobalt", "ObsidianHornet", "RuneShatter",
-        "PrismFire", "VortexHermit", "Ashborne", "Netherling", "SilentCrux",
-        "EbonShade", "StormGlider", "IronWanderer", "WarpDiver", "StellarForge",
-        "GhostMire", "CobaltBreaker", "BlitzCraze", "ScarletPiercer", "FeralCircuit",
-        "DarklingRush", "CoreFrost", "MoltenCode", "SpireWalker", "EtherRune",
-        "GlassReaver", "DeltaCrafter", "DeepFang", "MistHowler", "CopperVandal",
-        "IronNova", "NightAggregate", "ScaledComet", "VileHarvester", "DustHopper",
-        "MarrowRush", "PhantomVerse", "NullShard", "WardenTamer", "PrimalSlicer",
-        "Stormborne", "GlintTracer", "FluxReaver", "ShadeWielder", "CliffJumper",
-        "AshenSickle", "HauntEdge", "SnareStrike", "CrimsonVoxel", "SlateBreaker",
-        "HuskRider", "Echolite", "VoidWalker", "SkyForge", "DarkBlade",
-        "ShadowWarden", "IronPhantom", "SkywardDrift", "EmberTalon", "ObsidianReaper",
-        "CrystalWisp", "ThunderHawk", "MoltenVeil", "DuskStrider", "AstralForge",
-        "GloomWeaver", "StormCaller", "AshenKnight", "FrozenOrb", "EnderHarbinger",
-        "QuartzSerpent", "LunarWraith", "InfernoSage", "DeepWarden", "MythicFlame",
-        "RuneBreaker", "SilentHowl", "SolarViper", "ChaosMender", "NeonSpectre",
-        "BlightFang", "ArcanePulse", "CrimsonDrake", "GalaxyRider", "MossWarden",
-        "PhantomEdge", "TwilightSeer", "VolcanicCore", "StarlitNomad", "BoneHarvester",
-        "CelestialWolf", "DarkenedSoul", "ElectricMoth", "FrostbiteKing", "GildedRaven",
-        "HollowCry", "IcyTempest", "JaggedSpire", "KarmaBlade", "LavaWhisper",
-        "MysticHound", "NovaStriker", "OblivionEye", "PlasmaFist", "QuillStorm",
-        "RiftWalker", "SableFury", "ToxicVein", "UmbralFlare", "ViperShade",
-        "WickedGale", "XenoBlade", "YawningVoid", "ZenithHawk", "AuroraSting",
-        "BasiliskGaze", "CursedFlame", "DreadedMaw", "EclipseWing", "FeralEcho",
-        "GhastlyGrin", "HollowSpine", "IgnisRook", "JaggedFang", "KrakenTide",
-        "LunarFang", "MoltenHeart", "NebulaFist", "OnyxScourge", "PolarClash",
-        "QuakeBeast", "RavenousGhost", "SanguineThorn", "TidalWraith", "UmberHowl",
-        "VermilionSoul", "WarpTalon", "XyloSpecter", "YmirFrost", "ZephyrBlade",
-        "AshbornRogue", "BloodiedCrest", "CipherWing", "DriftSoul", "EmberWing",
-        "Frostborne", "GloomRider", "HavocFang", "IroncladEye", "JinxedVeil",
-        "KoboldKing", "Lichborne", "MireWalker", "Netherborn", "ObsidianFang",
-        "PaleWarden", "QuillWing", "RimeStriker", "ScorchTalon", "ThornedSoul",
-        "UndyingGaze", "VexedSpirit", "WardenFlame", "XenonRider", "YewbowHunter",
-        "ZombieLord", "AegisFang", "BlightedEye", "CinderWing", "Doomsayer",
-        "EbonClaw", "Frostfang", "Galeborn", "HellfireSoul", "IceboundWarden",
-        "JaggedSoul", "Kingslayer", "LunarTide", "MagmaFist", "NightshadeEye",
-        "Oathbreaker", "PhoenixWing", "Quicksilver", "RuneWarden", "Skullcrusher",
-        "TombRaider", "UnseenHand", "Voidborn", "WitchingHour", "XiphosBlade",
-        "YellowFang", "ZealotSoul", "AstralClaw", "BlazingSoul", "CrimsonWing",
-        "DreadWarden", "EldritchEye", "Frostborn", "GrimReaper", "Hollowborn",
-        "InfernalEye", "JungleStalker", "Knightfall", "LichKing", "Moonshadow",
-        "NecroWarden", "Overseer", "Plaguebringer", "RavenQuill", "Shadowborn",
-        "Thunderborn", "UndeadKing", "VampireLord", "Winterborn", "Xenomorph",
-        "YoungPharaoh", "ZombieSlayer", "AncientWarden", "BlackenedSoul", "CursedWing",
-        "Deathbringer", "Eclipseborn", "FrostWarden", "Ghostwalker", "Hellborn",
-        "IceWarden", "Jackalope", "KillerBee", "Lunarborn", "MysticWarden",
-        "Nightborn", "Oblivionborn", "PoisonFang", "Runeborn", "SkeletonKing",
-        "TreantGuard", "UndyingSoul", "VileWarden", "Witherborn", "Xenowarden",
-        "YetiFang", "ZombieWarden", "AbyssalEye", "Bloodmoon", "CryptKeeper",
-        "Dragonborn", "Elderguard", "Firestarter", "Golemheart", "HydraFang",
-        "Ironborn", "JesterKing", "Krakenborn", "LightningSoul", "Manticore",
-        "Netherking", "OgreSmash", "Pandemonium", "Quakeborn", "Ragnarok",
-        "SerpentEye", "Titanborn", "UndyingFlame", "Valkyrie", "WarlockEye",
-        "Xenoborn", "Yggdrasil", "ZombieEye", "AlphaWolf", "BrutalFang",
-        "Chaosborn", "Doomsday", "EnchantedSoul", "Frostwolf", "GrimSoul",
-        "Hellhound", "Icefang", "Juggernaut", "KillerWhale", "Lichborn",
-        "Moonfang", "Necromancer", "OrcSlayer", "Phoenixborn", "Quillborn",
-        "RaptorClaw", "Shadowfang", "Thunderfang", "UndeadEye", "Viperborn",
-        "Witchborn", "Xenofang", "Yetiborn", "Zombieborn", "Aetherborn",
-        "Blazefang", "Cinderborn", "Darkborn", "Earthshaker", "Frostborn",
-        "GoblinKing", "HawkEye", "Ironfang", "JadeSoul", "Knightborn",
-        "Lionheart", "Magmaborn", "Nighteye", "OwlWarden", "PantherClaw",
-        "Quartzborn", "Ravenborn", "ScorpionTail", "TigerClaw", "UnicornHorn",
-        "VampireEye", "Wolfborn", "Xenoclaw", "Yakborn", "ZebraFang",
-        "AetherWing", "Blizzard", "CaveCrawler", "Dustborn", "Elfborn",
-        "Fireborn", "Giantborn", "HedgeWitch", "Iceborn", "Jellyfish",
-        "Kangaroo", "LeopardClaw", "MantisShrimp", "Nebulaborn", "OctopusKing",
-        "PenguinSlayer", "QuokkaSmile", "RhinoCharge", "SnakeCharmer", "TurtleShell",
-        "UmbraWing", "VultureEye", "WalrusTusk", "Xenowolf", "YakFang",
-        "ZombieTusk", "AetherFang", "BansheeWail", "CactusSpine", "DaisyChain",
-        "EagleEye", "Foxfire", "Gargoyle", "HoneyBadger", "IcicleSpear",
-        "JaguarClaw", "KoalaHug", "LemurLeap", "MoleDig", "NarwhalTusk",
-        "OstrichRun", "PeacockFeather", "QuailCall", "RaccoonBandit", "Seahorse",
-        "ToucanBeak", "UnicornTail", "ViperStrike", "WombatBurrow", "Xenobeak",
-        "YakHorn", "ZebraStripe", "AetherSoul", "BeetleShell", "CoralReef",
-        "DolphinLeap", "EmuSprint", "FlamingoLeg", "GeckoToe", "HamsterWheel",
-        "IguanaScale", "JellyfishSting", "KangarooHop", "LadybugSpot", "MeerkatWatch",
-        "NewtTail", "OrcaSong", "ParrotTalk", "QuetzalFeather", "RobinSong",
-        "SlothClimb", "TermiteMound", "UrchinSpine", "VultureScreech", "WhaleSong",
-        "Xenofin", "YakHoof", "ZebraHoof", "AetherEye", "BisonCharge",
-        "CheetahDash", "DeerAntler", "ElephantTusk", "FrogLeap", "GazelleRun",
-        "HippoYawn", "ImpalaJump", "JackalHowl", "Klipspringer", "LynxPounce",
-        "MooseAntler", "NumbatSnout", "OkapiStripe", "PumaPounce", "QuollBite",
-        "ReindeerHorn", "SkunkSpray", "TapirSnout", "UrialHorn", "VicunaWool",
-        "Wildebeest", "Xenohorn", "YakFur", "ZebuHump", "AetherHorn",
-        "BadgerClaw", "CougarRoar", "DingoHowl", "ElkAntler", "FalconDive",
-        "GrizzlyRoar", "HawkSwoop", "IbisBeak", "JaguarRoar", "Kinkajou",
-        "LeopardLeap", "ManateeFloat", "NarwhalSpear", "OtterSlide", "PangolinScale",
-        "QuailFeather", "Rattlesnake", "SalmonLeap", "TarsierEye", "UakariFace",
-        "VoleBurrow", "WallabyHop", "Xenotail", "YakTail", "ZorillaStink",
-        "EmberFox", "QuartzPike", "LunarDrift", "SolarFlare", "ObsidianEdge",
-		"PrismWarden", "StormCaller", "DustWalker", "MossGlider", "AshReaper",
-		"JadeViper", "OnyxHawk", "PearlDiver", "RubySlayer", "SapphireKnight",
-		"TopazHunter", "AmethystMage", "DiamondBack", "EmeraldEye", "GoldFang",
-		"SilverTail", "BronzeShield", "CopperWire", "TinSoldier", "LeadWeight",
-		"ZincCore", "NickelGear", "CobaltStar", "TitanFist", "SteelBone",
-		"ChromeWing", "PlasmaJet", "NeonGhost", "LaserBeam", "PhotonRay",
-		"QuantumLeap", "AtomicSpin", "NuclearWinter", "FusionCore", "FissionTrack",
-		"GravityWell", "BlackHole", "WhiteDwarf", "RedGiant", "BlueSupernova",
-		"GreenNebula", "PurpleVoid", "OrangeSunset", "YellowDawn", "PinkCloud",
-		"CyanRiver", "MagentaSky", "LimeForest", "TealOcean", "IndigoMountain",
-		"VioletValley", "ScarletDesert", "CoralReef", "TurquoiseLake", "MaroonCave",
-		"OliveGrove", "NavySea", "BeigeSand", "IvoryTower", "CharcoalPit",
-		"SlateRoof", "RustPipe", "MintLeaf", "PeachSkin", "PlumTree",
-		"BerryBush", "GrapeVine", "AppleSeed", "CherryBlossom", "LemonZest",
-		"OrangePeel", "BananaSplit", "KiwiFruit", "MelonSlice", "PumpkinPie",
-		"CookieJar", "CakeWalk", "CandyCrush", "SugarRush", "SaltRock",
-		"PepperMill", "SpiceRoute", "HerbGarden", "RootCellar", "StemCell",
-		"LeafBlower", "BranchOut", "TrunkLine", "BarkBit", "SapFlow",
-		"ResinDrop", "PitchBlack", "TarPit", "OilSpill", "GasMask",
-		"CoalMine", "IronOre", "GoldNugget", "DiamondGem", "EmeraldStone",
-		"LapisLazuli", "RedstoneDust", "QuartzBlock", "NetheriteIngot", "AncientDebris",
-		"CryingObsidian", "RespawnAnchor", "LodestoneCompass", "SmithingTable", "FletchingTable",
-		"CartographyTable", "GrindstoneWheel", "StonecutterSaw", "LoomWeaver", "ComposterBin",
-		"BarrelStore", "SmokerCook", "BlastFurnace", "CampfireLog", "SoulFire",
-		"LanternLight", "TorchFlame", "SeaPickle", "GlowBerries", "GlowSquid",
-		"AxolotlPlay", "FrogJump", "TadpoleSwim", "AllayFly", "WardenRoar",
-		"SnifferDig", "CamelRide", "GoatHorn", "BeeHive", "HoneyComb",
-		"HoneyBottle", "SugarCane", "BambooShoot", "CactusSpike", "DeadBush",
-		"FernLeaf", "GrassBlock", "TallGrass", "LargeFern", "RoseBush",
-		"PeonyFlower", "LilacBloom", "SunflowerHead", "DandelionSeed", "PoppyRed",
-		"BlueOrchid", "AlliumPurple", "AzureBluet", "TulipRed", "TulipOrange",
-		"TulipWhite", "TulipPink", "OxeyeDaisy", "CornflowerBlue", "LilyOfValley",
-		"WitherRose", "SporeBlossom", "MossCarpet", "HangingRoots", "BigDripleaf",
-		"SmallDripleaf", "AzaleaBush", "FloweringAzalea", "MangroveProp", "MudBrick",
-		"PackedMud", "MuddyMane", "SculkSensor", "SculkCatalyst", "SculkShrieker",
-		"SculkVein", "DeepslateTile", "CobbledDeepslate", "PolishedDeepslate", "DeepslateBrick",
-		"DeepslateSlab", "DeepslateStair", "DeepslateWall", "InfestedStone", "InfestedCobble",
-		"InfestedMossy", "InfestedCracked", "InfestedChiseled", "SilverfishBug", "EndermitePop",
-		"ShulkerBox", "ShulkerBullet", "EnderPearl", "EnderDragon", "WitherBoss",
-		"ElderGuardian", "EvokerSpell", "VindicatorAxe", "PillagerCrossbow", "RavagerBeast",
-		"VexGhost", "IllagerFlag", "WitchPotion", "StrayArrow", "HuskSand",
-		"DrownedTrident", "PhantomWing", "SlimeBall", "MagmaCube", "GhastTear",
-		"BlazeRod", "ZombiePigman", "WitherSkeleton", "StriderLava", "HoglinTusk",
-		"PiglinBarter", "PiglinBrute", "ZoglinRage", "ChickenEgg", "CowMilk",
-		"SheepWool", "PorkChop", "FishRaw", "SalmonPink", "CodBlue",
-		"TropicalFish", "PufferFish", "SquidInk", "GlowInk", "RabbitFoot",
-		"RabbitHide", "LeatherTan", "FeatherFly", "GunpowderBang", "SpiderEye",
-		"StringWeb", "BoneMeal", "RottingFlesh", "GoldenApple", "EnchantedApple",
-		"ChorusFruit", "PoppedChorus", "DragonBreath", "ShulkerShell", "TotemUndying",
-		"NautilusShell", "HeartOfSea", "PrismarineCrystal", "PrismarineShard", "SpongeWet",
-		"DrySponge", "GlassPane", "StainedGlass", "HardenedClay", "TerracottaPot",
-		"ConcretePowder", "SolidConcrete", "WhiteWool", "OrangeWool", "MagentaWool",
-		"LightBlueWool", "YellowWool", "LimeWool", "PinkWool", "GrayWool",
-		"LightGrayWool", "CyanWool", "PurpleWool", "BlueWool", "BrownWool",
-		"GreenWool", "RedWool", "BlackWool", "BedRock", "EndStone",
-		"PurpurBlock", "PurpurPillar", "PurpurSlab", "PurpurStair", "EndRod",
-		"BridgeEnd", "GatewayPortal", "ElytraWing", "FireworkRocket", "FireworkStar",
-		"BookQuill", "WrittenBook", "KnowledgeBook", "MapEmpty", "MapFull",
-		"CompassSpin", "ClockTick", "SpyglassZoom", "RecoveryCompass", "GoatHornSound",
-		"MusicDisc13", "MusicDiscCat", "MusicDiscBlocks", "MusicDiscChirp", "MusicDiscFar",
-		"MusicDiscMall", "MusicDiscMellohi", "MusicDiscStal", "MusicDiscStrad", "MusicDiscWard",
-		"MusicDisc11", "MusicDiscWait", "MusicDiscOtherside", "MusicDisc5", "MusicDiscPigstep",
-		"DiscFragment", "JukeboxSpin", "NoteBlockHit", "ItemFrameHang", "GlowFrame",
-		"PaintingArt", "ArmorStandPose", "HeadSkull", "PlayerHead", "ZombieHead",
-		"CreeperFace", "DragonHead", "WitherHead", "BeaconBeam", "ConduitPower",
-		"TurtleShell", "ScuteDrop", "SeagrassCut", "KelpDry", "DriedKelp",
-		"DriedKelpBlock", "SweetBerries", "GlowBerriesEat", "CaveVines", "SporeBloom",
-		"MossBlockPlace", "RootsHanging", "AzaleaLeaves", "FloweringLeaves", "MangroveRoots",
-		"MangroveLog", "StrippedMangrove", "MangrovePlanks", "MangroveStairs", "MangroveSlab",
-		"MangroveFence", "MangroveDoor", "MangroveTrapdoor", "MangrovePressurePlate", "MangroveButton",
-		"MangroveSign", "HangingSign", "CherryLog", "CherryPlanks", "CherryLeaves",
-		"CherrySapling", "PinkPetals", "BambooRaft", "BambooChestRaft", "ChiseledBookshelf",
-		"DecoratedPot", "BrushSweep", "SuspiciousSand", "SuspiciousGravel", "PotterySherd",
-		"ArcherSherd", "ArmsUpSherd", "BladeSherd", "BrewerSherd", "BurnSherd",
-		"DangerSherd", "ExplorerSherd", "FriendSherd", "HeartSherd", "HeartbreakSherd",
-		"HowlSherd", "MinerSherd", "MournerSherd", "PlentySherd", "PrizeSherd",
-		"SheafSherd", "ShelterSherd", "SkullSherd", "SnortSherd", "TrailSherd",
-		"AnglerSherd", "WayfinderSherd", "RaiserSherd", "ShaperSherd", "HostArmor",
-		"WolfArmor", "SnifferEgg", "BrushableBlock", "CalibratedSculk", "CrafterBlock",
-		"CopperBulb", "ExposedCopper", "WeatheredCopper", "OxidizedCopper", "WaxedCopper",
-		"WaxedExposed", "WaxedWeathered", "WaxedOxidized", "CopperGrate", "CopperDoor",
-		"CopperTrapdoor", "TuffBlock", "PolishedTuff", "TuffBricks", "TuffSlab",
-		"TuffStairs", "TuffWall", "ChiseledTuff", "TrialSpawner", "VaultBlock",
-		"HeavyCore", "MaceWeapon", "WindCharge", "BreezeRod", "OminousBottle",
-		"OminousTrial", "FlowArmor", "BoltArmor", "CreakingHeart", "PaleHanging",
-		"PaleOakLog", "PaleOakPlanks", "PaleOakLeaves", "ResinClump", "WolfSpawn",
-		"ArmoredWolf", "BoggedSkeleton", "SpiderJockey", "StrayJockey", "HuskJockey",
-		"DrownedJockey", "ZombieVillager", "CuredVillager", "NitwitVillager", "BabyVillager",
-		"WanderingTrader", "LlamaSpit", "TraderLlama", "ParrotCopy", "CatGift",
-		"OcelotTrust", "PandaRoll", "LazyPanda", "AggressivePanda", "WorriedPanda",
-		"PlayfulPanda", "WeakPanda", "BrownPanda", "RedPandaFake", "FoxSleep",
-		"FoxItem", "SnowFox", "DesertRabbit", "KillerBunny", "ToastRabbit",
-		"BlackRabbit", "SaltPepper", "JebSheep", "DreamSheep", "TechnoBlade",
-		"PhilzaWing", "TommyInnit", "TubboBee", "RanbooMask", "WilburSong",
-		"GeorgeNotFound", "SapnapDream", "BadBoyHalo", "SkeppyGem", "AntfrostCat",
-		"PunzGreen", "AimseyCloud", "NihachuBoat", "JackManifold", "QuackityDuck",
-		"KarlJacobs", "HBomb94", "ConnorEats", "LaniVlog", "VelvetIsCake",
-		"CorpseHusband", "SykkunoHi", "LilNasXRap", "BillieEilish", "TaylorSwift",
-		"ElonMusk", "MarkZuckerberg", "BillGates", "SteveJobs", "LinusTorvalds",
-		"NotchCreater", "JebDeveloper", "DinnerboneFlip", "GrummUpside", "Entity303",
-		"HerobrineLegend", "NullVoid", "CraftMiner", "BlockBreaker", "ItemCollector",
-		"MobHunter", "BossSlayer", "DungeonCrawler", "CaveExplorer", "MountainClimber",
-		"OceanDiver", "SkyBuilder", "LandscaperPro", "RedstoneEngineer", "CommandBlockGod",
-		"FunctionWizard", "DatapackMaker", "ResourceArtist", "ShaderRunner", "ModDeveloper",
-		"PluginCoder", "ServerAdmin", "CommunityLead", "ContentCreator", "StreamLive",
-		"VideoEditor", "ThumbnailArt", "ClickBaitKing", "SubGoalMet", "DonationAlert",
-		"MerchStore", "DiscordMod", "TelegramBot", "GithubRepo", "GitCommit",
-		"PullRequest", "MergeConflict", "CodeReview", "BugFixer", "FeatureRequest",
-		"IssueTracker", "VersionControl", "BranchMaster", "MainBranch", "DevBranch",
-		"TestServer", "ProductionBuild", "SnapshotRelease", "BetaTester", "AlphaUser",
-		"EarlyAccess", "PremiumMember", "VIPStatus", "OPPermission", "WhitelistOnly",
-		"BanHammer", "KickPlayer", "MuteChat", "WarnUser", "TempBan",
-		"PermBanIP", "GriefPrevent", "ClaimLand", "TrustPlayer", "UntrustUser",
-		"ProtectRegion", "FlagSet", "WorldEditWand", "WorldGuardZone", "EssentialsKit",
-		"LuckPermsNode", "VaultEconomy", "ChestShopBuy", "AdminShopSell", "PlayerAuction",
-		"TradeAccept", "PartyInvite", "GuildCreate", "ClanWar", "FactionRaid",
-		"SiegeMode", "CapturePoint", "KingdomRule", "EmpireBuild", "CivilizationStart",
-		"AgeOfStone", "AgeOfIron", "AgeOfGold", "IndustrialRev", "DigitalAge",
-		"FutureTech", "SpaceTravel", "MarsColony", "MoonBase", "StarShipCmd",
-		"GalaxyMap", "UniverseGen", "MultiverseHub", "DimensionDoor", "PortalLink",
-		"TeleportHome", "SpawnPoint", "BedSet", "AnchorCharge", "CompassLock",
-		"MapMarker", "WaypointSave", "PathFindAI", "NavMeshGen", "CollisionDetect",
-		"PhysicsEngine", "GravitySim", "FluidDynamic", "ParticleSys", "LightingCalc",
-		"ShadowMap", "RayTrace", "GlobalIllum", "AmbientOccl", "BloomEffect",
-		"MotionBlur", "DepthField", "AntiAlias", "TexturePack", "ModelMesh",
-		"Animation Rig", "SoundFont", "MusicTrack", "VoiceChat", "MicCheck",
-		"HeadsetOn", "KeyboardClick", "MousePadSlide", "ChairComfort", "DeskClean",
-		"MonitorHigh", "GPUHot", "CPUCool", "RAMFull", "SSDFast",
-		"HDDSlow", "InternetLag", "PingLow", "PacketLoss", "BandwidthCap",
-		"DataLimit", "CloudSave", "LocalBackup", "AutoUpdate", "PatchNotes",
-		"ChangelogRead", "WikiPage", "ForumPost", "RedditThread", "TweetPost",
-		"InstaStory", "TikTokClip", "YouTubeShort", "TwitchPrime", "KickStream",
-		"TrovoLive", "FacebookGame", "TwitterX", "LinkedInPro", "GitHubStar",
-		"StackOverflow", "DevToBlog", "MediumArticle", "SubstackNews", "PatreonTier",
-		"KoFiDonate", "PayPalSend", "CryptoPay", "NFTDrop", "MetaverseLand",
-		"VirtualReal", "AvatarSkin", "EmoteDance", "GestureWave", "ChatBubble",
-		"SpeechText", "TypingFast", "AFKMode", "IdleAnim", "SleepCycle",
-		"WakeUpCall", "MorningCoffee", "NightOwl", "EarlyBird", "NightShift",
-		"DayWorker", "WeekendWarrior", "HolidayMode", "VacationTime", "SickDay",
-		"PersonalDay", "MaternityLeave", "PaternityCare", "RetirementPlan", "PensionFund",
-		"StockMarket", "CryptoCoin", "BitcoinMine", "EthereumGas", "DogecoinWow",
-		"LitecoinFast", "RippleXrp", "CardanoAda", "SolanaSol", "PolkadotDot",
-		"ChainlinkLink", "UniswapUni", "AaveLend", "CompoundFin", "MakerDao",
-		"YearnFinance", "SushiSwap", "PancakeSwap", "CurveFi", "BalancerPool",
-		"Synthetix", "RenProtocol", "Loopring", "ZcashPriv", "MoneroXmr",
-		"DashPay", "DecredDcr", "QtumQtm", "WavesPlatform", "LiskApp",
-		"StratisStrat", "ArkArk", "KomodoKmd", "VertcoinVtc", "GroestlGrs",
-		"DigibyteDgb", "SyscoinSys", "NamecoinNmc", "PeercoinPpc", "PrimecoinXpm",
-		"FeathercoinFtc", "NovacoinNvc", "TerracoinTrc", "MegacoinMec", "WorldcoinWdc",
-		"InfinitecoinIfc", "IxcoinIxc", "DevcoinDvc", "FreicoinFrc", "BBQcoinBqc",
-		"YacoinYac", "FastcoinFst", "TagcoinTag", "AnoncoinAnc", "SexcoinSxc",
-		"PhoenixcoinPxc", "DigitalcoinDgc", "GoldcoinGld", "ElacoinElc", "NetcoinNet",
-		"MincoinMnc", "ArgentumArg", "CraftcoinXcc", "JunkcoinJkc", "SpotsSpt",
-		"ExtremecoinExc", "FlorincoinFlc", "AlphacoinAlf", "OmnicoinOmc", "CosmosAtom",
-		"TezosXtz", "AlgorandAlgo", "VechainVet", "ThetaToken", "FilecoinFil",
-		"HederaHbar", "InternetComp", "NeoSmart", "OntologyOnt", "IconIcx",
-		"ZilliqaZil", "HarmonyOne", "ElrondEgld", "NearProtocol", "FantomFtm",
-		"AvalancheAvax", "PolygonMatic", "CeloCelo", "KusamaKsm", "MoonbeamGlmr",
-		"MoonriverMovr", "AstarAstr", "ShidenSdn", "CloverClv", "KaruraKara",
-        "AcalaAca", "ParallelPara", "HydraHdx", "DockDock", "PhalaPha",
-        "PlasmPlm", "EdgewareEdg", "CentrifugeCfg", "KiltNetwork", "UniqueUnq",
-        "QuartzQtz", "BitcountryBcn", "InterlayIntr", "EquilibriumEq", "BifrostBnc",
-        "DarwiniaRing", "CrabNetwork", "LitentryLitr", "IntegriteeTee", "RobonomicsXrt",
-        "SoraXor", "PolkadexPdex", "OriginTrailTrac", "ChainflipFlip", "ComposablePica",
-        "PicassoPica", "ComposablCmpl", "BasmatiBsmt", "FrequencyFrq", "T0T0",
-        "AutomataAtma", "MantaManta", "CalamariKma", "DolphinDol", "SubsocialSubx",
-        "ZeitgeistZtg", "InvArchInv", "KpronKpr", "AltairAir", "ParallelHeiko",
-        "KhalaPha", "BasiliskBsx", "SneakySnek", "ImbueImbu", "AmplitudeAmp",
-        "PendulumPen", "CurioCgu", "T3rnT3rn", "BrainnetBrn", "AjunaAjun",
-        "GenshiroGns", "OpalOpl", "GamifyGmf", "MythosMyth", "RoccocoRoc",
-        "WestendWst", "VersiVrs", "LocalhostLoc", "TestnetTst", "DevnetDev",
-        "StagenetStg", "CanaryCnr", "SandboxSbx", "PlaygroundPly", "DemoDem",
-        "PreviewPrv", "AlphaAlp", "BetaBet", "GammaGam", "DeltaDel",
-        "EpsilonEps", "ZetaZet", "EtaEta", "ThetaThet", "IotaIot",
-        "KappaKap", "LambdaLam", "MuMu", "NuNu", "XiXi",
-        "OmicronOmi", "PiPi", "RhoRho", "SigmaSig", "TauTau",
-        "UpsilonUps", "PhiPhi", "ChiChi", "PsiPsi", "OmegaOmg",
-        "AlphaWolf", "BetaFish", "GammaRay", "DeltaForce", "EpsilonTeam",
-        "ZetaPotential", "EtaCarinae", "ThetaBrain", "IotaDevice", "KappaLogic",
-        "LambdaCalc", "MuParticle", "NuClear", "XiPlanet", "OmicronStar",
-        "PiValue", "RhoMethod", "SigmaRule", "TauTime", "UpsilonBond",
-        "PhiAngle", "ChiSquare", "PsiWave", "OmegaEnd", "AlphaStart",
-        "BetaTest", "GammaFunc", "DeltaVar", "EpsilonErr", "ZetaZero",
-        "EtaForm", "ThetaState", "IotaIndex", "KappaKey", "LambdaExpr",
-        "MuVal", "NuNum", "XiSet", "OmicronObj", "PiConst",
-        "RhoRef", "SigmaSum", "TauType", "UpsilonUnit", "PhiFunc",
-        "ChiClass", "PsiProc", "OmegaOp", "AlphaGo", "BetaBit",
-        "GammaGen", "DeltaDat", "EpsilonEnc", "ZetaZip", "EtaExe",
-        "ThetaTxt", "IotaImg", "KappaKey", "LambdaLib", "MuMod",
-        "NuNet", "XiXml", "OmicronOpt", "PiPkg", "RhoRun",
-        "SigmaSrc", "TauTmp", "UpsilonUsr", "PhiVar", "ChiCfg",
-        "PsiPrj", "OmegaWrk", "AlphaApp", "BetaBin", "GammaCab",
-        "DeltaDir", "EpsilonEnv", "ZetaExt", "EtaFmt", "ThetaGui",
-        "IotaIni", "KappaJs", "LambdaLog", "MuMem", "NuNav",
-        "XiObj", "OmicronOut", "PiPtr", "RhoReg", "SigmaScr",
-        "TauTab", "UpsilonUi", "PhiVal", "ChiWin", "PsiXml",
-        "OmegaZip", "AlphaOne", "BetaTwo", "GammaThree", "DeltaFour",
-        "EpsilonFive", "ZetaSix", "EtaSeven", "ThetaEight", "IotaNine",
-        "KappaTen", "LambdaEleven", "MuTwelve", "NuThirteen", "XiFourteen",
-        "OmicronFifteen", "PiSixteen", "RhoSeventeen", "SigmaEighteen", "TauNineteen",
-        "UpsilonTwenty", "PhiThirty", "ChiForty", "PsiFifty", "OmegaHundred"
+        "LevaroJG", "Louvrt", "Lunanian", "mrgamingggg", "PizzaIssGreat",
+        "Purplegerple", "retiredlowtier5", "soldierOwlui", "Swift_y_", "TenisnTheGreat2",
+        "Turtiled", "YunaTheTsundere", "23Astro", "brhh", "Cavoryn",
+        "CrisperZoo", "dj_trainx", "Gybee_", "mandycutter", "QXZIFY",
+        "Sealzzzzzz", "Tashyy7x", "Tazarr", "Xltimate", "Bxziq",
+        "CuriousNick", "Delusion1234", "derpyszn", "frdeluxe", "ftamelia",
+        "Gladrin", "Grableiter", "Herucles", "Lxmine10", "MIYUKIII95",
+        "Paxyxo", "PingCarry", "Progisek", "roken2", "SenseiStxr",
+        "Sneapky", "testmasters67", "tmaruuu", "ykDavid", "Astricaly",
+        "CatMenMert", "certier", "Code_Artouro", "DiatomicMars", "Garroe",
+        "gp0z", "intellc", "Lt3Abuser", "smoepe1", "TheAncientBird",
+        "TsunderePG", "unludag", "WoodsyZ", "WrinklyWrist", "31kk",
+        "Do1fin", "DuckTheElf", "GrapeTech", "ihatemetoo", "Jamy1111",
+        "KvrsdOnTheHUB", "plagq", "qelv", "BIRD0L", "Deivi_17",
+        "DingDongDivy", "Ficah", "jetdoo", "JollyDyro", "Komarururu",
+        "LovesDumb", "maxpvp1", "MoggedByPupik", "mrdarkbob2", "Nizyi",
+        "prounced", "Regulus_Corrneas", "Rinayy", "Ry3dr", "StaryKocur_",
+        "Tokyuo", "Vireh", "darylav", "DinoBoyBrody", "Encali",
+        "evonv4", "ImSpezy", "Ispanya", "RyZezsz", "Samplist",
+        "Sonicfy", "VoidS1ar", "Dexterical", "Dictator_Burger", "fraudt2",
+        "K4nyeW3st", "L0stare", "loshiecutefemboy", "meakzy_fr", "Pikachu809",
+        "prayls", "Reboww", "Srian", "synthesisthirtyy", "Triphon",
+        "vooti2", "_abyxs", "Ameliieee", "BlurMcc", "BlvckWlf",
+        "Conruptus", "dandan567567", "FlashySmashy", "fuzionxd", "Ggc69",
+        "Starvingg", "Sularra", "Tihim", "Vexorae", "VROHY87",
+        "vtnoo", "Yesmone", "YotiTML", "_NetherKnight_", "483_",
+        "A5AH1", "BabaSlayerr", "Campatle", "FestiveSaturnn", "geremy0611",
+        "Jkplayzminecraft", "Kelengg", "Lyvone", "n0tArL", "OhOhOhGotagaa",
+        "Peachif", "PlutoMonkey_", "slarion", "Sqxshyy", "Xorbitol",
+        "_murplz", "2xrl", "4holding", "DamStan", "FlameTails",
+        "forgotteninhell", "hi_hihi", "ImYarvionLovsMao", "jzkxy", "keepingsecretz",
+        "KoskataBG_11", "L0vzy", "Mystery_Assassin", "qocj", "REG_MI",
+        "reverslzzz", "syxlst1c", "V2le", "Wertyyyyyy", "YoTangos",
+        "Zauqer", "Zukkoz", "__tmk", "_Hydraa_", "EibmozNPC",
+        "Falk_o", "GorylBary", "ImNotPistonss", "ItsChimo", "ItzEggmanFan",
+        "Julien_259", "k7ei", "kuqx_", "LaUHCGoat", "Leathium_",
+        "milooqp", "nicolacabra", "Nirvona", "notJJ1", "PhoenixDuo",
+        "Pingvino_", "sharklounge", "somapp", "staxVT_", "Styzee",
+        "Trickeryy", "WoodenTable_", "Yahkhez", "Ypinkyz", "_4r1s",
+        "_loaff", "1srap", "7okzl", "AlwaysAM", "becurst",
+        "breaker_mc", "BudyThundaStruck", "dumbflux", "Fadence_", "frezhie",
+        "fwnethpot", "Hopesita", "ht1minecraft", "IkeTM", "JackIsAJack",
+        "KhaoticW", "Krisinator", "l2ner", "limefruit", "mestredoppg",
+        "OndraMax", "PANCAKES00001", "qfol", "twlio", "vikIsJustaBebe",
+        "wfosTinkyWinky", "Xwqz", "Zyndon", "2Doggo", "6Vfd",
+        "Aim_Mango", "AlexOinks", "aydden_", "BABYFIUFIUSMILK", "cheaterlists",
+        "DsmpOwner", "Grableiter123", "Gravy58", "HabachiHarry692", "Hissaelion",
+        "Lucky_Vynnel", "matboo23", "mqnhunt", "Nesill", "Normu",
+        "MaXiCbUnNY", "MommyMioHaimiya", "MrGweens", "Pchess", "PMU__",
+        "qxwk", "Qxy_fv", "razorstab", "Reddogz", "RigelKen",
+        "S4lmonT", "Scolls", "ShafyX", "Sigma_Momme", "Skywolf420",
+        "SpookyYelekc1", "spprnova", "Stiggy70", "Thunderraptor972", "tyler_durden14",
+        "y2kmariaalt", "ZaMeister_", "24diaw", "3frxn3", "404Ghxst",
+        "Burgerboi234", "Craft1er", "DeadFlames_", "DoomedBread", "FrwostXD",
+        "GekkeFanboy", "iFranSw", "ImmortalBunny", "Jaddy27", "Jak_Black96",
+        "kiyotaka_12", "LeaderCrowner", "LegalManx5891", "matupaput", "MrDragon1499",
+        "Noam0606", "Origami62", "overpax1", "paradoxwithin", "q68u",
+        "reconexxion", "spllxxsh", "SuchFerocity", "swordsgo", "TheBasaltDelta",
+        "TheSaral", "Thorstormbraker", "tuffername", "Turkigeneral", "ViroveX_",
+        "WafflingHD", "Zenith1207", "_gLovo", "21FHD", "ARicI0",
+        "b9mbb", "BabaAmin", "BackupLane95", "Bayleis20_09", "bellen",
+        "Elyas15", "Esquentar", "EyeOfPah", "Flxwlezzz", "Fri3ndOfJilin",
+        "gaidukass"
     };
-    
+
     static {
         initializeParts();
         loadSpecialNames();
     }
-    
-    
-    private static void loadSpecialNames() {
 
+    private static void loadSpecialNames() {
         long currentTime = System.currentTimeMillis();
         if (specialNamesLoaded && (currentTime - lastLoadTime) < RELOAD_INTERVAL) {
             return;
         }
-        
 
         try {
             System.out.println("[PVP Bot] Trying to load special names from URL: " + SPECIAL_NAMES_URL);
@@ -361,7 +117,6 @@ public class BotNameGenerator {
         } catch (Exception e) {
             System.out.println("[PVP Bot] Failed to load from URL: " + e.getMessage());
         }
-        
 
         if (!specialNamesLoaded) {
             try {
@@ -375,7 +130,7 @@ public class BotNameGenerator {
                         json.append(line);
                     }
                     reader.close();
-                    
+
                     if (parseSpecialNames(json.toString())) {
                         System.out.println("[PVP Bot] Successfully loaded special names from resources");
                         specialNamesLoaded = true;
@@ -386,7 +141,6 @@ public class BotNameGenerator {
             } catch (Exception e) {
                 System.out.println("[PVP Bot] Failed to load from resources: " + e.getMessage());
             }
-            
 
             System.out.println("[PVP Bot] Using default special names");
             specialNames.add("nantag");
@@ -396,8 +150,7 @@ public class BotNameGenerator {
             lastLoadTime = currentTime;
         }
     }
-    
-    
+
     private static String downloadJson(String urlString) {
         try {
             URL url = new URL(urlString);
@@ -406,7 +159,7 @@ public class BotNameGenerator {
             conn.setConnectTimeout(5000);
             conn.setReadTimeout(5000);
             conn.setRequestProperty("User-Agent", "PVP-Bot-Fabric");
-            
+
             int responseCode = conn.getResponseCode();
             if (responseCode == 200) {
                 BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
@@ -423,13 +176,12 @@ public class BotNameGenerator {
         }
         return null;
     }
-    
-    
+
     private static boolean parseSpecialNames(String json) {
         try {
             Gson gson = new Gson();
             JsonObject obj = gson.fromJson(json, JsonObject.class);
-            
+
             if (obj.has("special_names") && obj.get("special_names").isJsonArray()) {
                 specialNames.clear();
                 obj.getAsJsonArray("special_names").forEach(element -> {
@@ -439,50 +191,60 @@ public class BotNameGenerator {
                     }
                 });
             }
-            
+
             if (obj.has("spawn_chance")) {
                 spawnChance = obj.get("spawn_chance").getAsInt();
                 if (spawnChance < 0) spawnChance = 0;
                 if (spawnChance > 100) spawnChance = 100;
             }
-            
+
             return !specialNames.isEmpty();
         } catch (Exception e) {
             return false;
         }
     }
-    
-    
+
     public static List<String> getSpecialNames() {
         return new ArrayList<>(specialNames);
     }
-    
-    
+
     public static int getSpawnChance() {
         return spawnChance;
     }
-    
-    
+
     private static void initializeParts() {
         Set<String> prefixSet = new HashSet<>();
         Set<String> suffixSet = new HashSet<>();
-        
+
         for (String name : BASE_NAMES) {
             List<String> parts = splitCamelCase(name);
             if (parts.size() >= 2) {
                 prefixSet.add(parts.get(0));
                 suffixSet.add(parts.get(parts.size() - 1));
             } else if (parts.size() == 1 && parts.get(0).length() > 4) {
-
                 prefixSet.add(parts.get(0));
             }
         }
-        
+
+        if (prefixSet.isEmpty()) {
+            for (String name : BASE_NAMES) {
+                if (name != null && !name.isEmpty()) {
+                    prefixSet.add(name);
+                }
+            }
+        }
+        if (suffixSet.isEmpty()) {
+            for (String name : BASE_NAMES) {
+                if (name != null && !name.isEmpty()) {
+                    suffixSet.add(name);
+                }
+            }
+        }
+
         PREFIXES.addAll(prefixSet);
         SUFFIXES.addAll(suffixSet);
     }
-    
-    
+
     private static List<String> splitCamelCase(String name) {
         List<String> parts = new ArrayList<>();
         Matcher matcher = CAMEL_CASE.matcher(name);
@@ -491,16 +253,13 @@ public class BotNameGenerator {
         }
         return parts;
     }
-    
-    
-    public static String generateUniqueName() {
 
+    public static String generateUniqueName() {
         boolean useSpecialNames = org.stepan1411.pvp_bot.bot.BotSettings.get().isUseSpecialNames();
-        
+
         loadSpecialNames();
-        
+
         Set<String> existingBots = BotManager.getAllBots();
-        
 
         if (useSpecialNames && !specialNames.isEmpty() && random.nextInt(100) < spawnChance) {
             String specialName = specialNames.get(random.nextInt(specialNames.size()));
@@ -508,15 +267,18 @@ public class BotNameGenerator {
                 return specialName;
             }
         }
-        
+
+        String baseCandidate = pickUnusedBaseName(existingBots);
+        if (baseCandidate != null) {
+            return baseCandidate;
+        }
+
         for (int attempt = 0; attempt < 100; attempt++) {
             String name = generateName();
-
             if (name.length() <= 16 && !existingBots.contains(name)) {
                 return name;
             }
         }
-        
 
         for (int num = 1; num < 1000; num++) {
             String name = "Bot" + num;
@@ -526,20 +288,40 @@ public class BotNameGenerator {
         }
         return "Bot" + System.currentTimeMillis() % 10000;
     }
-    
-    
+
+    private static String pickUnusedBaseName(Set<String> existingBots) {
+        if (BASE_NAMES.length == 0) {
+            return null;
+        }
+
+        int start = random.nextInt(BASE_NAMES.length);
+        for (int offset = 0; offset < BASE_NAMES.length; offset++) {
+            String candidate = BASE_NAMES[(start + offset) % BASE_NAMES.length];
+            if (candidate != null && !candidate.isEmpty() && candidate.length() <= 16 && !existingBots.contains(candidate)) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
     private static String generateName() {
-        for (int i = 0; i < 20; i++) {
-            String prefix = PREFIXES.get(random.nextInt(PREFIXES.size()));
-            String suffix = SUFFIXES.get(random.nextInt(SUFFIXES.size()));
-            String name = prefix + suffix;
-            if (name.length() <= 16) {
-                return name;
+        if (!PREFIXES.isEmpty() && !SUFFIXES.isEmpty()) {
+            for (int i = 0; i < 20; i++) {
+                String prefix = PREFIXES.get(random.nextInt(PREFIXES.size()));
+                String suffix = SUFFIXES.get(random.nextInt(SUFFIXES.size()));
+                String name = prefix + suffix;
+                if (name.length() <= 16) {
+                    return name;
+                }
             }
         }
 
-        String prefix = PREFIXES.get(random.nextInt(PREFIXES.size()));
-        if (prefix.length() > 12) prefix = prefix.substring(0, 12);
-        return prefix + random.nextInt(1000);
+        if (!PREFIXES.isEmpty()) {
+            String prefix = PREFIXES.get(random.nextInt(PREFIXES.size()));
+            if (prefix.length() > 12) prefix = prefix.substring(0, 12);
+            return prefix + random.nextInt(1000);
+        }
+
+        return "Bot" + random.nextInt(1000);
     }
 }
