@@ -2202,6 +2202,11 @@ public class BotCombat {
                         break;
                     }
                 }
+                // Do not start the takeoff sequence unless the Elytra is actually equipped.
+                if (inventory.getStack(38).getItem() != Items.ELYTRA) {
+                    elytraMaceStates.remove(botName);
+                    return;
+                }
                 state.phase = 1;
                 state.tickCounter = 0;
                 break;
