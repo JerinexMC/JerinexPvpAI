@@ -117,8 +117,12 @@ public class BotSettings {
             }
         } else {
             INSTANCE = new BotSettings();
-            save();
         }
+
+        // Aggressive melee is the intended default: old saved configs may have
+        // retreatEnabled=true, so migrate that behavior off on every load.
+        INSTANCE.retreatEnabled = false;
+        save();
     }
 
     
