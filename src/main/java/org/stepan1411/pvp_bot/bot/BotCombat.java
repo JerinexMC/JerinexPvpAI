@@ -369,19 +369,22 @@ public class BotCombat {
         
         boolean isEating = utilsState.isEating;
         
-        // Eating must never make the bot flee from its target.
-        // Keep the food-use action active, but continue closing distance and pressuring the opponent.
-        if (isEating) {
-            if (state.isDrawingBow) stopUsingBow(bot, state);
-            // Keep closing on the opponent while consuming; never turn away and flee.
-            if (distance > settings.getMeleeRange()) {
-                BotNavigation.lookAt(bot, target);
-                BotNavigation.moveToward(bot, target, settings.getMoveSpeed());
-            } else {
-                bot.forwardSpeed = 0;
-                bot.sidewaysSpeed = 0;
+        if (isEating && settings.isRetreatEnabled()) {
+
+            state.isRetreating = true;
+            if (state.isDrawingBow) {
+                stopUsingBow(bot, state);
             }
+
+            BotNavigation.lookAway(bot, target);
+            BotNavigation.moveAway(bot, target, 1.2);
             return;
+        } else if (isEating) {
+
+            if (state.isDrawingBow) {
+                stopUsingBow(bot, state);
+            }
+
         }
         
 
@@ -396,40 +399,16 @@ public class BotCombat {
 
 
 
-        boolean targetIsUsingItem = target instanceof PlayerEntity targetPlayer && targetPlayer.isUsingItem();
-        boolean shouldRetreat = settings.isRetreatEnabled() && hasFood && !targetIsUsingItem &&
+        boolean shouldRetreat = settings.isRetreatEnabled() && hasFood && 
                                (criticalHealth || (lowHealth && !state.shieldBroken));
         
 
 
         if (shouldRetreat) {
             state.isRetreating = true;
+            
 
-            // During a defensive retreat, prioritize actually eating a golden apple instead
-            // of endlessly sprinting with an empty hand.
-            if (!utilsState.isEating && healthPercent <= 0.75f) {
-                int gappleSlot = findGoldenAppleSlot(bot);
-                if (gappleSlot >= 0) {
-                    var inv = bot.getInventory();
-                    if (gappleSlot >= 9) {
-                        ItemStack apple = inv.getStack(gappleSlot);
-                        ItemStack displaced = inv.getStack(8);
-                        inv.setStack(8, apple);
-                        inv.setStack(gappleSlot, displaced);
-                        gappleSlot = 8;
-                    }
-                    org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inv, gappleSlot);
-                    try {
-                        server.getCommandManager().getDispatcher().execute(
-                            "player " + botName + " use continuous", server.getCommandSource());
-                        utilsState.isEating = true;
-                        utilsState.eatingTicks = 0;
-                        utilsState.eatingSlot = gappleSlot;
-                    } catch (Exception ignored) {}
-                }
-            }
-
-            if (settings.isAutoShieldEnabled() && !utilsState.isEating) {
+            if (settings.isAutoShieldEnabled()) {
                 var inventory = bot.getInventory();
 
                 if (!utilsState.isEating && !utilsState.isBlocking) {
@@ -467,7 +446,7 @@ public class BotCombat {
         }
         
         // === RANGED RETREAT: low HP + no food → back up and use bow ===
-        boolean shouldRangedRetreat = settings.isRetreatEnabled() && !targetIsUsingItem && !hasFood &&
+        boolean shouldRangedRetreat = settings.isRetreatEnabled() && !hasFood &&
                                       healthPercent < 0.5f && hasRangedWeaponInInventory(bot) &&
                                       settings.isRangedEnabled();
         
@@ -1823,18 +1802,6 @@ public class BotCombat {
         return false;
     }
     
-    private static int findGoldenAppleSlot(ServerPlayerEntity bot) {
-        for (int i = 0; i < 36; i++) {
-            ItemStack stack = bot.getInventory().getStack(i);
-            if (stack.isOf(Items.ENCHANTED_GOLDEN_APPLE)) return i;
-        }
-        for (int i = 0; i < 36; i++) {
-            ItemStack stack = bot.getInventory().getStack(i);
-            if (stack.isOf(Items.GOLDEN_APPLE)) return i;
-        }
-        return -1;
-    }
-
     private static boolean hasRangedWeaponInInventory(ServerPlayerEntity bot) {
         var inv = bot.getInventory();
         return findRangedWeapon(inv) >= 0;
