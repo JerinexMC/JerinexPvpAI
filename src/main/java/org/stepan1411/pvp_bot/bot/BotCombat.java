@@ -963,7 +963,14 @@ public class BotCombat {
         // Automatic cobweb placement is disabled; the separate /bot cobweb command is untouched.
 
         if (distance > meleeRange) {
-            BotNavigation.moveToward(bot, target, settings.getMoveSpeed());
+            // Use the combat steering path so the bot closes distance while
+            // actively circling instead of running in a predictable straight line.
+            BotNavigation.moveTowardCombat(
+                bot,
+                new Vec3d(target.getX(), target.getY(), target.getZ()),
+                settings.getMoveSpeed(),
+                0.0f
+            );
         } else if (distance < 1.5) {
             // Stay in the fight at point-blank range; use a lateral correction,
             // not a backward retreat that gives the opponent free space.
