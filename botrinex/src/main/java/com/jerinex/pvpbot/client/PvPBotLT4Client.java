@@ -2820,7 +2820,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
     // Four-step Carpet block-climb sequence: equip, place, look down, jump.
     private void tickBlockClimb(Minecraft client, Player bot, Player opponent) {
         if (blockClimbStep > 0) {
-            if (blockClimbDelay > 0) { blockClimbDelay--; return; }
+            if (blockClimbDelay > 0) {
+                blockClimbDelay--;
+                if (blockClimbDelay > 0) return;
+            }
             if (blockClimbStep == 1) {
                 sendCommand(client, "player " + botName + " use once");
                 blockClimbStep = 2; blockClimbDelay = 1;
