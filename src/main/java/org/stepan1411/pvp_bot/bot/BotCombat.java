@@ -371,8 +371,17 @@ public class BotCombat {
         
         // Eating must never make the bot flee from its target.
         // Keep the food-use action active, but continue closing distance and pressuring the opponent.
-        if (isEating && state.isDrawingBow) {
-            stopUsingBow(bot, state);
+        if (isEating) {
+            if (state.isDrawingBow) stopUsingBow(bot, state);
+            // Keep closing on the opponent while consuming; never turn away and flee.
+            if (distance > settings.getMeleeRange()) {
+                BotNavigation.lookAt(bot, target);
+                BotNavigation.moveToward(bot, target, settings.getMoveSpeed());
+            } else {
+                bot.forwardSpeed = 0;
+                bot.sidewaysSpeed = 0;
+            }
+            return;
         }
         
 
@@ -387,7 +396,8 @@ public class BotCombat {
 
 
 
-        boolean shouldRetreat = settings.isRetreatEnabled() && hasFood && 
+        boolean targetIsUsingItem = target instanceof PlayerEntity targetPlayer && targetPlayer.isUsingItem();
+        boolean shouldRetreat = settings.isRetreatEnabled() && hasFood && !targetIsUsingItem &&
                                (criticalHealth || (lowHealth && !state.shieldBroken));
         
 
@@ -457,7 +467,7 @@ public class BotCombat {
         }
         
         // === RANGED RETREAT: low HP + no food → back up and use bow ===
-        boolean shouldRangedRetreat = settings.isRetreatEnabled() && !hasFood &&
+        boolean shouldRangedRetreat = settings.isRetreatEnabled() && !targetIsUsingItem && !hasFood &&
                                       healthPercent < 0.5f && hasRangedWeaponInInventory(bot) &&
                                       settings.isRangedEnabled();
         
