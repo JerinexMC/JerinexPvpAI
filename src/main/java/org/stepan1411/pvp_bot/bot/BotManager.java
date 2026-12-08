@@ -376,7 +376,7 @@ public class BotManager {
 
     private static void scheduleSkinApplication(String name) {
         if (name != null && name.matches("[A-Za-z0-9_]{1,16}")) {
-            pendingSkinApplications.putIfAbsent(name, 2);
+            pendingSkinApplications.put(name, 20);
         }
     }
 
