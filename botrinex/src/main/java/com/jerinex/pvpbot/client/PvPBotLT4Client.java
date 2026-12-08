@@ -1253,7 +1253,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void tryPlaceLowHpInsideCobweb(Minecraft client, Player bot, Player opponent) {
         Level level = client.level;
-        if (level == null) return;
+        if (level == null || cobwebCooldownTicks > 0 || !isInCobwebRange(bot, opponent)) return;
         BlockPos targetPos = opponent.blockPosition();
         if (level.getBlockState(targetPos.below()).isAir() || !level.getBlockState(targetPos.below()).isSolidRender()) {
             return;
@@ -1268,14 +1268,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (webSlot >= 1 && webSlot <= 9) {
             sendCommand(client, "player " + botName + " hotbar " + webSlot);
         }
-        sendCommand(client, "setblock " + targetPos.getX() + " " + targetPos.getY() + " " + targetPos.getZ() + " minecraft:cobweb replace");
+        cobwebCooldownTicks = 40;
+        sendCommand(client, "execute if block " + targetPos.getX() + " " + targetPos.getY() + " " + targetPos.getZ() + " air run setblock " + targetPos.getX() + " " + targetPos.getY() + " " + targetPos.getZ() + " minecraft:cobweb");
         sendCommand(client, "playsound minecraft:block.cobweb.place block @a " + targetPos.getX() + " " + targetPos.getY() + " " + targetPos.getZ() + " 1.0 1.0");
         timedCobwebs.add(new TimedCobweb(targetPos, 24));
     }
 
     private void tryPlaceOpponentCobwebWithoutOverwrite(Minecraft client, Player bot, Player opponent) {
         Level level = client.level;
-        if (level == null) return;
+        if (level == null || cobwebCooldownTicks > 0 || !isInCobwebRange(bot, opponent)) return;
 
         BlockPos oppFoot = opponent.blockPosition();
         if (level.getBlockState(oppFoot).is(Blocks.COBWEB) || level.getBlockState(oppFoot.above()).is(Blocks.COBWEB)) {
@@ -1300,7 +1301,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (webSlot >= 1 && webSlot <= 9) {
                 sendCommand(client, "player " + botName + " hotbar " + webSlot);
             }
-            sendCommand(client, "setblock " + cand.getX() + " " + cand.getY() + " " + cand.getZ() + " minecraft:cobweb replace");
+            cobwebCooldownTicks = 40;
+            sendCommand(client, "execute if block " + cand.getX() + " " + cand.getY() + " " + cand.getZ() + " air run setblock " + cand.getX() + " " + cand.getY() + " " + cand.getZ() + " minecraft:cobweb");
             sendCommand(client, "playsound minecraft:block.cobweb.place block @a " + cand.getX() + " " + cand.getY() + " " + cand.getZ() + " 1.0 1.0");
             return;
         }
@@ -1803,8 +1805,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                         BlockPos footPos = bot.blockPosition();
                         sendCommand(client, "player " + botName + " hotbar " + targetHotbar);
                         sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s ~ 90");
-                        if (level.getBlockState(footPos).isAir() || level.getBlockState(footPos).is(Blocks.COBWEB)) {
-                            sendCommand(client, "setblock " + footPos.getX() + " " + footPos.getY() + " " + footPos.getZ() + " minecraft:cobweb replace");
+                        if (level.getBlockState(footPos).isAir() && hasWallOrCeilingSupport(level, footPos)) {
+                            sendCommand(client, "execute if block " + footPos.getX() + " " + footPos.getY() + " " + footPos.getZ() + " air run setblock " + footPos.getX() + " " + footPos.getY() + " " + footPos.getZ() + " minecraft:cobweb");
                             sendCommand(client, "playsound minecraft:block.cobweb.place block @a " + footPos.getX() + " " + footPos.getY() + " " + footPos.getZ() + " 1.0 1.0");
                         }
                         webBubblePhase = 3;
