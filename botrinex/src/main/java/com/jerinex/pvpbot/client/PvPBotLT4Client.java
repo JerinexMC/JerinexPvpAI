@@ -341,7 +341,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         trackedCobwebSlots.clear();
         estimatedOpponentCobwebs = 64;
         botHitCounter = 0;
-        nextHitwebThreshold = randomRange(4, 9);
+        nextHitwebThreshold = randomRange(3, 10);
         prevOpponentOnGround = true;
         prevBotHealth = -1.0F;
         clientTicks = 0;
@@ -2027,13 +2027,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void tryHeadWebbing(Minecraft client, Player bot, Player opponent) {
         Level level = client.level;
         if (level == null || opponent == null || !opponent.isAlive()) return;
-        if (bot.distanceTo(opponent) > 4.0 || isHoldingFood(bot)) return;
+        if (!isInCobwebRange(bot, opponent) || isHoldingFood(bot)) return;
         if (!isOpponentCollidingWallOrCorner(level, opponent)) return;
 
         BlockPos headPos = opponent.blockPosition().above();
         if (!level.getBlockState(headPos).isAir()) return;
         if (!hasWallOrCeilingSupport(level, headPos)) return;
-        if (!isSafeCobwebPos(bot, headPos)) return;
+        if (!isSafeCobwebPos(bot, headPos) || !hasWallOrCeilingSupport(level, headPos) || cobwebCooldownTicks > 0) return;
 
         int webSlot = consumeOneCobweb(bot);
         if (webSlot == -1) return;
@@ -2318,7 +2318,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         if (botForcedShieldActive) {
             botShieldHoldTicks--;
-            sendCommand(client, "player " + botName + " use continuous");
+            if (pendingShieldReholdTicks <= 0) {
+                sendCommand(client, "player " + botName + " use continuous");
+            }
 
             
             if ((clientTicks - lastShieldJumpTick) >= 12 && RANDOM.nextFloat() < 0.40F) {
@@ -2831,16 +2833,20 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
         if (blockClimbCooldownTicks > 0 || opponent == null || !opponent.isAlive()
-            || !bot.onGround() || bot.distanceTo(opponent) > 12.0 || opponent.getY() < bot.getY() + 1.0
-            || !bot.horizontalCollision) return;
+            || !bot.onGround() || bot.distanceTo(opponent) > 12.0 || opponent.getY() < bot.getY() + 1.0) return;
         Vec3 motion = bot.getDeltaMovement();
+        if (Math.abs(motion.x) + Math.abs(motion.z) < 0.01) {
+            Vec3 towardOpponent = opponent.position().subtract(bot.position());
+            motion = new Vec3(towardOpponent.x, 0, towardOpponent.z).normalize();
+        }
         int stepX = motion.x > 0.01 ? 1 : (motion.x < -0.01 ? -1 : 0);
         int stepZ = motion.z > 0.01 ? 1 : (motion.z < -0.01 ? -1 : 0);
         BlockPos feet = bot.blockPosition();
         boolean underneathAir = client.level.getBlockState(feet.below()).isAir();
-        boolean aboutToBeAir = client.level.getBlockState(feet.offset(stepX, -1, stepZ)).isAir()
-            && (Math.abs(motion.x) + Math.abs(motion.z)) > 0.01;
-        if (!underneathAir && !aboutToBeAir) return;
+        boolean aboutToBeAir = client.level.getBlockState(feet.offset(stepX, -1, stepZ)).isAir();
+        boolean wallAhead = !client.level.getBlockState(feet.offset(stepX, 0, stepZ)).isAir()
+            && !client.level.getBlockState(feet.offset(stepX, 1, stepZ)).isAir();
+        if (!underneathAir && !aboutToBeAir && !wallAhead) return;
         for (int slot = 0; slot < 9; slot++) {
             ItemStack stack = bot.getInventory().getItem(slot);
             if (!stack.isEmpty() && stack.getItem() instanceof BlockItem) {
@@ -2875,7 +2881,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void tickShieldBreakStun(Minecraft client, Player bot, Player opponent) {
         boolean shieldingNow = isEntityShielding(opponent) && opponentHasShield(opponent);
         if (wasOpponentShielding && !shieldingNow && opponent != null && opponent.isAlive()
-            && bot.distanceTo(opponent) <= 4.0 && opponentHasShield(opponent) && shieldBreakAttackDelay < 0)
+            && bot.distanceTo(opponent) <= 4.0 && shieldBreakAttackDelay < 0)
             shieldBreakAttackDelay = randomRange(1, 3);
         wasOpponentShielding = shieldingNow;
         if (shieldBreakAttackDelay > 0) {
