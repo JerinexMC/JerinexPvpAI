@@ -22,7 +22,7 @@ public class DamageTrackingMixin {
         // Damage RECEIVED by bot
         if (this.getClass().getName().equals(BOT_PLAYER_CLASS)) {
             org.stepan1411.pvp_bot.stats.StatsReporter.addDamageReceived(amount);
-            if (this instanceof net.minecraft.server.network.ServerPlayerEntity bot) {
+            if ((Object) this instanceof net.minecraft.server.network.ServerPlayerEntity bot) {
                 org.stepan1411.pvp_bot.bot.BotCombat.onBotDamaged(bot, source);
             }
         }
@@ -32,7 +32,7 @@ public class DamageTrackingMixin {
         if (attacker != null && attacker.getClass().getName().equals(BOT_PLAYER_CLASS)) {
             org.stepan1411.pvp_bot.stats.StatsReporter.addDamageDealt(amount);
             if (attacker instanceof net.minecraft.server.network.ServerPlayerEntity bot &&
-                this instanceof PlayerEntity opponent) {
+                (Object) this instanceof PlayerEntity opponent) {
                 org.stepan1411.pvp_bot.bot.BotCombat.onBotHitOpponent(bot, opponent);
             }
         }
