@@ -83,6 +83,7 @@ public class BotCombat {
         public PlayerEntity shieldBreakTarget = null;
         public long shieldBreakStartedAt = 0L;
         public int critFallTicks = 0;
+        public int hitSelectDelayTicks = 0;
         public int strafeCooldown = 0;
         public int strafeDir = 1;
         
@@ -301,6 +302,10 @@ public class BotCombat {
                 state.lastAttacker = attacker;
                 state.lastAttackTime = System.currentTimeMillis();
             }
+        }
+        if (currentHealth < state.lastHealth && state.target != null && state.target.isAlive()
+            && bot.distanceTo(state.target) <= 4.2) {
+            state.hitSelectDelayTicks = 3;
         }
         state.lastHealth = currentHealth;
         
@@ -955,8 +960,9 @@ public class BotCombat {
         if (distance > meleeRange) {
             BotNavigation.moveToward(bot, target, settings.getMoveSpeed());
         } else if (distance < 1.5) {
-
-            BotNavigation.moveAway(bot, target, 0.3);
+            // Stay in the fight at point-blank range; use a lateral correction,
+            // not a backward retreat that gives the opponent free space.
+            bot.sidewaysSpeed = 0.35f * state.strafeDir;
         }
         
 
@@ -1034,6 +1040,10 @@ public class BotCombat {
         }
 
         if (distance <= meleeRange && state.attackCooldown <= 0) {
+            if (state.hitSelectDelayTicks > 0) {
+                state.hitSelectDelayTicks--;
+                return;
+            }
             if (bot.isBlocking() && (state.shieldPredictTicks > 0 || state.shieldHoldTicks > 0 || utilsState.blockHoldTicks > 0)) {
                 return;
             }
@@ -1064,10 +1074,13 @@ public class BotCombat {
 
             if (settings.isCriticalsEnabled() && !bot.isTouchingWater() && !bot.isSubmergedInWater()) {
                 if (bot.isOnGround()) {
+                    bot.setSprinting(false);
                     bot.jump();
                     state.critFallTicks = 0;
                     return;
                 } else if (bot.getVelocity().y < 0) {
+                    // Critical hits require descending, non-sprinting airtime.
+                    bot.setSprinting(false);
                     state.critFallTicks++;
                     if (state.critFallTicks >= settings.getCriticalFallTicks()) {
                         bot.fallDistance = 1.0f;
