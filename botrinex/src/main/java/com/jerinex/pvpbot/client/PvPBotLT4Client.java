@@ -761,7 +761,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 if (pendingHitwebTicks == 0 && webBubblePhase == 0) {
                     if (cobwebEnabled && getEffectiveCobwebCount(bot) > 0
                         && opponent != null && opponent.isAlive() && isInCobwebRange(bot, opponent)) {
-                        BlockPos targetPos = getBehindOpponentPos(opponent, pendingHitwebBehindDown);
+                        BlockPos targetPos = getBehindOpponentLandingPos(opponent, pendingHitwebBehindDown);
                         executeCob(client, bot, opponent, targetPos, CobwebType.HITWEB);
                     }
                 }
@@ -2451,6 +2451,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 superSpacingBacking = false;
             }
         }
+    }
+
+    private BlockPos getBehindOpponentLandingPos(Player opponent, boolean behindDown) {
+        Vec3 look = opponent.getLookAngle();
+        Vec3 back = new Vec3(-look.x, 0, -look.z);
+        if (back.lengthSqr() < 0.001) back = new Vec3(0, 0, -1);
+        else back = back.normalize();
+        Vec3 velocity = opponent.getDeltaMovement();
+        double predictedY = opponent.getY() + Math.min(0.0, velocity.y * 2.0) + (behindDown ? -1.0 : 0.0);
+        return BlockPos.containing(opponent.getX() + velocity.x * 2.0 + back.x,
+            predictedY, opponent.getZ() + velocity.z * 2.0 + back.z);
     }
 
     private BlockPos getBehindOpponentPos(Player opponent, boolean behindDown) {
