@@ -196,8 +196,12 @@ public class BotNavigation {
 
         if ((webAhead || isWall || holeAhead) && wasStuck &&
             targetPos.y > botPos.y + 1.0 && state.recoveryCooldown <= 0) {
-            if (!tryPlaceBlockBelow(bot)) tryUseWindCharge(bot, state);
-            else state.recoveryCooldown = 20;
+            if (tryPlaceRecoveryBlock(bot, dx, dz)) {
+                state.recoveryCooldown = 20;
+                state.jumpCooldown = 10;
+            } else {
+                tryUseWindCharge(bot, state);
+            }
         }
 
         if (webAhead || isWall || holeAhead) {
@@ -322,10 +326,44 @@ public class BotNavigation {
         return isBlockSolid(world, feet.down()) || isBlockSolid(world, feet.down(2));
     }
 
-    private static boolean tryPlaceBlockBelow(ServerPlayerEntity bot) {
+    private static boolean tryPlaceRecoveryBlock(ServerPlayerEntity bot, double dx, double dz) {
         var world = bot.getEntityWorld();
-        BlockPos placePos = bot.getBlockPos().down();
-        if (!world.getBlockState(placePos).isAir()) return false;
+        BlockPos feet = bot.getBlockPos();
+        BlockPos below = feet.down();
+
+        // If the bot is already over an air gap, fill directly beneath its feet.
+        if (world.getBlockState(below).isAir() && placeBlockFromInventory(bot, below)) {
+            bot.jump();
+            return true;
+        }
+
+        // Otherwise create a one-block step in front or to either side, then jump onto it.
+        int fx = (int)Math.round(dx);
+        int fz = (int)Math.round(dz);
+        if (fx == 0 && fz == 0) fx = 1;
+        BlockPos[] candidates = {
+            feet.add(fx, 0, fz),
+            feet.add(-fz, 0, fx),
+            feet.add(fz, 0, -fx)
+        };
+        for (BlockPos candidate : candidates) {
+            BlockPos support = candidate.down();
+            if (!world.getBlockState(candidate).isAir() ||
+                !world.getBlockState(candidate.up()).isAir() ||
+                !isBlockSolid(world, support)) continue;
+            if (placeBlockFromInventory(bot, candidate)) {
+                lookAtPosition(bot, Vec3d.ofCenter(candidate));
+                bot.addVelocity((candidate.getX() + 0.5 - bot.getX()) * 0.18, 0,
+                    (candidate.getZ() + 0.5 - bot.getZ()) * 0.18);
+                bot.jump();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean placeBlockFromInventory(ServerPlayerEntity bot, BlockPos placePos) {
+        var world = bot.getEntityWorld();
         var inventory = bot.getInventory();
         for (int slot = 0; slot < 36; slot++) {
             ItemStack stack = inventory.getStack(slot);
@@ -337,7 +375,8 @@ public class BotNavigation {
             if (world.setBlockState(placePos, blockState, 3)) {
                 stack.decrement(1);
                 if (stack.isEmpty()) inventory.setStack(slot, ItemStack.EMPTY);
-                world.playSound(null, placePos, SoundEvents.BLOCK_STONE_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
+                world.playSound(null, placePos, SoundEvents.BLOCK_STONE_PLACE,
+                    SoundCategory.BLOCKS, 1.0f, 1.0f);
                 return true;
             }
         }

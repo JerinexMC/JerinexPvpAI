@@ -194,6 +194,20 @@ public class BotCombat {
         tickCobwebWaterIllusion(bot, contactState);
         if (handleHeadCobwebMining(bot, server, contactState)) return;
 
+        boolean inWater = bot.isTouchingWater() || bot.isSubmergedInWater();
+        if (inWater) {
+            antiElytraMaceStates.remove(botName);
+            elytraMaceStates.remove(botName);
+            windBurstStates.remove(botName);
+            restoreChestplateFromInventory(bot);
+            ItemStack pending = pendingElytraRestore.remove(botName);
+            boolean hasElytra = false;
+            for (int i = 0; i < 41; i++) {
+                if (bot.getInventory().getStack(i).isOf(Items.ELYTRA)) { hasElytra = true; break; }
+            }
+            if (!hasElytra && pending != null && !pending.isEmpty()) storeItemSafely(bot, pending);
+        }
+
         if (touchingCobweb(bot)) {
             elytraMaceStates.remove(botName);
             windBurstStates.remove(botName);
@@ -1046,7 +1060,7 @@ public class BotCombat {
             }
             
 
-            if (settings.isCriticalsEnabled()) {
+            if (settings.isCriticalsEnabled() && !bot.isTouchingWater() && !bot.isSubmergedInWater()) {
                 if (bot.isOnGround()) {
                     bot.jump();
                     state.critFallTicks = 0;
@@ -1280,7 +1294,7 @@ public class BotCombat {
         }
         
 
-        if (bot.isOnGround() && distance <= settings.getMaceRange()) {
+        if (bot.isOnGround() && distance <= settings.getMaceRange() && !bot.isTouchingWater() && !bot.isSubmergedInWater()) {
 
             int windChargeSlot = findWindCharge(inventory);
             
