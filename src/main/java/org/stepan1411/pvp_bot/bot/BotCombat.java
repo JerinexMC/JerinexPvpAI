@@ -2012,7 +2012,7 @@ public class BotCombat {
         // Only place into air; never overwrite cobwebs, blocks, or existing fluids.
         if (placePos != null && world.getBlockState(placePos).isAir()) {
             world.setBlockState(placePos, Blocks.WATER.getDefaultState(), 3);
-            world.playSound(null, placePos, SoundEvents.BLOCK_WATER_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
+            world.playSound(null, placePos, SoundEvents.ITEM_BUCKET_EMPTY, SoundCategory.BLOCKS, 1.0f, 1.0f);
             state.cobwebWaterPos = placePos.toImmutable();
             state.cobwebWaterRemoveTicks = 20;
             state.cobwebWaterCooldown = 100;
