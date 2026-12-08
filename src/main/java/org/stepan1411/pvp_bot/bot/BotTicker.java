@@ -48,6 +48,8 @@ public class BotTicker {
             ServerPlayerEntity bot = BotManager.getBot(server, botName);
             if (bot != null && bot.isAlive()) {
 
+                if (BotRegear.update(bot, server)) continue;
+
                 boolean isElytraMacing = BotCombat.isElytraMaceActive(botName);
                 boolean isWindBursting = BotCombat.isWindBurstActive(botName);
 

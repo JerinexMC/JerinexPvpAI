@@ -4,6 +4,13 @@ import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.LadderBlock;
 import net.minecraft.block.VineBlock;
+import net.minecraft.block.FallingBlock;
+import net.minecraft.item.BlockItem;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.entity.Entity;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.math.BlockPos;
@@ -41,6 +48,7 @@ public class BotNavigation {
 
         // Knockback
         public int knockbackTicks = 0;
+        public int recoveryCooldown = 0;
     }
 
     public static NavigationState getState(String botName) {
@@ -125,7 +133,9 @@ public class BotNavigation {
         }
         state.knockbackTicks = 0;
 
+        boolean wasStuck = state.stuckTicks >= 10;
         checkIfStuck(bot, state);
+        if (state.recoveryCooldown > 0) state.recoveryCooldown--;
 
         double dx = targetPos.x - botPos.x;
         double dz = targetPos.z - botPos.z;
@@ -133,20 +143,19 @@ public class BotNavigation {
 
         if (horizontalDist > 0.1) { dx /= horizontalDist; dz /= horizontalDist; }
 
-        // === WATER ===
+        // Swimming is a movement mode, not a reason to spam jump().
         if (bot.isTouchingWater() || bot.isSubmergedInWater()) {
+            bot.setSwimming(true);
             handleWaterMovement(bot, targetPos, speed, state, dx, dz, horizontalDist, botPos);
             return;
         }
+        bot.setSwimming(false);
 
-        // === AVOID (stuck) ===
         if (state.avoidTicks > 0) {
-            double tempDx = dx;
-            if (state.avoidDirection > 0) { dx = -dz; dz = tempDx; }
-            else { dx = dz; dz = -tempDx; }
+            Vec3d detour = findSafeDetour(world, botPos, dx, dz);
+            if (detour != null) { dx = detour.x; dz = detour.z; }
         }
 
-        // === COMBAT STRAFE ===
         if (combat) {
             updateStrafe(state);
             double tempDx = dx;
@@ -156,17 +165,48 @@ public class BotNavigation {
             if (len > 0) { dx /= len; dz /= len; }
         }
 
-        // === OBSTACLE DETECTION ===
-        BlockPos feetPos = new BlockPos((int) Math.floor(botPos.x + dx * 0.5), (int) Math.floor(botPos.y), (int) Math.floor(botPos.z + dz * 0.5));
+        BlockPos feetPos = new BlockPos(MathHelper.floor(botPos.x + dx * 0.85), MathHelper.floor(botPos.y), MathHelper.floor(botPos.z + dz * 0.85));
         BlockPos headPos = feetPos.up();
         BlockPos aboveHeadPos = feetPos.up(2);
         boolean blockAtFeet = isBlockSolid(world, feetPos);
         boolean blockAtHead = isBlockSolid(world, headPos);
         boolean canJumpUp = blockAtFeet && !blockAtHead && !isBlockSolid(world, aboveHeadPos);
         boolean isWall = blockAtFeet && blockAtHead;
+        boolean webAhead = isCobweb(world, feetPos) || isCobweb(world, headPos) || isCobweb(world, aboveHeadPos);
         boolean onLadder = isClimbable(world, bot.getBlockPos()) || isClimbable(world, bot.getBlockPos().up());
-        BlockPos groundFront = new BlockPos((int) Math.floor(botPos.x + dx * 1.2), (int) Math.floor(botPos.y - 1), (int) Math.floor(botPos.z + dz * 1.2));
-        boolean holeAhead = !isBlockSolid(world, groundFront) && !isBlockSolid(world, groundFront.down());
+        boolean holeAhead = isDeepHole(world, feetPos);
+
+        if (webAhead || isWall || holeAhead) {
+            Vec3d detour = findSafeDetour(world, botPos, dx, dz);
+            if (detour != null) {
+                dx = detour.x;
+                dz = detour.z;
+                state.avoidTicks = Math.max(state.avoidTicks, 6);
+                feetPos = new BlockPos(MathHelper.floor(botPos.x + dx * 0.85), MathHelper.floor(botPos.y), MathHelper.floor(botPos.z + dz * 0.85));
+                headPos = feetPos.up();
+                aboveHeadPos = feetPos.up(2);
+                blockAtFeet = isBlockSolid(world, feetPos);
+                blockAtHead = isBlockSolid(world, headPos);
+                canJumpUp = blockAtFeet && !blockAtHead && !isBlockSolid(world, aboveHeadPos);
+                isWall = blockAtFeet && blockAtHead;
+                webAhead = isCobweb(world, feetPos) || isCobweb(world, headPos) || isCobweb(world, aboveHeadPos);
+                holeAhead = isDeepHole(world, feetPos);
+            }
+        }
+
+        if ((webAhead || isWall || holeAhead) && wasStuck &&
+            targetPos.y > botPos.y + 1.0 && state.recoveryCooldown <= 0) {
+            if (!tryPlaceBlockBelow(bot)) tryUseWindCharge(bot, state);
+            else state.recoveryCooldown = 20;
+        }
+
+        if (webAhead || isWall || holeAhead) {
+            bot.setSprinting(false);
+            bot.forwardSpeed = 0;
+            bot.sidewaysSpeed = 0;
+            state.lastPosition = botPos;
+            return;
+        }
 
         BotSettings settings = BotSettings.get();
 
@@ -187,13 +227,8 @@ public class BotNavigation {
         if (bot.isOnGround() && state.jumpCooldown <= 0) {
             if (canJumpUp) { bot.jump(); bot.addVelocity(dx * 0.2, 0, dz * 0.2); state.jumpCooldown = 8; }
             else if (onLadder) { bot.jump(); state.jumpCooldown = 5; }
-            else if (holeAhead) { bot.jump(); bot.addVelocity(dx * 0.35, 0.05, dz * 0.35); state.jumpCooldown = 12; }
-            else if (isWall && state.avoidTicks <= 0) {
-                state.avoidDirection = (Math.random() > 0.5) ? 1 : -1;
-                state.avoidTicks = 25;
-                bot.jump();
-                state.jumpCooldown = 10;
-            }
+            // Deep holes, webs and two-block walls are routed around above.
+            else if (holeAhead || isWall || webAhead) bot.forwardSpeed = 0;
         }
 
         // === LADDER ===
@@ -207,7 +242,7 @@ public class BotNavigation {
 
         // === BHOP ===
         boolean useBhop = (pathWalkType != null) ? pathWalkType.equals("bhop") : settings.isBhopEnabled();
-        boolean shouldBhop = useBhop && speed >= 1.0 && !canJumpUp && !isWall && !holeAhead && state.jumpCooldown <= 0 && bot.isOnGround();
+        boolean shouldBhop = useBhop && speed >= 1.0 && !canJumpUp && !isWall && !holeAhead && !webAhead && state.jumpCooldown <= 0 && bot.isOnGround();
         if (shouldBhop) { bot.jump(); state.jumpCooldown = 10; }
 
         // === W-TAP ===
@@ -230,24 +265,14 @@ public class BotNavigation {
     }
 
     private static void handleWaterMovement(ServerPlayerEntity bot, Vec3d targetPos, double speed, NavigationState state, double dx, double dz, double horizontalDist, Vec3d botPos) {
-        boolean targetFar = horizontalDist > 8.0;
+        bot.setSwimming(true);
+        bot.setSprinting(true);
+        bot.forwardSpeed = 1.0f;
+        bot.sidewaysSpeed = 0;
         double waterLevel = bot.getY();
-        double targetLevel = targetPos.y;
-        if (targetLevel > waterLevel + 0.5) bot.addVelocity(0, 0.08, 0);
-        else if (targetLevel < waterLevel - 0.5) bot.addVelocity(0, -0.04, 0);
-        if (targetFar) {
-            bot.setSprinting(false);
-            bot.forwardSpeed = 0.8f;
-            bot.sidewaysSpeed = 0;
-            bot.addVelocity(dx * speed * 0.02, 0, dz * speed * 0.02);
-            if (state.jumpCooldown <= 0) { bot.jump(); state.jumpCooldown = 8; }
-        } else {
-            bot.setSprinting(false);
-            bot.forwardSpeed = 0.6f;
-            bot.sidewaysSpeed = 0;
-            bot.addVelocity(dx * speed * 0.015, 0, dz * speed * 0.015);
-            if (state.jumpCooldown <= 0) { bot.jump(); state.jumpCooldown = 10; }
-        }
+        if (targetPos.y > waterLevel + 0.5) bot.addVelocity(0, 0.035, 0);
+        else if (targetPos.y < waterLevel - 0.5) bot.addVelocity(0, -0.025, 0);
+        bot.addVelocity(dx * speed * 0.025, 0, dz * speed * 0.025);
         state.lastPosition = botPos;
     }
 
@@ -258,15 +283,92 @@ public class BotNavigation {
         if (moved < 0.05 && bot.isOnGround()) {
             state.stuckTicks++;
             if (state.stuckTicks > 10) {
-                if (state.avoidTicks <= 0) {
-                    state.avoidDirection = (state.avoidDirection == 0) ? 1 : -state.avoidDirection;
-                    state.avoidTicks = 30;
-                }
-                if (state.jumpCooldown <= 0) { bot.jump(); state.jumpCooldown = 10; }
+                state.avoidDirection = (state.avoidDirection == 0) ? 1 : -state.avoidDirection;
+                state.avoidTicks = 12;
                 state.stuckTicks = 0;
             }
         } else {
             state.stuckTicks = 0;
+        }
+    }
+
+    private static boolean isCobweb(World world, BlockPos pos) {
+        return world.getBlockState(pos).isOf(Blocks.COBWEB);
+    }
+
+    private static boolean isDeepHole(World world, BlockPos feetPos) {
+        // Permit a one-block step down, but never walk blindly into a two-block drop.
+        return !isBlockSolid(world, feetPos.down()) &&
+               !isBlockSolid(world, feetPos.down(2));
+    }
+
+    private static Vec3d findSafeDetour(World world, Vec3d botPos, double dx, double dz) {
+        double leftX = -dz, leftZ = dx;
+        double rightX = dz, rightZ = -dx;
+        boolean leftSafe = isSafeDirection(world, botPos, leftX, leftZ);
+        boolean rightSafe = isSafeDirection(world, botPos, rightX, rightZ);
+        if (!leftSafe && !rightSafe) return null;
+        if (leftSafe && !rightSafe) return new Vec3d(leftX, 0, leftZ);
+        if (rightSafe && !leftSafe) return new Vec3d(rightX, 0, rightZ);
+        return leftX * dx + leftZ * dz >= rightX * dx + rightZ * dz
+            ? new Vec3d(leftX, 0, leftZ) : new Vec3d(rightX, 0, rightZ);
+    }
+
+    private static boolean isSafeDirection(World world, Vec3d botPos, double dx, double dz) {
+        BlockPos feet = new BlockPos(MathHelper.floor(botPos.x + dx * 0.9),
+            MathHelper.floor(botPos.y), MathHelper.floor(botPos.z + dz * 0.9));
+        if (isBlockSolid(world, feet) || isBlockSolid(world, feet.up()) ||
+            isCobweb(world, feet) || isCobweb(world, feet.up())) return false;
+        return isBlockSolid(world, feet.down()) || isBlockSolid(world, feet.down(2));
+    }
+
+    private static boolean tryPlaceBlockBelow(ServerPlayerEntity bot) {
+        var world = bot.getEntityWorld();
+        BlockPos placePos = bot.getBlockPos().down();
+        if (!world.getBlockState(placePos).isAir()) return false;
+        var inventory = bot.getInventory();
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack stack = inventory.getStack(slot);
+            if (stack.isEmpty() || !(stack.getItem() instanceof BlockItem blockItem)) continue;
+            if (blockItem.getBlock() instanceof FallingBlock) continue;
+            var blockState = blockItem.getBlock().getDefaultState();
+            if (!blockState.isSolidBlock(world, placePos) || blockState.hasBlockEntity()) continue;
+            if (world.setBlockState(placePos, blockState, 3)) {
+                stack.decrement(1);
+                if (stack.isEmpty()) inventory.setStack(slot, ItemStack.EMPTY);
+                world.playSound(null, placePos, SoundEvents.BLOCK_STONE_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean tryUseWindCharge(ServerPlayerEntity bot, NavigationState state) {
+        if (state.recoveryCooldown > 0) return false;
+        var inventory = bot.getInventory();
+        int slot = -1;
+        for (int i = 0; i < 36; i++) {
+            if (inventory.getStack(i).isOf(Items.WIND_CHARGE)) { slot = i; break; }
+        }
+        if (slot < 0) return false;
+        if (slot >= 9) {
+            ItemStack charge = inventory.getStack(slot);
+            ItemStack displaced = inventory.getStack(0);
+            inventory.setStack(0, charge);
+            inventory.setStack(slot, displaced);
+            slot = 0;
+        }
+        org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, slot);
+        bot.setPitch(90.0f);
+        bot.setHeadYaw(bot.getYaw());
+        try {
+            bot.getServer().getCommandManager().getDispatcher().execute(
+                "player " + bot.getName().getString() + " use once",
+                bot.getServer().getCommandSource());
+            state.recoveryCooldown = 80;
+            return true;
+        } catch (Exception ignored) {
+            return false;
         }
     }
 

@@ -398,12 +398,20 @@ public class BotManager {
 
             pendingSkinApplications.remove(name);
             try {
+                // Current SkinsRestorer syntax: /skin set <skinName> <target>.
                 server.getCommandManager().getDispatcher().execute(
-                    "skin set mojang " + name + " " + name, server.getCommandSource());
-                System.out.println("[PVP_BOT] Requested Mojang skin for " + name);
-            } catch (Exception e) {
-                System.out.println("[PVP_BOT] Could not apply Mojang skin to " + name +
-                    " (is a compatible /skin command installed?): " + e.getMessage());
+                    "skin set " + name + " " + name, server.getCommandSource());
+                System.out.println("[PVP_BOT] Requested account skin for " + name);
+            } catch (Exception modernError) {
+                try {
+                    // Older releases used an explicit "mojang" provider argument.
+                    server.getCommandManager().getDispatcher().execute(
+                        "skin set mojang " + name + " " + name, server.getCommandSource());
+                    System.out.println("[PVP_BOT] Requested legacy Mojang skin for " + name);
+                } catch (Exception legacyError) {
+                    System.out.println("[PVP_BOT] Could not apply skin to " + name +
+                        " (check SkinsRestorer command/permissions): " + legacyError.getMessage());
+                }
             }
         }
     }
@@ -419,6 +427,7 @@ public class BotManager {
         BotCombat.removeState(name);
         BotUtils.removeState(name);
         BotNavigation.resetIdle(name);
+        BotRegear.removeState(name);
         
         var dispatcher = server.getCommandManager().getDispatcher();
         if (BotSettings.get().isClearOnRemove()) {
@@ -451,6 +460,7 @@ public class BotManager {
             BotCombat.removeState(name);
             BotUtils.removeState(name);
             BotNavigation.resetIdle(name);
+            BotRegear.removeState(name);
             
             if (clear) {
                 try {
