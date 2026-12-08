@@ -1974,7 +1974,8 @@ public class BotCombat {
         CombatState combat = getState(botName);
         PlayerEntity opponent = getRecentOpponent(combat);
         if (opponent == null || !opponent.isAlive() || bot.distanceTo(opponent) > 40.0 ||
-            !opponentHasElytraMaceGear(opponent) || !bot.isOnGround()) {
+            !opponentHasElytraMaceGear(opponent) ||
+            (!bot.isOnGround() && !antiElytraMaceStates.containsKey(botName))) {
             antiElytraMaceStates.remove(botName);
             return false;
         }
