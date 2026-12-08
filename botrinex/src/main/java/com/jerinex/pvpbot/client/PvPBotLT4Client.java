@@ -2601,7 +2601,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Jump after a confirmed hit to prepare the next descending critical, when enabled.
         if (critEnabled && !bot.onGround() && bot.getDeltaMovement().y < -0.05 && !bot.isSprinting()
-            && !bot.isInWaterOrBubble()) {
+            && !bot.isInWater()) {
             sendCommand(client, "player " + botName + " jump once");
         }
 
