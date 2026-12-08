@@ -21,6 +21,7 @@ public class BotTicker {
     }
 
     private static void onServerTick(MinecraftServer server) {
+        BotManager.tickSkinApplications(server);
         tickCounter++;
         autoSaveCounter++;
         
@@ -46,6 +47,8 @@ public class BotTicker {
         for (String botName : BotManager.getAllBots()) {
             ServerPlayerEntity bot = BotManager.getBot(server, botName);
             if (bot != null && bot.isAlive()) {
+
+                if (BotRegear.update(bot, server)) continue;
 
                 boolean isElytraMacing = BotCombat.isElytraMaceActive(botName);
                 boolean isWindBursting = BotCombat.isWindBurstActive(botName);

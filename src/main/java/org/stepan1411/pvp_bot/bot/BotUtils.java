@@ -138,7 +138,7 @@ public class BotUtils {
             }
         }
         
-        handleCobwebEscape(bot, state, server);
+        // Automatic cobweb escape is disabled; the combat module handles the temporary water illusion.
 
         if (settings.isAutoShieldEnabled() && !state.isEating) {
             handleAutoShield(bot, state, settings, server);
@@ -159,9 +159,6 @@ public class BotUtils {
             }
             
 
-            if (bot.isOnGround() && bot.isTouchingWater()) {
-                bot.jump();
-            }
         }
     }
     
