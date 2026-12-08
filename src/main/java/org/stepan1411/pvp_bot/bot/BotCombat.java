@@ -295,12 +295,14 @@ public class BotCombat {
         
 
         float currentHealth = bot.getHealth();
-        if (currentHealth < state.lastHealth && settings.isRevengeEnabled()) {
-
+        if (currentHealth < state.lastHealth) {
             Entity attacker = bot.getAttacker();
             if (attacker != null && attacker != bot && attacker instanceof LivingEntity) {
                 state.lastAttacker = attacker;
                 state.lastAttackTime = System.currentTimeMillis();
+                if (attacker.isAlive() && bot.distanceTo(attacker) <= 4.2) {
+                    state.hitSelectDelayTicks = 3;
+                }
             }
         }
         if (currentHealth < state.lastHealth && state.target != null && state.target.isAlive()
@@ -312,6 +314,9 @@ public class BotCombat {
 
         if (state.attackCooldown > 0) {
             state.attackCooldown--;
+        }
+        if (state.hitSelectDelayTicks > 0) {
+            state.hitSelectDelayTicks--;
         }
         if (state.shieldToggleCooldown > 0) {
             state.shieldToggleCooldown--;
@@ -1041,7 +1046,6 @@ public class BotCombat {
 
         if (distance <= meleeRange && state.attackCooldown <= 0) {
             if (state.hitSelectDelayTicks > 0) {
-                state.hitSelectDelayTicks--;
                 return;
             }
             if (bot.isBlocking() && (state.shieldPredictTicks > 0 || state.shieldHoldTicks > 0 || utilsState.blockHoldTicks > 0)) {
