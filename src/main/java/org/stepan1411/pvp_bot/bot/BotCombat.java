@@ -867,12 +867,15 @@ public class BotCombat {
 
         // Start a quick 1-3 tick reaction as soon as a player raises their shield.
         if (settings.isShieldBreakEnabled() && target instanceof PlayerEntity blockingPlayer && blockingPlayer.isBlocking()) {
+            if (state.shieldBreakCooldown > 0) state.shieldBreakCooldown--;
             if (state.shieldBreakTarget != blockingPlayer) {
                 state.shieldBreakTarget = blockingPlayer;
                 state.shieldBreakDelay = 1 + random.nextInt(3);
+            } else if (state.shieldBreakDelay < 0 && state.shieldBreakCooldown <= 0) {
+                state.shieldBreakDelay = 1 + random.nextInt(3);
+            } else if (state.shieldBreakDelay > 0) {
+                state.shieldBreakDelay--;
             }
-            if (state.shieldBreakCooldown > 0) state.shieldBreakCooldown--;
-            if (state.shieldBreakDelay > 0) state.shieldBreakDelay--;
             if (state.shieldBreakDelay == 0 && state.shieldBreakCooldown <= 0) {
                 int axeSlot = findAxe(inventory);
                 if (axeSlot >= 0) {
