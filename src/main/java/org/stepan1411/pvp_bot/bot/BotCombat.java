@@ -11,6 +11,8 @@ import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.Box;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.block.Blocks;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
@@ -29,6 +31,8 @@ public class BotCombat {
         public boolean isDrawingBow = false;
         public Entity lastAttacker = null;
         public long lastAttackTime = 0;
+        public PlayerEntity lastHitOpponent = null;
+        public long lastHitOpponentTime = 0;
         public WeaponMode currentMode = WeaponMode.MELEE;
         public float lastHealth = 20.0f;
         public boolean isRetreating = false;
@@ -94,6 +98,14 @@ public class BotCombat {
 
     private static final Map<String, ElytraMaceState> elytraMaceStates = new HashMap<>();
     private static final Map<String, ItemStack> pendingElytraRestore = new HashMap<>();
+    private static final Map<String, AntiElytraMaceState> antiElytraMaceStates = new HashMap<>();
+
+    private static class AntiElytraMaceState {
+        int ticks;
+        int uses;
+        int selectedSlot = -1;
+        boolean waitingToUse;
+    }
 
     public static boolean isElytraMaceActive(String botName) {
         return elytraMaceStates.containsKey(botName);
@@ -162,6 +174,17 @@ public class BotCombat {
     
     public static void update(ServerPlayerEntity bot, net.minecraft.server.MinecraftServer server) {
         String botName = bot.getName().getString();
+
+        // Cobweb contact immediately interrupts every Elytra/Wind Burst sequence.
+        if (touchingCobweb(bot)) {
+            elytraMaceStates.remove(botName);
+            windBurstStates.remove(botName);
+            antiElytraMaceStates.remove(botName);
+            restoreChestplateFromInventory(bot);
+            return;
+        }
+
+        if (handleAntiElytraMaceEscape(bot, server)) return;
 
         if (pendingElytraRestore.containsKey(botName)) {
             if (bot.isOnGround() || bot.getHealth() <= 0) {
@@ -1873,6 +1896,150 @@ public class BotCombat {
     }
     
     
+    public static void onBotHitOpponent(ServerPlayerEntity bot, PlayerEntity opponent) {
+        if (bot == null || opponent == null || opponent == bot || !opponent.isAlive()) return;
+        CombatState state = getState(bot.getName().getString());
+        state.lastHitOpponent = opponent;
+        state.lastHitOpponentTime = System.currentTimeMillis();
+    }
+
+    private static boolean touchingCobweb(ServerPlayerEntity bot) {
+        Box box = bot.getBoundingBox();
+        int minX = MathHelper.floor(box.minX);
+        int minY = MathHelper.floor(box.minY);
+        int minZ = MathHelper.floor(box.minZ);
+        int maxX = MathHelper.floor(box.maxX);
+        int maxY = MathHelper.floor(box.maxY);
+        int maxZ = MathHelper.floor(box.maxZ);
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    if (!bot.getEntityWorld().getBlockState(new BlockPos(x, y, z)).isOf(Blocks.COBWEB)) continue;
+                    if (box.intersects(new Box(x, y, z, x + 1, y + 1, z + 1))) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void restoreChestplateFromInventory(ServerPlayerEntity bot) {
+        var inventory = bot.getInventory();
+        ItemStack equipped = inventory.getStack(38);
+        if (equipped.getItem() != Items.ELYTRA) return;
+
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack candidate = inventory.getStack(slot);
+            Item item = candidate.getItem();
+            boolean chestplate = item == Items.NETHERITE_CHESTPLATE ||
+                item == Items.DIAMOND_CHESTPLATE || item == Items.IRON_CHESTPLATE ||
+                item == Items.CHAINMAIL_CHESTPLATE || item == Items.GOLDEN_CHESTPLATE ||
+                item == Items.LEATHER_CHESTPLATE;
+            if (chestplate) {
+                inventory.setStack(38, candidate.copy());
+                inventory.setStack(slot, equipped.copy());
+                return;
+            }
+        }
+    }
+
+    private static boolean opponentHasElytraMaceGear(PlayerEntity opponent) {
+        var inventory = opponent.getInventory();
+        for (int slot = 0; slot < inventory.size(); slot++) {
+            Item item = inventory.getStack(slot).getItem();
+            if (item == Items.MACE || item == Items.ELYTRA) return true;
+        }
+        return false;
+    }
+
+    private static PlayerEntity getRecentOpponent(CombatState state) {
+        long now = System.currentTimeMillis();
+        boolean incomingRecent = state.lastAttacker instanceof PlayerEntity &&
+            state.lastAttacker.isAlive() && now - state.lastAttackTime <= 15000;
+        boolean outgoingRecent = state.lastHitOpponent != null &&
+            state.lastHitOpponent.isAlive() && now - state.lastHitOpponentTime <= 15000;
+        if (!incomingRecent && !outgoingRecent) return null;
+        if (outgoingRecent && (!incomingRecent || state.lastHitOpponentTime >= state.lastAttackTime)) {
+            return state.lastHitOpponent;
+        }
+        return (PlayerEntity) state.lastAttacker;
+    }
+
+    private static boolean handleAntiElytraMaceEscape(ServerPlayerEntity bot, net.minecraft.server.MinecraftServer server) {
+        String botName = bot.getName().getString();
+        if (touchingCobweb(bot)) {
+            antiElytraMaceStates.remove(botName);
+            return false;
+        }
+
+        CombatState combat = getState(botName);
+        PlayerEntity opponent = getRecentOpponent(combat);
+        if (opponent == null || !opponent.isAlive() || bot.distanceTo(opponent) > 40.0 ||
+            !opponentHasElytraMaceGear(opponent) || !bot.isOnGround()) {
+            antiElytraMaceStates.remove(botName);
+            return false;
+        }
+
+        AntiElytraMaceState state = antiElytraMaceStates.computeIfAbsent(botName, k -> new AntiElytraMaceState());
+        state.ticks++;
+
+        if (state.uses >= 4 || state.ticks > 16) {
+            antiElytraMaceStates.remove(botName);
+            return false;
+        }
+
+        if (state.waitingToUse) {
+            if (state.ticks % 4 == 2) {
+                try {
+                    server.getCommandManager().getDispatcher().execute(
+                        "player " + botName + " use once", server.getCommandSource());
+                    state.uses++;
+                    state.waitingToUse = false;
+                } catch (Exception ignored) {
+                    antiElytraMaceStates.remove(botName);
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        if (state.uses < 4 && (state.ticks == 1 || state.ticks % 4 == 1)) {
+            int rocketSlot = -1;
+            for (int slot = 0; slot < 9; slot++) {
+                if (bot.getInventory().getStack(slot).getItem() == Items.FIREWORK_ROCKET) {
+                    rocketSlot = slot;
+                    break;
+                }
+            }
+            if (rocketSlot < 0) {
+                for (int slot = 9; slot < 36; slot++) {
+                    if (bot.getInventory().getStack(slot).getItem() == Items.FIREWORK_ROCKET) {
+                        ItemStack rocket = bot.getInventory().getStack(slot);
+                        ItemStack displaced = bot.getInventory().getStack(0);
+                        bot.getInventory().setStack(0, rocket);
+                        bot.getInventory().setStack(slot, displaced);
+                        rocketSlot = 0;
+                        break;
+                    }
+                }
+            }
+            if (rocketSlot < 0) {
+                antiElytraMaceStates.remove(botName);
+                return false;
+            }
+            state.selectedSlot = rocketSlot;
+            bot.setPitch(-90.0f);
+            try {
+                server.getCommandManager().getDispatcher().execute(
+                    "player " + botName + " hotbar " + (rocketSlot + 1), server.getCommandSource());
+                state.waitingToUse = true;
+            } catch (Exception ignored) {
+                antiElytraMaceStates.remove(botName);
+                return false;
+            }
+        }
+        return true;
+    }
+
     public static Entity getTarget(String botName) {
         return getState(botName).target;
     }
