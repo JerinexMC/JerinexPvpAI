@@ -184,6 +184,9 @@ public class BotNavigation {
                 dx = detour.x;
                 dz = detour.z;
                 state.avoidTicks = Math.max(state.avoidTicks, 6);
+                // Carpet's fake-player input keeps forward movement active while the
+                // navigation controller turns toward the safe detour.
+                runCarpetForwardMove(bot);
                 feetPos = new BlockPos(MathHelper.floor(botPos.x + dx * 0.85), MathHelper.floor(botPos.y), MathHelper.floor(botPos.z + dz * 0.85));
                 headPos = feetPos.up();
                 aboveHeadPos = feetPos.up(2);
@@ -271,6 +274,19 @@ public class BotNavigation {
         bot.sidewaysSpeed = combat ? state.strafeDir * 0.3f : 0;
 
         state.lastPosition = botPos;
+    }
+
+    private static void runCarpetForwardMove(ServerPlayerEntity bot) {
+        try {
+            var server = bot.getEntityWorld().getServer();
+            if (server == null) return;
+            server.getCommandManager().getDispatcher().execute(
+                "player " + bot.getName().getString() + " move forward",
+                server.getCommandSource());
+        } catch (Exception ignored) {
+            // Direct forwardSpeed input below remains the fallback if Carpet's command
+            // is unavailable or disabled.
+        }
     }
 
     private static void handleWaterMovement(ServerPlayerEntity bot, Vec3d targetPos, double speed, NavigationState state, double dx, double dz, double horizontalDist, Vec3d botPos) {
