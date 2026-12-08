@@ -70,6 +70,9 @@ public class BotCombat {
         public int shieldPredictTicks = 0;
         public int shieldHoldTicks = 0;
         public int shieldHitTicks = 0;
+        public int shieldBreakDelay = -1;
+        public int shieldBreakCooldown = 0;
+        public PlayerEntity shieldBreakTarget = null;
         public int critFallTicks = 0;
         public int strafeCooldown = 0;
         public int strafeDir = 1;
@@ -103,6 +106,8 @@ public class BotCombat {
     private static class AntiElytraMaceState {
         int ticks;
         int uses;
+        int maxUses = 1 + random.nextInt(2);
+        int nextActionTick = 3;
         int selectedSlot = -1;
         boolean fireworkSelected;
     }
@@ -859,7 +864,40 @@ public class BotCombat {
         }
         
         var inventory = bot.getInventory();
-        
+
+        // Start a quick 1-3 tick reaction as soon as a player raises their shield.
+        if (settings.isShieldBreakEnabled() && target instanceof PlayerEntity blockingPlayer && blockingPlayer.isBlocking()) {
+            if (state.shieldBreakTarget != blockingPlayer) {
+                state.shieldBreakTarget = blockingPlayer;
+                state.shieldBreakDelay = 1 + random.nextInt(3);
+            }
+            if (state.shieldBreakCooldown > 0) state.shieldBreakCooldown--;
+            if (state.shieldBreakDelay > 0) state.shieldBreakDelay--;
+            if (state.shieldBreakDelay == 0 && state.shieldBreakCooldown <= 0) {
+                int axeSlot = findAxe(inventory);
+                if (axeSlot >= 0) {
+                    if (axeSlot >= 9) {
+                        ItemStack axe = inventory.getStack(axeSlot);
+                        ItemStack current = inventory.getStack(0);
+                        inventory.setStack(axeSlot, current);
+                        inventory.setStack(0, axe);
+                        axeSlot = 0;
+                    }
+                    org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, axeSlot);
+                    attackWithCarpet(bot, blockingPlayer, server);
+                    state.shieldBroken = true;
+                    state.shieldBrokenTime = System.currentTimeMillis();
+                    state.shieldBreakCooldown = 4;
+                    state.shieldBreakDelay = -1;
+                } else {
+                    state.shieldBreakDelay = 1 + random.nextInt(3);
+                }
+            }
+        } else {
+            state.shieldBreakTarget = null;
+            state.shieldBreakDelay = -1;
+            if (state.shieldBreakCooldown > 0) state.shieldBreakCooldown--;
+        }
 
         if (state.isDrawingBow) {
             stopUsingBow(bot, state);
@@ -960,32 +998,7 @@ public class BotCombat {
             }
             
 
-            // === SHIELD BREAK (every 2 ticks while enemy blocks) ===
-            if (settings.isShieldBreakEnabled() && target instanceof PlayerEntity player && player.isBlocking()) {
-                state.shieldHitTicks++;
-                if (state.shieldHitTicks % 2 == 0 && random.nextInt(100) < settings.getShieldBreakChance()) {
-                    int axeSlot = findAxe(inventory);
-                    if (axeSlot >= 0) {
-                        if (axeSlot >= 9) {
-                            ItemStack axe = inventory.getStack(axeSlot);
-                            ItemStack current = inventory.getStack(0);
-                            inventory.setStack(axeSlot, current);
-                            inventory.setStack(0, axe);
-                            axeSlot = 0;
-                        }
-                        org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, axeSlot);
-                        attackWithCarpet(bot, target, server);
-                        state.shieldBroken = true;
-                        state.shieldBrokenTime = System.currentTimeMillis();
-                        int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
-                        state.attackCooldown = cooldown;
-                        state.shieldHitTicks = 0;
-                        return;
-                    }
-                }
-            } else {
-                state.shieldHitTicks = 0;
-            }
+            // Shield breaking is handled independently of the normal attack cooldown above.
             
 
             int currentSlot = org.stepan1411.pvp_bot.utils.InventoryHelper.getSelectedSlot(inventory);
@@ -1890,22 +1903,23 @@ public class BotCombat {
 
         AntiElytraMaceState state = antiElytraMaceStates.computeIfAbsent(botName, k -> new AntiElytraMaceState());
         state.ticks++;
-
-        if (state.ticks > 16 || state.uses >= 4) {
+        if (state.ticks > 24 || state.uses >= state.maxUses) {
             antiElytraMaceStates.remove(botName);
             return false;
         }
 
         try {
-            // Two jump commands on consecutive ticks to initiate the Elytra takeoff.
+            // Keep the two-tick jump sequence, then vary the rocket timing by 1-3 ticks.
             if (state.ticks == 1 || state.ticks == 2) {
                 server.getCommandManager().getDispatcher().execute(
                     "player " + botName + " jump once", server.getCommandSource());
+                if (state.ticks == 2) {
+                    state.nextActionTick = state.ticks + 1 + random.nextInt(3);
+                }
                 return true;
             }
 
-            // One tick after the second jump: select fireworks and aim straight up.
-            if (state.ticks == 3) {
+            if (!state.fireworkSelected && state.ticks >= state.nextActionTick) {
                 int rocketSlot = -1;
                 for (int slot = 0; slot < 9; slot++) {
                     if (bot.getInventory().getStack(slot).getItem() == Items.FIREWORK_ROCKET) {
@@ -1929,24 +1943,25 @@ public class BotCombat {
                     antiElytraMaceStates.remove(botName);
                     return false;
                 }
+
                 state.selectedSlot = rocketSlot;
                 bot.setPitch(-90.0f);
                 server.getCommandManager().getDispatcher().execute(
                     "player " + botName + " hotbar " + (rocketSlot + 1), server.getCommandSource());
                 state.fireworkSelected = true;
+                state.nextActionTick = state.ticks + 1 + random.nextInt(3);
                 return true;
             }
 
-            // One tick after selecting the rocket, fire it. Additional rockets are spaced
-            // across the remaining 16-tick window, up to four total.
-            if (state.fireworkSelected && (state.ticks == 4 || (state.ticks > 4 && (state.ticks - 4) % 4 == 0))) {
+            if (state.fireworkSelected && state.ticks >= state.nextActionTick) {
                 server.getCommandManager().getDispatcher().execute(
                     "player " + botName + " use once", server.getCommandSource());
                 state.uses++;
-                if (state.uses >= 4) {
+                if (state.uses >= state.maxUses) {
                     antiElytraMaceStates.remove(botName);
                     return false;
                 }
+                state.nextActionTick = state.ticks + 1 + random.nextInt(3);
                 return true;
             }
         } catch (Exception ignored) {
