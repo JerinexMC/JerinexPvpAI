@@ -889,7 +889,7 @@ public class BotCombat {
             if (state.shieldBreakCooldown > 0) state.shieldBreakCooldown--;
             if (state.shieldBreakTarget != blockingPlayer) {
                 state.shieldBreakTarget = blockingPlayer;
-                state.shieldBreakDelay = 1 + random.nextInt(3);
+                state.shieldBreakDelay = 1 + random.nextInt(9);
             } else if (state.shieldBreakDelay < 0 && state.shieldBreakCooldown <= 0) {
                 state.shieldBreakDelay = 1 + random.nextInt(3);
             } else if (state.shieldBreakDelay > 0) {
@@ -913,7 +913,7 @@ public class BotCombat {
                     state.shieldBreakDelay = -1;
                     return;
                 } else {
-                    state.shieldBreakDelay = 1 + random.nextInt(3);
+                    state.shieldBreakDelay = 1 + random.nextInt(9);
                 }
             }
         } else {
@@ -2071,7 +2071,7 @@ public class BotCombat {
                 server.getCommandManager().getDispatcher().execute(
                     "player " + botName + " jump once", server.getCommandSource());
                 if (state.ticks == 2) {
-                    state.nextActionTick = state.ticks + 1 + random.nextInt(3);
+                    state.nextActionTick = state.ticks + 1 + random.nextInt(9);
                 }
                 return true;
             }
