@@ -29,4 +29,4 @@ Client-side controls use the separate `/botrinex` root so they do not overwrite 
 - `/botrinex enable all`
 - `/botrinex setting <setting> true|false`
 
-The controller defaults to aggressive strafing, jump resets, cobweb pressure, head-webbing, and related utility behaviors. It intentionally does not issue `/player <bot> attack` toggles or automatic backward movement.
+The controller defaults to aggressive strafing, jump resets, cobweb pressure, head-webbing, and related utility behaviors. Server-side melee hit-select is handled by the core AI. It intentionally does not issue `/player <bot> attack` toggles or automatic backward movement.
