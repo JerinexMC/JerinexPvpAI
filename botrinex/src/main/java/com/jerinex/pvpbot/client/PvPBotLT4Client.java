@@ -66,7 +66,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static boolean dodgeWebEnabled = true;
     private static boolean anklesEnabled = true;
     private static boolean jumpCopyEnabled = true;
-    private static boolean hitSelectEnabled = true;
     private static boolean headWebbingEnabled = true;
     private static boolean webBubbleEnabled = true;
     private static boolean windChargesEnabled = true;
@@ -94,12 +93,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static boolean botPearlJumpedOnLanding = false;
 
     // Hitselect state
-    private static final int HITSELECT_COOLDOWN_TICKS = 200;
-    private static final int HITSELECT_WINDOW_TICKS = 40;
-    private static int hitSelectCooldownRemaining = 0;
-    private static int hitSelectWindowRemaining = 0;
-    private static boolean hitSelectHoldingAttack = false;
-    private static final Set<UUID> hitSelectSeenOpponents = new HashSet<>();
 
     // Headwebbing & pressure plate trap
     private static final int HEADWEBBING_COOLDOWN_TICKS = 60;
@@ -281,10 +274,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         spearHoldTicksElapsed = 0;
         spearActiveSlot = -1;
         spearReturnFoodSlot = -1;
-        hitSelectCooldownRemaining = 0;
-        hitSelectWindowRemaining = 0;
-        hitSelectHoldingAttack = false;
-        hitSelectSeenOpponents.clear();
         headWebbingCooldownRemaining = 0;
         pressurePlateTrapCooldown = 0;
         prevOpponentHealth = -1.0F;
@@ -337,7 +326,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         map.put("dodgeweb", dodgeWebEnabled);
         map.put("ankles", anklesEnabled);
         map.put("jumpcopy", jumpCopyEnabled);
-        map.put("hitselect", hitSelectEnabled);
         map.put("headwebbing", headWebbingEnabled);
         map.put("webubble", webBubbleEnabled);
         map.put("windcharges", windChargesEnabled);
@@ -397,13 +385,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 }
             }
             case "jumpcopy" -> jumpCopyEnabled = val;
-            case "hitselect" -> {
-                hitSelectEnabled = val;
-                if (!val) {
-                    hitSelectHoldingAttack = false;
-                    hitSelectWindowRemaining = 0;
-                }
-            }
             case "headwebbing" -> {
                 headWebbingEnabled = val;
                 if (!val) {
@@ -501,7 +482,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                         .then(toggleBranch("dodgeweb", val -> setSettingByName("dodgeweb", val, Minecraft.getInstance())))
                         .then(toggleBranch("ankles", val -> setSettingByName("ankles", val, Minecraft.getInstance())))
                         .then(toggleBranch("jumpcopy", val -> setSettingByName("jumpcopy", val, Minecraft.getInstance())))
-                        .then(toggleBranch("hitselect", val -> setSettingByName("hitselect", val, Minecraft.getInstance())))
                         .then(toggleBranch("headwebbing", val -> setSettingByName("headwebbing", val, Minecraft.getInstance())))
                         .then(toggleBranch("webubble", val -> setSettingByName("webubble", val, Minecraft.getInstance())))
                         .then(toggleBranch("windcharges", val -> setSettingByName("windcharges", val, Minecraft.getInstance())))
@@ -561,9 +541,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                                 botPearlJumpedOnLanding = false;
                                 activeMoveCommand = null;
                                 forwardSpeed7127Active = false;
-                                hitSelectSeenOpponents.clear();
-                                hitSelectHoldingAttack = false;
-                                hitSelectWindowRemaining = 0;
                                 headWebbingCooldownRemaining = 0;
                                 pressurePlateTrapCooldown = 0;
                                 prevOpponentHealth = -1.0F;
@@ -642,7 +619,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (cobwebCooldownTicks > 0) cobwebCooldownTicks--;
             if (closeCobwebCooldownTicks > 0) closeCobwebCooldownTicks--;
             if (webCounterCooldownRemaining > 0) webCounterCooldownRemaining--;
-            if (hitSelectCooldownRemaining > 0) hitSelectCooldownRemaining--;
             if (headWebbingCooldownRemaining > 0) headWebbingCooldownRemaining--;
             if (pressurePlateTrapCooldown > 0) pressurePlateTrapCooldown--;
             if (webBubbleCooldownRemaining > 0) webBubbleCooldownRemaining--;
@@ -673,8 +649,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
             // Never spam sword while touching cobweb
             if (botTouchingCobweb) {
-                hitSelectHoldingAttack = false;
-                hitSelectWindowRemaining = 0;
                 // Deliberately avoid Carpet's toggled attack command; it can leave the fake player unable to attack.
             }
 
@@ -2044,44 +2018,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return true;
     }
 
-    private void handleHitSelectLogic(Minecraft client, Player bot, Player opponent, boolean botTookDamage, boolean botWebbed) {
-        if (!hitSelectEnabled || botWebbed) {
-            hitSelectHoldingAttack = false;
-            hitSelectWindowRemaining = 0;
-            return;
-        }
 
-        if (opponent != null && opponent.isAlive()) {
-            double dist = bot.distanceTo(opponent);
-            UUID oppId = opponent.getUUID();
-            boolean isFirstEncounter = !hitSelectSeenOpponents.contains(oppId) && dist >= 5.0 && dist <= 10.0;
-
-            if (isFirstEncounter && hitSelectCooldownRemaining <= 0 && hitSelectWindowRemaining <= 0 && !hitSelectHoldingAttack) {
-                hitSelectSeenOpponents.add(oppId);
-                if (RANDOM.nextFloat() < 0.60F) {
-                    hitSelectCooldownRemaining = HITSELECT_COOLDOWN_TICKS;
-                    hitSelectWindowRemaining = HITSELECT_WINDOW_TICKS;
-                    hitSelectHoldingAttack = true;
-                    // Deliberately avoid Carpet's toggled attack command; it can leave the fake player unable to attack.
-                }
-            }
-        }
-
-        if (hitSelectHoldingAttack) {
-            if (botTookDamage) {
-                hitSelectHoldingAttack = false;
-                hitSelectWindowRemaining = 0;
-                return;
-            }
-
-            if (hitSelectWindowRemaining > 0) {
-                hitSelectWindowRemaining--;
-                if (hitSelectWindowRemaining == 0) {
-                    hitSelectHoldingAttack = false;
-                }
-            }
-        }
-    }
 
     private void handleIdleOpponentJump(Minecraft client, Player bot, Player opponent) {
         if (opponent == null || !opponent.isAlive()) {
