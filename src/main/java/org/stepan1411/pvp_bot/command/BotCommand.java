@@ -81,7 +81,6 @@ public class BotCommand {
 
     public static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
         registerRoot(dispatcher, "pvpbot");
-        registerRoot(dispatcher, "bot");
     }
 
     private static void registerRoot(CommandDispatcher<ServerCommandSource> dispatcher, String rootLiteral) {
