@@ -180,7 +180,11 @@ public class BotCombat {
             elytraMaceStates.remove(botName);
             windBurstStates.remove(botName);
             antiElytraMaceStates.remove(botName);
+            ItemStack pendingElytra = pendingElytraRestore.remove(botName);
             restoreChestplateFromInventory(bot);
+            if (pendingElytra != null && !pendingElytra.isEmpty()) {
+                storeItemSafely(bot, pendingElytra);
+            }
             return;
         }
 
@@ -1925,8 +1929,6 @@ public class BotCombat {
     private static void restoreChestplateFromInventory(ServerPlayerEntity bot) {
         var inventory = bot.getInventory();
         ItemStack equipped = inventory.getStack(38);
-        if (equipped.getItem() != Items.ELYTRA) return;
-
         for (int slot = 0; slot < 36; slot++) {
             ItemStack candidate = inventory.getStack(slot);
             Item item = candidate.getItem();
@@ -1940,6 +1942,17 @@ public class BotCombat {
                 return;
             }
         }
+    }
+
+    private static void storeItemSafely(ServerPlayerEntity bot, ItemStack stack) {
+        var inventory = bot.getInventory();
+        for (int slot = 0; slot < 36; slot++) {
+            if (inventory.getStack(slot).isEmpty()) {
+                inventory.setStack(slot, stack.copy());
+                return;
+            }
+        }
+        bot.dropItem(stack.copy(), true, true);
     }
 
     private static boolean opponentHasElytraMaceGear(PlayerEntity opponent) {
