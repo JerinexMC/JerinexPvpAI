@@ -13,6 +13,8 @@ import net.minecraft.util.Hand;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.block.Blocks;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
@@ -52,6 +54,10 @@ public class BotCombat {
         public long shieldBrokenTime = 0;
         public boolean isPlacingCobweb = false;
         public int cobwebPlaceTicks = 0;
+        public int cobwebWaterDelay = -1;
+        public int cobwebWaterCooldown = 0;
+        public int cobwebWaterRemoveTicks = -1;
+        public BlockPos cobwebWaterPos = null;
         
 
         public boolean isCrystalPvping = false;
@@ -181,6 +187,9 @@ public class BotCombat {
         String botName = bot.getName().getString();
 
         // Cobweb contact immediately interrupts every Elytra/Wind Burst sequence.
+        CombatState contactState = getState(botName);
+        tickCobwebWaterIllusion(bot, contactState);
+
         if (touchingCobweb(bot)) {
             elytraMaceStates.remove(botName);
             windBurstStates.remove(botName);
@@ -295,6 +304,15 @@ public class BotCombat {
         
 
         
+
+        if (state.isPlacingCobweb) {
+            if (target != null) {
+                handleCobwebPlacement(bot, target, state, server);
+                return;
+            }
+            state.isPlacingCobweb = false;
+            state.cobwebPlaceTicks = 0;
+        }
 
         if (target == null) {
 
@@ -909,8 +927,15 @@ public class BotCombat {
         }
         
         double meleeRange = settings.getMeleeRange();
-        
 
+        // Offensive cobweb only; retreat-based cobweb placement remains disabled.
+        if (settings.isCobwebEnabled() && distance < 6.0 && distance > 2.0 &&
+            state.cobwebCooldown <= 0 && !state.isPlacingCobweb &&
+            target instanceof LivingEntity living) {
+            Vec3d targetVel = living.getVelocity();
+            double targetSpeed = Math.sqrt(targetVel.x * targetVel.x + targetVel.z * targetVel.z);
+            if (targetSpeed > 0.08) tryPlaceCobweb(bot, target, server);
+        }
 
         if (distance > meleeRange) {
             BotNavigation.moveToward(bot, target, settings.getMoveSpeed());
@@ -1868,6 +1893,133 @@ public class BotCombat {
         bot.dropItem(stack.copy(), true, true);
     }
 
+    private static int findCobweb(net.minecraft.entity.player.PlayerInventory inventory) {
+        for (int i = 0; i < 36; i++) {
+            if (inventory.getStack(i).getItem() == Items.COBWEB) return i;
+        }
+        return -1;
+    }
+
+    private static boolean tryPlaceCobweb(ServerPlayerEntity bot, Entity target, net.minecraft.server.MinecraftServer server) {
+        CombatState state = getState(bot.getName().getString());
+        if (state.isPlacingCobweb) return false;
+        var inventory = bot.getInventory();
+        int slot = findCobweb(inventory);
+        if (slot < 0 || target.getEntityWorld().getBlockState(target.getBlockPos()).isOf(Blocks.COBWEB)) return false;
+        if (slot >= 9) {
+            ItemStack web = inventory.getStack(slot);
+            ItemStack displaced = inventory.getStack(0);
+            inventory.setStack(0, web);
+            inventory.setStack(slot, displaced);
+            slot = 0;
+        }
+        org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, slot);
+        state.isPlacingCobweb = true;
+        state.cobwebPlaceTicks = 0;
+        return true;
+    }
+
+    private static void handleCobwebPlacement(ServerPlayerEntity bot, Entity target, CombatState state,
+                                               net.minecraft.server.MinecraftServer server) {
+        state.cobwebPlaceTicks++;
+        Vec3d targetFeet = new Vec3d(target.getX(), target.getY() - 0.5, target.getZ());
+        Vec3d eye = bot.getEyePos();
+        double dx = targetFeet.x - eye.x, dy = targetFeet.y - eye.y, dz = targetFeet.z - eye.z;
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
+        float yaw = (float) (Math.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0f;
+        float pitch = (float) -(Math.atan2(dy, horizontal) * (180.0 / Math.PI));
+        bot.setYaw(yaw);
+        bot.setPitch(pitch);
+        bot.setHeadYaw(yaw);
+
+        if (state.cobwebPlaceTicks % 2 == 0 && state.cobwebPlaceTicks <= 6) {
+            try {
+                server.getCommandManager().getDispatcher().execute(
+                    "player " + bot.getName().getString() + " use once", server.getCommandSource());
+            } catch (Exception ignored) {}
+        }
+        if (state.cobwebPlaceTicks >= 8) {
+            state.isPlacingCobweb = false;
+            state.cobwebPlaceTicks = 0;
+            state.cobwebCooldown = 20;
+        }
+    }
+
+    private static void tickCobwebWaterIllusion(ServerPlayerEntity bot, CombatState state) {
+        var world = bot.getEntityWorld();
+
+        if (state.cobwebWaterRemoveTicks > 0 && --state.cobwebWaterRemoveTicks == 0) {
+            BlockPos pos = state.cobwebWaterPos;
+            if (pos != null && world.getBlockState(pos).isOf(Blocks.WATER)) {
+                world.setBlockState(pos, Blocks.AIR.getDefaultState(), 3);
+                world.playSound(null, pos, SoundEvents.ITEM_BUCKET_FILL, SoundCategory.BLOCKS, 1.0f, 1.0f);
+            }
+            state.cobwebWaterPos = null;
+            state.cobwebWaterRemoveTicks = -1;
+        }
+
+        if (state.cobwebWaterCooldown > 0) state.cobwebWaterCooldown--;
+        if (!touchingCobweb(bot)) {
+            state.cobwebWaterDelay = -1;
+            return;
+        }
+        if (state.cobwebWaterCooldown > 0) return;
+        if (state.cobwebWaterDelay < 0) {
+            state.cobwebWaterDelay = 5 + random.nextInt(21);
+            return;
+        }
+        if (state.cobwebWaterDelay > 0 && --state.cobwebWaterDelay > 0) return;
+
+        var inventory = bot.getInventory();
+        int bucketSlot = -1;
+        for (int i = 0; i < 36; i++) {
+            if (inventory.getStack(i).getItem() == Items.WATER_BUCKET) {
+                bucketSlot = i;
+                break;
+            }
+        }
+        if (bucketSlot < 0) {
+            state.cobwebWaterDelay = -1;
+            return;
+        }
+        if (bucketSlot >= 9) {
+            ItemStack bucket = inventory.getStack(bucketSlot);
+            ItemStack displaced = inventory.getStack(0);
+            inventory.setStack(0, bucket);
+            inventory.setStack(bucketSlot, displaced);
+            bucketSlot = 0;
+        }
+        org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, bucketSlot);
+        bot.setPitch(90.0f);
+
+        BlockPos placePos = bot.getBlockPos();
+        if (!world.getBlockState(placePos).isAir()) {
+            placePos = null;
+            Box box = bot.getBoundingBox();
+            for (int x = MathHelper.floor(box.minX); x <= MathHelper.floor(box.maxX) && placePos == null; x++) {
+                for (int y = MathHelper.floor(box.minY); y <= MathHelper.floor(box.maxY) && placePos == null; y++) {
+                    for (int z = MathHelper.floor(box.minZ); z <= MathHelper.floor(box.maxZ); z++) {
+                        BlockPos web = new BlockPos(x, y, z);
+                        if (world.getBlockState(web).isOf(Blocks.COBWEB) && world.getBlockState(web.up()).isAir()) {
+                            placePos = web.up();
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Only place into air; never overwrite cobwebs, blocks, or existing fluids.
+        if (placePos != null && world.getBlockState(placePos).isAir()) {
+            world.setBlockState(placePos, Blocks.WATER.getDefaultState(), 3);
+            world.playSound(null, placePos, SoundEvents.BLOCK_WATER_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
+            state.cobwebWaterPos = placePos.toImmutable();
+            state.cobwebWaterRemoveTicks = 20;
+            state.cobwebWaterCooldown = 100;
+        }
+        state.cobwebWaterDelay = -1;
+    }
+
     private static boolean opponentHasElytraMaceGear(PlayerEntity opponent) {
         var inventory = opponent.getInventory();
         for (int slot = 0; slot < inventory.size(); slot++) {
@@ -2072,13 +2224,33 @@ public class BotCombat {
                 break;
             }
             case 2: {
-                org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, 0);
-                bot.setPitch(-90);
+                if (inventory.getStack(38).getItem() != Items.ELYTRA) {
+                    elytraMaceStates.remove(botName);
+                    return;
+                }
+                int rocketSlot = -1;
+                for (int i = 0; i < 36; i++) {
+                    if (inventory.getStack(i).getItem() == Items.FIREWORK_ROCKET) {
+                        rocketSlot = i;
+                        break;
+                    }
+                }
+                if (rocketSlot < 0) {
+                    elytraMaceStates.remove(botName);
+                    return;
+                }
+                if (rocketSlot >= 9) {
+                    ItemStack rocket = inventory.getStack(rocketSlot);
+                    ItemStack displaced = inventory.getStack(0);
+                    inventory.setStack(0, rocket);
+                    inventory.setStack(rocketSlot, displaced);
+                    rocketSlot = 0;
+                }
+                org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, rocketSlot);
+                bot.setPitch(-90.0f);
                 try {
                     server.getCommandManager().getDispatcher().execute(
-                        "player " + botName + " jump once",
-                        server.getCommandSource()
-                    );
+                        "player " + botName + " jump once", server.getCommandSource());
                 } catch (Exception ignored) {}
                 state.phaseStartY = bot.getY();
                 state.phase = 3;
@@ -2086,27 +2258,21 @@ public class BotCombat {
                 break;
             }
             case 3: {
-                org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, 0);
-                if (state.tickCounter == 5) {
-                    if (bot.getY() - state.phaseStartY < 0.3) {
-                        elytraMaceStates.remove(botName);
-                        return;
-                    }
+                // Second jump on the next tick; rocket is used one tick after that.
+                if (inventory.getStack(38).getItem() != Items.ELYTRA) {
+                    elytraMaceStates.remove(botName);
+                    return;
                 }
-                if (state.tickCounter >= 6) {
-                    state.phase = 4;
-                    state.tickCounter = 0;
-                }
-                break;
-            }
-            case 4: {
                 org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, 0);
                 try {
                     server.getCommandManager().getDispatcher().execute(
-                        "player " + botName + " jump once",
-                        server.getCommandSource()
-                    );
+                        "player " + botName + " jump once", server.getCommandSource());
                 } catch (Exception ignored) {}
+                state.phase = 5;
+                state.tickCounter = 0;
+                break;
+            }
+            case 4: {
                 state.phase = 5;
                 state.tickCounter = 0;
                 break;
