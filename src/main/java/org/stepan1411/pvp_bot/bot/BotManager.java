@@ -154,6 +154,10 @@ public class BotManager {
             }
             
 
+            if (success) {
+                scheduleSkinApplication(name);
+            }
+
             if (!success && retryCount < MAX_RETRIES) {
                 final int currentRetry = retryCount + 1;
                 server.execute(() -> {
