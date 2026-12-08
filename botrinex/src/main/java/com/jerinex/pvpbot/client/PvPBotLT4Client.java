@@ -1779,20 +1779,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 case 2 -> {
                     webBubblePhaseTicks--;
                     if (webBubblePhaseTicks <= 0) {
-                        int webSlot = consumeOneCobweb(bot);
-                        if (webSlot == -1) {
-                            webBubblePhase = 0;
-                            webBubbleTargetBlock = null;
-                            return false;
-                        }
-                        int targetHotbar = (webSlot >= 1 && webSlot <= 9) ? webSlot : 1;
-                        BlockPos footPos = bot.blockPosition();
-                        sendCommand(client, "player " + botName + " hotbar " + targetHotbar);
-                        sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s ~ 90");
-                        if (level.getBlockState(footPos).isAir() && hasWallOrCeilingSupport(level, footPos)) {
-                            sendCommand(client, "execute if block " + footPos.getX() + " " + footPos.getY() + " " + footPos.getZ() + " air run setblock " + footPos.getX() + " " + footPos.getY() + " " + footPos.getZ() + " minecraft:cobweb");
-                            sendCommand(client, "playsound minecraft:block.cobweb.place block @a " + footPos.getX() + " " + footPos.getY() + " " + footPos.getZ() + " 1.0 1.0");
-                        }
+                        // Self-webbing is disabled: COB tech may only target the locked opponent.
                         webBubblePhase = 3;
                         webBubblePhaseTicks = randomRange(2, 4);
                     }
@@ -1801,16 +1788,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 case 3 -> {
                     webBubblePhaseTicks--;
                     if (webBubblePhaseTicks <= 0) {
-                        int webSlot = consumeOneCobweb(bot);
-                        if (webSlot != -1) {
-                            int targetHotbar = (webSlot >= 1 && webSlot <= 9) ? webSlot : 1;
-                            BlockPos headPos = bot.blockPosition().above();
-                            sendCommand(client, "player " + botName + " hotbar " + targetHotbar);
-                            if (level.getBlockState(headPos).isAir() || level.getBlockState(headPos).is(Blocks.COBWEB)) {
-                                sendCommand(client, "execute if block " + headPos.getX() + " " + headPos.getY() + " " + headPos.getZ() + " air run setblock " + headPos.getX() + " " + headPos.getY() + " " + headPos.getZ() + " minecraft:cobweb");
-                                sendCommand(client, "playsound minecraft:block.cobweb.place block @a " + headPos.getX() + " " + headPos.getY() + " " + headPos.getZ() + " 1.0 1.0");
-                            }
-                        }
+                        // Do not place webs on the bot or surrounding players.
                         int foodSlot = findBestFoodHotbarSlot(bot);
                         if (foodSlot != -1) {
                             sendCommand(client, "player " + botName + " hotbar " + foodSlot);
