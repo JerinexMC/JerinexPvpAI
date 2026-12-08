@@ -29,6 +29,7 @@ public class BotManager {
     private static final Set<String> bots = new HashSet<>();
     private static final Map<String, BotData> botDataMap = new HashMap<>();
     private static final Map<String, Integer> nullTickCount = new HashMap<>();
+    private static final Map<String, Integer> pendingSkinApplications = new HashMap<>();
     private static final int MAX_NULL_TICKS = 5;
     private static Path savePath;
     private static boolean initialized = false;
@@ -331,11 +332,15 @@ public class BotManager {
                 saveBots();
                 System.out.println("[PVP_BOT] Updated bot data (delayed): " + name);
             }
+            if (newBot != null && newBot.isAlive()) {
+                scheduleSkinApplication(name);
+            }
         });
         
 
         ServerPlayerEntity newBot = server.getPlayerManager().getPlayer(name);
         if (newBot != null) {
+            if (newBot.isAlive()) scheduleSkinApplication(name);
             if (!bots.contains(name)) {
                 bots.add(name);
                 botDataMap.put(name, new BotData(newBot));
@@ -367,6 +372,36 @@ public class BotManager {
         }
         
         return true;
+    }
+
+    private static void scheduleSkinApplication(String name) {
+        if (name != null && name.matches("[A-Za-z0-9_]{1,16}")) {
+            pendingSkinApplications.putIfAbsent(name, 2);
+        }
+    }
+
+    public static void tickSkinApplications(MinecraftServer server) {
+        for (Map.Entry<String, Integer> entry : new HashMap<>(pendingSkinApplications).entrySet()) {
+            String name = entry.getKey();
+            ServerPlayerEntity bot = server.getPlayerManager().getPlayer(name);
+            if (bot == null || !bot.isAlive()) continue;
+
+            int remaining = entry.getValue() - 1;
+            if (remaining > 0) {
+                pendingSkinApplications.put(name, remaining);
+                continue;
+            }
+
+            pendingSkinApplications.remove(name);
+            try {
+                server.getCommandManager().getDispatcher().execute(
+                    "skin set mojang " + name + " " + name, server.getCommandSource());
+                System.out.println("[PVP_BOT] Requested Mojang skin for " + name);
+            } catch (Exception e) {
+                System.out.println("[PVP_BOT] Could not apply Mojang skin to " + name +
+                    " (is a compatible /skin command installed?): " + e.getMessage());
+            }
+        }
     }
 
     public static boolean removeBot(MinecraftServer server, String name, ServerCommandSource source) {
