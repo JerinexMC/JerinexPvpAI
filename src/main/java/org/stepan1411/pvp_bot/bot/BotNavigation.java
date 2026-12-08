@@ -259,13 +259,16 @@ public class BotNavigation {
         }
 
         // === APPLY MOVEMENT ===
+        // Drive the fake player through its normal forward input. The old implementation
+        // also injected velocity every tick, effectively stacking two movement controllers
+        // and making the bot unnaturally fast.
         boolean shouldSprint = pathWalkType == null || !pathWalkType.equals("walk");
         bot.setSprinting(shouldSprint && !stopSprint);
+        float movementYaw = (float) (Math.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0f;
+        bot.setYaw(smoothAngle(bot.getYaw(), movementYaw));
+        bot.setHeadYaw(smoothAngle(bot.getHeadYaw(), movementYaw));
         bot.forwardSpeed = stopSprint ? 0.5f : 1.0f;
         bot.sidewaysSpeed = combat ? state.strafeDir * 0.3f : 0;
-
-        double moveForce = bot.isOnGround() ? 0.1 : 0.02;
-        bot.addVelocity(dx * speed * moveForce, 0, dz * speed * moveForce);
 
         state.lastPosition = botPos;
     }
@@ -273,12 +276,19 @@ public class BotNavigation {
     private static void handleWaterMovement(ServerPlayerEntity bot, Vec3d targetPos, double speed, NavigationState state, double dx, double dz, double horizontalDist, Vec3d botPos) {
         bot.setSwimming(true);
         bot.setSprinting(true);
+        float movementYaw = (float) (Math.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0f;
+        bot.setYaw(smoothAngle(bot.getYaw(), movementYaw));
+        bot.setHeadYaw(smoothAngle(bot.getHeadYaw(), movementYaw));
         bot.forwardSpeed = 1.0f;
         bot.sidewaysSpeed = 0;
-        double waterLevel = bot.getY();
-        if (targetPos.y > waterLevel + 0.5) bot.addVelocity(0, 0.035, 0);
-        else if (targetPos.y < waterLevel - 0.5) bot.addVelocity(0, -0.025, 0);
-        bot.addVelocity(dx * speed * 0.025, 0, dz * speed * 0.025);
+
+        // No automatic upward swimming/jumping: only change depth when the destination
+        // is genuinely above or below the bot. Otherwise cancel vertical drift.
+        double verticalInput = 0.0;
+        if (targetPos.y > bot.getY() + 0.75) verticalInput = 0.025;
+        else if (targetPos.y < bot.getY() - 0.75) verticalInput = -0.025;
+        Vec3d velocity = bot.getVelocity();
+        bot.setVelocity(velocity.x, verticalInput, velocity.z);
         state.lastPosition = botPos;
     }
 
