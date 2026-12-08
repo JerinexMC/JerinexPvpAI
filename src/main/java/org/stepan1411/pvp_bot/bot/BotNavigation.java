@@ -49,6 +49,7 @@ public class BotNavigation {
         // Knockback
         public int knockbackTicks = 0;
         public int recoveryCooldown = 0;
+        public int moveCommandCooldown = 0;
     }
 
     public static NavigationState getState(String botName) {
@@ -138,6 +139,7 @@ public class BotNavigation {
         boolean wasStuck = state.stuckTicks >= 10;
         checkIfStuck(bot, state);
         if (state.recoveryCooldown > 0) state.recoveryCooldown--;
+        if (state.moveCommandCooldown > 0) state.moveCommandCooldown--;
 
         double dx = targetPos.x - botPos.x;
         double dz = targetPos.z - botPos.z;
@@ -186,7 +188,7 @@ public class BotNavigation {
                 state.avoidTicks = Math.max(state.avoidTicks, 6);
                 // Carpet's fake-player input keeps forward movement active while the
                 // navigation controller turns toward the safe detour.
-                runCarpetForwardMove(bot);
+                runCarpetForwardMove(bot, state);
                 feetPos = new BlockPos(MathHelper.floor(botPos.x + dx * 0.85), MathHelper.floor(botPos.y), MathHelper.floor(botPos.z + dz * 0.85));
                 headPos = feetPos.up();
                 aboveHeadPos = feetPos.up(2);
@@ -276,7 +278,9 @@ public class BotNavigation {
         state.lastPosition = botPos;
     }
 
-    private static void runCarpetForwardMove(ServerPlayerEntity bot) {
+    private static void runCarpetForwardMove(ServerPlayerEntity bot, NavigationState state) {
+        if (state.moveCommandCooldown > 0) return;
+        state.moveCommandCooldown = 10;
         try {
             var server = bot.getEntityWorld().getServer();
             if (server == null) return;
