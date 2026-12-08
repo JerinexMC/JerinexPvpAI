@@ -21,6 +21,7 @@ public class BotTicker {
     }
 
     private static void onServerTick(MinecraftServer server) {
+        BotManager.tickSkinApplications(server);
         tickCounter++;
         autoSaveCounter++;
         
