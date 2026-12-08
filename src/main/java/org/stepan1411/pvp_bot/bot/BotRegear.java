@@ -61,7 +61,7 @@ public final class BotRegear {
                 return true;
             }
             Vec3d center = Vec3d.ofCenter(state.containerPos);
-            if (bot.getPos().distanceTo(center) <= 4.0) {
+            if (new Vec3d(bot.getX(), bot.getY(), bot.getZ()).distanceTo(center) <= 4.0) {
                 BotNavigation.lookAtPosition(bot, center);
                 useOnce(bot, server);
                 state.stage = Stage.WAIT_CHEST;

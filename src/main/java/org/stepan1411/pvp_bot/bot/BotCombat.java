@@ -2066,6 +2066,28 @@ public class BotCombat {
         return true;
     }
 
+    private static boolean opponentHasElytraMaceGear(PlayerEntity opponent) {
+        var inventory = opponent.getInventory();
+        for (int slot = 0; slot < inventory.size(); slot++) {
+            Item item = inventory.getStack(slot).getItem();
+            if (item == Items.MACE || item == Items.ELYTRA) return true;
+        }
+        return false;
+    }
+
+    private static PlayerEntity getRecentOpponent(CombatState state) {
+        long now = System.currentTimeMillis();
+        boolean incomingRecent = state.lastAttacker instanceof PlayerEntity &&
+            state.lastAttacker.isAlive() && now - state.lastAttackTime <= 15000;
+        boolean outgoingRecent = state.lastHitOpponent != null &&
+            state.lastHitOpponent.isAlive() && now - state.lastHitOpponentTime <= 15000;
+        if (!incomingRecent && !outgoingRecent) return null;
+        if (outgoingRecent && (!incomingRecent || state.lastHitOpponentTime >= state.lastAttackTime)) {
+            return state.lastHitOpponent;
+        }
+        return (PlayerEntity) state.lastAttacker;
+    }
+
     private static boolean handleAntiElytraMaceEscape(ServerPlayerEntity bot, net.minecraft.server.MinecraftServer server) {
         String botName = bot.getName().getString();
         if (touchingCobweb(bot)) {

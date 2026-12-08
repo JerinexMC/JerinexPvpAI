@@ -333,6 +333,7 @@ public class BotNavigation {
             if (blockItem.getBlock() instanceof FallingBlock) continue;
             var blockState = blockItem.getBlock().getDefaultState();
             if (!blockState.isSolidBlock(world, placePos) || blockState.hasBlockEntity()) continue;
+            lookAtPosition(bot, Vec3d.ofCenter(placePos));
             if (world.setBlockState(placePos, blockState, 3)) {
                 stack.decrement(1);
                 if (stack.isEmpty()) inventory.setStack(slot, ItemStack.EMPTY);
@@ -362,9 +363,9 @@ public class BotNavigation {
         bot.setPitch(90.0f);
         bot.setHeadYaw(bot.getYaw());
         try {
-            bot.getServer().getCommandManager().getDispatcher().execute(
+            bot.getEntityWorld().getServer().getCommandManager().getDispatcher().execute(
                 "player " + bot.getName().getString() + " use once",
-                bot.getServer().getCommandSource());
+                bot.getEntityWorld().getServer().getCommandSource());
             state.recoveryCooldown = 80;
             return true;
         } catch (Exception ignored) {
