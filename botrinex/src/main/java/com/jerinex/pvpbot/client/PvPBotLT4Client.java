@@ -56,22 +56,22 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static final double FORWARD_SPEED_7127_BASE = 7.127 / 20.0;
     private static final double DEFAULT_MOVEMENT_SPEED_BASE = 0.10;
 
-    private static boolean strafeEnabled = false;
-    private static boolean critEnabled = false;
+    private static boolean strafeEnabled = true;
+    private static boolean critEnabled = true;
     private static boolean spacingEnabled = false;
     private static boolean stunEnabled = false;
-    private static boolean aggroEnabled = false;
-    private static boolean cobwebEnabled = false;
-    private static boolean jumpResetEnabled = false;
-    private static boolean dodgeWebEnabled = false;
-    private static boolean anklesEnabled = false;
-    private static boolean jumpCopyEnabled = false;
-    private static boolean hitSelectEnabled = false;
-    private static boolean headWebbingEnabled = false;
-    private static boolean webBubbleEnabled = false;
-    private static boolean windChargesEnabled = false;
-    private static boolean spearEnabled = false;
-    private static boolean pearlAggroEnabled = false;
+    private static boolean aggroEnabled = true;
+    private static boolean cobwebEnabled = true;
+    private static boolean jumpResetEnabled = true;
+    private static boolean dodgeWebEnabled = true;
+    private static boolean anklesEnabled = true;
+    private static boolean jumpCopyEnabled = true;
+    private static boolean hitSelectEnabled = true;
+    private static boolean headWebbingEnabled = true;
+    private static boolean webBubbleEnabled = true;
+    private static boolean windChargesEnabled = true;
+    private static boolean spearEnabled = true;
+    private static boolean pearlAggroEnabled = true;
 
     private static String botName = "Bot";
     private static UUID lockedOpponentUuid = null;
@@ -138,7 +138,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static int spearActiveSlot = -1;
     private static int spearReturnFoodSlot = -1;
 
-    private static int postCobwebAttackSuppressTicks = 0;
 
     // Strafe & post-hit tap-back states
     private static int strafeTicksRemaining = 0;
@@ -289,7 +288,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         headWebbingCooldownRemaining = 0;
         pressurePlateTrapCooldown = 0;
         prevOpponentHealth = -1.0F;
-        postCobwebAttackSuppressTicks = 0;
         aggroActiveTicks = 0;
         aggroCooldownTicks = 0;
         aggroSideMoveDir = null;
@@ -569,7 +567,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                                 headWebbingCooldownRemaining = 0;
                                 pressurePlateTrapCooldown = 0;
                                 prevOpponentHealth = -1.0F;
-                                postCobwebAttackSuppressTicks = 0;
                                 trackedCobwebSlots.clear();
                                 estimatedOpponentCobwebs = 64;
                                 botHitCounter = 0;
@@ -653,7 +650,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (spearTechCooldownRemaining > 0) spearTechCooldownRemaining--;
             if (pearlAggroCooldownTicks > 0) pearlAggroCooldownTicks--;
             if (lowHpAutoFoodCooldown > 0) lowHpAutoFoodCooldown--;
-            if (postCobwebAttackSuppressTicks > 0) postCobwebAttackSuppressTicks--;
             if (aggroCooldownTicks > 0) aggroCooldownTicks--;
             if (spinCooldownTicks > 0) spinCooldownTicks--;
             if (surroundEscapeCooldown > 0) surroundEscapeCooldown--;
@@ -726,10 +722,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             boolean isBotFalling = !bot.onGround() && bot.getDeltaMovement().y < -0.04;
             boolean oppTouchingCobweb = opponent != null && opponent.isAlive() && isEntityTouchingAnyCobweb(client.level, opponent);
             boolean oppHeadWebbed = opponent != null && opponent.isAlive() && isOpponentHeadWebbed(client.level, opponent);
-
-            if (postCobwebAttackSuppressTicks > 0) {
-                // Deliberately avoid Carpet's toggled attack command; it can leave the fake player unable to attack.
-            }
 
             // Counter-web / windcharge in cobweb (no water-bucket head-water escape)
             tickCobwebCounterWithoutWater(client, bot, opponent, botTouchingCobweb);
@@ -837,8 +829,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
 
             // Hitselect logic (no sword spam in cobwebs)
-            handleHitSelectLogic(client, bot, opponent, botTookDamage, botTouchingCobweb);
-
+    
             // Jumpcopy logic
             if (jumpCopyEnabled && opponent != null && opponent.isAlive()) {
                 if (!opponent.onGround() && bot.distanceTo(opponent) <= 2.3) {
@@ -2022,7 +2013,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         headWebbingCooldownRemaining = HEADWEBBING_COOLDOWN_TICKS;
         cobwebCooldownTicks = Math.max(cobwebCooldownTicks, 30);
-        postCobwebAttackSuppressTicks = 8;
 
         sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s ~ 25");
         if (webSlot >= 1 && webSlot <= 9) {
@@ -2053,7 +2043,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void handleHitSelectLogic(Minecraft client, Player bot, Player opponent, boolean botTookDamage, boolean botWebbed) {
-        if (!hitSelectEnabled || botWebbed || postCobwebAttackSuppressTicks > 0) {
+        if (!hitSelectEnabled || botWebbed) {
             hitSelectHoldingAttack = false;
             hitSelectWindowRemaining = 0;
             return;
@@ -2627,8 +2617,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        // Jump once every time the bot hits the opponent
-        sendCommand(client, "player " + botName + " jump once");
+        // Jump after a confirmed hit to prepare the next descending critical, when enabled.
+        if (critEnabled && bot.onGround()) {
+            sendCommand(client, "player " + botName + " jump once");
+        }
 
         double dist = bot.distanceTo(opponent);
 
