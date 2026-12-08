@@ -197,15 +197,17 @@ public class BotCombat {
         boolean inWater = bot.isTouchingWater() || bot.isSubmergedInWater();
         if (inWater) {
             antiElytraMaceStates.remove(botName);
-            elytraMaceStates.remove(botName);
-            windBurstStates.remove(botName);
-            restoreChestplateFromInventory(bot);
+            boolean interruptedFlight = elytraMaceStates.remove(botName) != null ||
+                windBurstStates.remove(botName) != null;
             ItemStack pending = pendingElytraRestore.remove(botName);
-            boolean hasElytra = false;
-            for (int i = 0; i < 41; i++) {
-                if (bot.getInventory().getStack(i).isOf(Items.ELYTRA)) { hasElytra = true; break; }
+            if (interruptedFlight || pending != null) {
+                restoreChestplateFromInventory(bot);
+                boolean hasElytra = false;
+                for (int i = 0; i < 41; i++) {
+                    if (bot.getInventory().getStack(i).isOf(Items.ELYTRA)) { hasElytra = true; break; }
+                }
+                if (!hasElytra && pending != null && !pending.isEmpty()) storeItemSafely(bot, pending);
             }
-            if (!hasElytra && pending != null && !pending.isEmpty()) storeItemSafely(bot, pending);
         }
 
         if (touchingCobweb(bot)) {
