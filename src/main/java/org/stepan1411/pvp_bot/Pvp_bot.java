@@ -94,7 +94,6 @@ public class Pvp_bot implements ModInitializer {
     private void registerCommands() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             BotCommand.register(dispatcher);
-            com.jerinex.pvpai.JerinexBotCommand.register(dispatcher);
         });
     }
 
@@ -117,6 +116,5 @@ public class Pvp_bot implements ModInitializer {
 
     private void registerTickEvents() {
         BotTicker.register();
-        com.jerinex.pvpai.BotFollowManager.register();
     }
 }
