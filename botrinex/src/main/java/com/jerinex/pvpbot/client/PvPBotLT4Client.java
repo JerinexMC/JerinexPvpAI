@@ -2530,7 +2530,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         cobwebCooldownTicks = randomRange(40, 100);
-        postCobwebAttackSuppressTicks = 8;
+
         sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s ~ 25");
         if (webSlot >= 1 && webSlot <= 9) {
             sendCommand(client, "player " + botName + " hotbar " + webSlot);
@@ -2563,7 +2563,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         cobwebCooldownTicks = randomRange(40, 100);
-        postCobwebAttackSuppressTicks = 8;
+
         sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s ~ 25");
         if (webSlot >= 1 && webSlot <= 9) {
             sendCommand(client, "player " + botName + " hotbar " + webSlot);
