@@ -932,21 +932,23 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 prevOpponentOnGround = opponent.onGround();
                 double predictDistance = bot.distanceTo(opponent);
                 if (!predictWebAttemptedThisJump && !opponent.onGround() && opponent.getDeltaMovement().y < -0.12
-                    && predictDistance >= 2.4 && predictDistance <= 4.0 && cobwebCooldownTicks <= 0
-                    && RANDOM.nextFloat() < 0.25F) {
-                    Vec3 velocity = opponent.getDeltaMovement();
-                    BlockPos landingPos = BlockPos.containing(opponent.getX() + velocity.x * 2.0,
-                        opponent.getY() + velocity.y * 2.0, opponent.getZ() + velocity.z * 2.0);
-                    if (client.level.getBlockState(landingPos.below()).isAir()) landingPos = opponent.blockPosition();
+                    && predictDistance >= 2.4 && predictDistance <= 4.0 && cobwebCooldownTicks <= 0) {
                     predictWebAttemptedThisJump = true;
-                    executeCob(client, bot, opponent, landingPos, CobwebType.PREDICT_JUMP);
+                    if (RANDOM.nextFloat() < 0.25F) {
+                        Vec3 velocity = opponent.getDeltaMovement();
+                        BlockPos landingPos = BlockPos.containing(opponent.getX() + velocity.x * 2.0,
+                            opponent.getY() + velocity.y * 2.0, opponent.getZ() + velocity.z * 2.0);
+                        if (client.level.getBlockState(landingPos.below()).isAir()) landingPos = opponent.blockPosition();
+                        executeCob(client, bot, opponent, landingPos, CobwebType.PREDICT_JUMP);
+                    }
                 }
                 boolean opponentPressuring = opponent.swinging || opponent.hurtTime > 0
                     || aggressiveOpponents.contains(opponent.getUUID()) || predictDistance <= 5.0;
                 if (!healWebAttemptedThisJump && isHoldingFood(bot) && opponentPressuring && !opponent.onGround()
-                    && predictDistance >= 1.0 && predictDistance <= 4.0 && RANDOM.nextFloat() < 0.35F) {
+                    && predictDistance >= 1.0 && predictDistance <= 4.0) {
                     healWebAttemptedThisJump = true;
-                    executeCob(client, bot, opponent, opponent.blockPosition(), CobwebType.HEALWEB);
+                    if (RANDOM.nextFloat() < 0.35F)
+                        executeCob(client, bot, opponent, opponent.blockPosition(), CobwebType.HEALWEB);
                 }
                 handleOpponentOnCobwebState(client, bot, opponent);
             } else if (opponent != null && opponent.isAlive()) {
@@ -2833,7 +2835,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
         if (blockClimbCooldownTicks > 0 || opponent == null || !opponent.isAlive()
-            || !bot.onGround() || bot.distanceTo(opponent) > 12.0 || opponent.getY() < bot.getY() + 1.0) return;
+            || (!bot.onGround() && !client.level.getBlockState(bot.blockPosition().below()).isAir())
+            || bot.distanceTo(opponent) > 12.0 || opponent.getY() < bot.getY() + 1.0) return;
         Vec3 motion = bot.getDeltaMovement();
         if (Math.abs(motion.x) + Math.abs(motion.z) < 0.01) {
             Vec3 towardOpponent = opponent.position().subtract(bot.position());
