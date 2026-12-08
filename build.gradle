@@ -54,3 +54,44 @@ publishing {
         }
     }
 }
+
+
+/*
+ * BotRinex is compiled in its own Loom subproject with Mojang mappings.
+ * Its remapped intermediary classes are merged into the final JerinexPvPAI jar.
+ */
+tasks.named("remapJar") {
+    dependsOn(":botrinex:remapJar")
+    doLast {
+        def mainJar = archiveFile.get().asFile
+        def addonJar = project(":botrinex").tasks.named("remapJar").get().archiveFile.get().asFile
+        def mergedJar = new File(mainJar.parentFile, mainJar.name + ".merged")
+        def copied = new HashSet<String>()
+
+        new java.util.zip.ZipOutputStream(new FileOutputStream(mergedJar)).withCloseable { output ->
+            [mainJar, addonJar].each { inputFile ->
+                new java.util.zip.ZipFile(inputFile).withCloseable { zip ->
+                    def entries = zip.entries()
+                    while (entries.hasMoreElements()) {
+                        def entry = entries.nextElement()
+                        if (entry.isDirectory()) continue
+                        if (inputFile == addonJar && !entry.name.startsWith("com/jerinex/pvpbot/client/")) continue
+                        if (!copied.add(entry.name)) continue
+
+                        output.putNextEntry(new java.util.zip.ZipEntry(entry.name))
+                        zip.getInputStream(entry).withCloseable { stream -> stream.transferTo(output) }
+                        output.closeEntry()
+                    }
+                }
+            }
+        }
+
+        if (mainJar.exists() && !mainJar.delete()) {
+            throw new GradleException("Could not replace final jar with merged BotRinex build")
+        }
+        if (!mergedJar.renameTo(mainJar)) {
+            throw new GradleException("Could not rename merged BotRinex jar")
+        }
+        logger.lifecycle("Merged BotRinex LT4 client controller into ${mainJar.name}")
+    }
+}
