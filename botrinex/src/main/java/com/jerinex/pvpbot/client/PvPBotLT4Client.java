@@ -1262,16 +1262,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        int webSlot = consumeOneCobweb(bot);
-        if (webSlot == -1) return;
-
-        if (webSlot >= 1 && webSlot <= 9) {
-            sendCommand(client, "player " + botName + " hotbar " + webSlot);
+        if (placeOpponentCobweb(client, bot, opponent, targetPos, true)) {
+            timedCobwebs.add(new TimedCobweb(targetPos, 24));
         }
-        cobwebCooldownTicks = 40;
-        sendCommand(client, "execute if block " + targetPos.getX() + " " + targetPos.getY() + " " + targetPos.getZ() + " air run setblock " + targetPos.getX() + " " + targetPos.getY() + " " + targetPos.getZ() + " minecraft:cobweb");
-        sendCommand(client, "playsound minecraft:block.cobweb.place block @a " + targetPos.getX() + " " + targetPos.getY() + " " + targetPos.getZ() + " 1.0 1.0");
-        timedCobwebs.add(new TimedCobweb(targetPos, 24));
     }
 
     private void tryPlaceOpponentCobwebWithoutOverwrite(Minecraft client, Player bot, Player opponent) {
@@ -1295,16 +1288,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (!level.getBlockState(cand).isAir()) continue;
             if (level.getBlockState(cand.below()).isAir() || !level.getBlockState(cand.below()).isSolidRender()) continue;
 
-            int webSlot = consumeOneCobweb(bot);
-            if (webSlot == -1) return;
-
-            if (webSlot >= 1 && webSlot <= 9) {
-                sendCommand(client, "player " + botName + " hotbar " + webSlot);
-            }
-            cobwebCooldownTicks = 40;
-            sendCommand(client, "execute if block " + cand.getX() + " " + cand.getY() + " " + cand.getZ() + " air run setblock " + cand.getX() + " " + cand.getY() + " " + cand.getZ() + " minecraft:cobweb");
-            sendCommand(client, "playsound minecraft:block.cobweb.place block @a " + cand.getX() + " " + cand.getY() + " " + cand.getZ() + " 1.0 1.0");
-            return;
+            if (placeOpponentCobweb(client, bot, opponent, cand, true)) return;
         }
     }
 
@@ -2039,18 +2023,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (!hasWallOrCeilingSupport(level, headPos)) return;
         if (!isSafeCobwebPos(bot, headPos) || !hasWallOrCeilingSupport(level, headPos) || cobwebCooldownTicks > 0) return;
 
-        int webSlot = consumeOneCobweb(bot);
-        if (webSlot == -1) return;
-
-        headWebbingCooldownRemaining = HEADWEBBING_COOLDOWN_TICKS;
-        cobwebCooldownTicks = Math.max(cobwebCooldownTicks, 40);
-
-        sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s ~ 25");
-        if (webSlot >= 1 && webSlot <= 9) {
-            sendCommand(client, "player " + botName + " hotbar " + webSlot);
+        if (placeOpponentCobweb(client, bot, opponent, headPos, true)) {
+            headWebbingCooldownRemaining = HEADWEBBING_COOLDOWN_TICKS;
         }
-        sendCommand(client, "execute if block " + headPos.getX() + " " + headPos.getY() + " " + headPos.getZ() + " air run setblock " + headPos.getX() + " " + headPos.getY() + " " + headPos.getZ() + " minecraft:cobweb");
-        sendCommand(client, "playsound minecraft:block.cobweb.place block @a " + headPos.getX() + " " + headPos.getY() + " " + headPos.getZ() + " 1.0 1.0");
     }
 
     private boolean isInCobwebRange(Player bot, Player opponent) {
@@ -2497,6 +2472,44 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return true;
     }
 
+    /**
+     * Places one fake COB only on the currently locked opponent. The local inventory
+     * is checked and one item is consumed only after every placement condition passes.
+     * Other players occupying the target block veto the placement.
+     */
+    private boolean placeOpponentCobweb(Minecraft client, Player bot, Player opponent, BlockPos pos, boolean requireSupport) {
+        if (client == null || client.level == null || bot == null || opponent == null
+            || !opponent.isAlive() || pos == null || !isInCobwebRange(bot, opponent)
+            || !isSafeCobwebPos(bot, pos) || getEffectiveCobwebCount(bot) <= 0
+            || cobwebCooldownTicks > 0) {
+            return false;
+        }
+        if (lockedOpponentUuid != null && !lockedOpponentUuid.equals(opponent.getUUID())) {
+            return false;
+        }
+
+        Level level = client.level;
+        if (!level.getBlockState(pos).isAir()) return false;
+        if (requireSupport && !hasWallOrCeilingSupport(level, pos)) return false;
+
+        AABB placementBox = new AABB(pos);
+        if (!placementBox.intersects(opponent.getBoundingBox())) return false;
+        for (Player nearby : level.players()) {
+            if (nearby == bot || nearby == opponent || !nearby.isAlive()) continue;
+            if (placementBox.intersects(nearby.getBoundingBox())) return false;
+        }
+
+        // setblock does not consume an item, so explicitly charge the bot's inventory.
+        if (consumeOneCobweb(bot) == -1) return false;
+
+        cobwebCooldownTicks = 40;
+        sendCommand(client, "execute if block " + pos.getX() + " " + pos.getY() + " " + pos.getZ()
+            + " air run setblock " + pos.getX() + " " + pos.getY() + " " + pos.getZ() + " minecraft:cobweb");
+        sendCommand(client, "playsound minecraft:block.cobweb.place block @a "
+            + pos.getX() + " " + pos.getY() + " " + pos.getZ() + " 1.0 1.0");
+        return true;
+    }
+
     private void executeCob(Minecraft client, Player bot, Player opponent, BlockPos targetPos, CobwebType type) {
         if (!cobwebEnabled || cobwebCooldownTicks > 0) {
             return;
@@ -2517,19 +2530,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        int webSlot = consumeOneCobweb(bot);
-        if (webSlot == -1) {
-            return;
-        }
-
-        cobwebCooldownTicks = 40;
-
-        sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s ~ 15");
-        if (webSlot >= 1 && webSlot <= 9) {
-            sendCommand(client, "player " + botName + " hotbar " + webSlot);
-        }
-        sendCommand(client, "execute if block " + targetPos.getX() + " " + targetPos.getY() + " " + targetPos.getZ() + " air run setblock " + targetPos.getX() + " " + targetPos.getY() + " " + targetPos.getZ() + " minecraft:cobweb");
-        sendCommand(client, "playsound minecraft:block.cobweb.place block @a " + targetPos.getX() + " " + targetPos.getY() + " " + targetPos.getZ() + " 1.0 1.0");
+        placeOpponentCobweb(client, bot, opponent, targetPos, true);
     }
 
     private boolean isEntityShielding(Player p) {
@@ -2550,25 +2551,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        int webSlot = consumeOneCobweb(bot);
-        if (webSlot == -1) {
-            return;
-        }
-
-        cobwebCooldownTicks = 40;
-
-        sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s ~ 25");
-        if (webSlot >= 1 && webSlot <= 9) {
-            sendCommand(client, "player " + botName + " hotbar " + webSlot);
-        }
-
-        if (!isBotEntity(opponent) && !isRealPlayer(opponent)) {
+        if (opponent != null && opponent.isAlive() && isInCobwebRange(bot, opponent)
+            && !isBotEntity(opponent) && !isRealPlayer(opponent)) {
             BlockPos webPos = getBehindOpponentPos(opponent, RANDOM.nextBoolean());
-            if (isSafeCobwebPos(bot, webPos)
-                && client.level != null && client.level.getBlockState(webPos).isAir() && !client.level.getBlockState(webPos.below()).isAir()) {
-                sendCommand(client, "execute if block " + webPos.getX() + " " + webPos.getY() + " " + webPos.getZ() + " air run setblock " + webPos.getX() + " " + webPos.getY() + " " + webPos.getZ() + " minecraft:cobweb");
-                sendCommand(client, "playsound minecraft:block.cobweb.place block @a " + webPos.getX() + " " + webPos.getY() + " " + webPos.getZ() + " 1.0 1.0");
-            }
+            placeOpponentCobweb(client, bot, opponent, webPos, true);
         }
 
         int gappleSlot = findHotbarSlot(bot, this::isGoldenApple);
