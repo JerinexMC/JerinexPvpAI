@@ -891,7 +891,7 @@ public class BotCombat {
                 state.shieldBreakTarget = blockingPlayer;
                 state.shieldBreakDelay = 1 + random.nextInt(9);
             } else if (state.shieldBreakDelay < 0 && state.shieldBreakCooldown <= 0) {
-                state.shieldBreakDelay = 1 + random.nextInt(3);
+                state.shieldBreakDelay = 1 + random.nextInt(9);
             } else if (state.shieldBreakDelay > 0) {
                 state.shieldBreakDelay--;
             }
