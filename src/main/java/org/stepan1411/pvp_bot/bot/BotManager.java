@@ -378,8 +378,9 @@ public class BotManager {
         return true;
     }
 
-    private static void scheduleSkinApplication(String name) {
+    public static void scheduleSkinApplication(String name) {
         if (name != null && name.matches("[A-Za-z0-9_]{1,16}")) {
+            // 20 server ticks = approximately one second after the join/spawn.
             pendingSkinApplications.putIfAbsent(name, 20);
         }
     }
@@ -387,8 +388,8 @@ public class BotManager {
     public static void tickSkinApplications(MinecraftServer server) {
         for (Map.Entry<String, Integer> entry : new HashMap<>(pendingSkinApplications).entrySet()) {
             String name = entry.getKey();
-            ServerPlayerEntity bot = server.getPlayerManager().getPlayer(name);
-            if (bot == null || !bot.isAlive()) continue;
+            ServerPlayerEntity joinedPlayer = server.getPlayerManager().getPlayer(name);
+            if (joinedPlayer == null || !joinedPlayer.isAlive()) continue;
 
             int remaining = entry.getValue() - 1;
             if (remaining > 0) {
@@ -397,21 +398,18 @@ public class BotManager {
             }
 
             pendingSkinApplications.remove(name);
+            // Join events are observed for everyone, but only managed Carpet bots receive skins.
+            if (!bots.contains(name)) continue;
+
             try {
-                // Current SkinsRestorer syntax: /skin set <skinName> <target>.
+                // Exact requested SkinsRestorer syntax:
+                // /skin set mojang <skin-owner-name> <target-player-name>
                 server.getCommandManager().getDispatcher().execute(
-                    "skin set " + name + " " + name, server.getCommandSource());
-                System.out.println("[PVP_BOT] Requested account skin for " + name);
-            } catch (Exception modernError) {
-                try {
-                    // Older releases used an explicit "mojang" provider argument.
-                    server.getCommandManager().getDispatcher().execute(
-                        "skin set mojang " + name + " " + name, server.getCommandSource());
-                    System.out.println("[PVP_BOT] Requested legacy Mojang skin for " + name);
-                } catch (Exception legacyError) {
-                    System.out.println("[PVP_BOT] Could not apply skin to " + name +
-                        " (check SkinsRestorer command/permissions): " + legacyError.getMessage());
-                }
+                    "skin set mojang " + name + " " + name, server.getCommandSource());
+                System.out.println("[PVP_BOT] Requested Mojang skin '" + name + "' for bot '" + name + "'");
+            } catch (Exception skinError) {
+                System.out.println("[PVP_BOT] Could not apply Mojang skin to " + name +
+                    " (check SkinsRestorer command/permissions): " + skinError.getMessage());
             }
         }
     }

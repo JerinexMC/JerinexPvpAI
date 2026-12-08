@@ -3,6 +3,7 @@ package org.stepan1411.pvp_bot;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.MinecraftServer;
@@ -98,6 +99,13 @@ public class Pvp_bot implements ModInitializer {
     }
 
     private void registerServerEvents() {
+        // Watch all joins (including Carpet fake-player joins). After one second,
+        // BotManager applies the Mojang skin only if the name belongs to a managed bot.
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            String joinedName = handler.player.getName().getString();
+            BotManager.scheduleSkinApplication(joinedName);
+        });
+
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             StatsReporter.onServerStarted(server);
             WorldConfigHelper.init(server);
