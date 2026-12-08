@@ -37,7 +37,7 @@ public class BotSettings {
     private int attackCooldown = 10;
     private double moveSpeed = 1.0;
     private boolean criticalsEnabled = true;
-    private int criticalFallTicks = 6;
+    private int criticalFallTicks = 2;
     private int bowMinDrawTime = 40;
     private boolean rangedEnabled = true;
     private boolean maceEnabled = true;
@@ -60,7 +60,7 @@ public class BotSettings {
     private int minHungerToEat = 14;
     private boolean autoPotionEnabled = true;
     private boolean cobwebEnabled = true;
-    private boolean retreatEnabled = true;
+    private boolean retreatEnabled = false;
     private double retreatHealthPercent = 0.3;
     private double criticalHealthPercent = 0.15;
     private boolean bhopEnabled = true;
@@ -117,8 +117,15 @@ public class BotSettings {
             }
         } else {
             INSTANCE = new BotSettings();
-            save();
         }
+
+        // Aggressive melee is the intended default: old saved configs may have
+        // retreatEnabled=true, so migrate that behavior off on every load.
+        INSTANCE.retreatEnabled = false;
+        if (INSTANCE.criticalFallTicks > 3) {
+            INSTANCE.criticalFallTicks = 2;
+        }
+        save();
     }
 
     

@@ -83,6 +83,7 @@ public class BotCombat {
         public PlayerEntity shieldBreakTarget = null;
         public long shieldBreakStartedAt = 0L;
         public int critFallTicks = 0;
+        public int hitSelectDelayTicks = 0;
         public int strafeCooldown = 0;
         public int strafeDir = 1;
         
@@ -294,19 +295,28 @@ public class BotCombat {
         
 
         float currentHealth = bot.getHealth();
-        if (currentHealth < state.lastHealth && settings.isRevengeEnabled()) {
-
+        if (currentHealth < state.lastHealth) {
             Entity attacker = bot.getAttacker();
             if (attacker != null && attacker != bot && attacker instanceof LivingEntity) {
                 state.lastAttacker = attacker;
                 state.lastAttackTime = System.currentTimeMillis();
+                if (attacker.isAlive() && bot.distanceTo(attacker) <= 4.2) {
+                    state.hitSelectDelayTicks = 3;
+                }
             }
+        }
+        if (currentHealth < state.lastHealth && state.target != null && state.target.isAlive()
+            && bot.distanceTo(state.target) <= 4.2) {
+            state.hitSelectDelayTicks = 3;
         }
         state.lastHealth = currentHealth;
         
 
         if (state.attackCooldown > 0) {
             state.attackCooldown--;
+        }
+        if (state.hitSelectDelayTicks > 0) {
+            state.hitSelectDelayTicks--;
         }
         if (state.shieldToggleCooldown > 0) {
             state.shieldToggleCooldown--;
@@ -953,10 +963,18 @@ public class BotCombat {
         // Automatic cobweb placement is disabled; the separate /bot cobweb command is untouched.
 
         if (distance > meleeRange) {
-            BotNavigation.moveToward(bot, target, settings.getMoveSpeed());
+            // Use the combat steering path so the bot closes distance while
+            // actively circling instead of running in a predictable straight line.
+            BotNavigation.moveTowardCombat(
+                bot,
+                new Vec3d(target.getX(), target.getY(), target.getZ()),
+                settings.getMoveSpeed(),
+                0.0f
+            );
         } else if (distance < 1.5) {
-
-            BotNavigation.moveAway(bot, target, 0.3);
+            // Stay in the fight at point-blank range; use a lateral correction,
+            // not a backward retreat that gives the opponent free space.
+            bot.sidewaysSpeed = 0.35f * state.strafeDir;
         }
         
 
@@ -1034,6 +1052,9 @@ public class BotCombat {
         }
 
         if (distance <= meleeRange && state.attackCooldown <= 0) {
+            if (state.hitSelectDelayTicks > 0) {
+                return;
+            }
             if (bot.isBlocking() && (state.shieldPredictTicks > 0 || state.shieldHoldTicks > 0 || utilsState.blockHoldTicks > 0)) {
                 return;
             }
@@ -1064,10 +1085,13 @@ public class BotCombat {
 
             if (settings.isCriticalsEnabled() && !bot.isTouchingWater() && !bot.isSubmergedInWater()) {
                 if (bot.isOnGround()) {
+                    bot.setSprinting(false);
                     bot.jump();
                     state.critFallTicks = 0;
                     return;
                 } else if (bot.getVelocity().y < 0) {
+                    // Critical hits require descending, non-sprinting airtime.
+                    bot.setSprinting(false);
                     state.critFallTicks++;
                     if (state.critFallTicks >= settings.getCriticalFallTicks()) {
                         bot.fallDistance = 1.0f;

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "botrinexaddon",
+  "version": "1.0.0",
+  "name": "BotRinex Build Module",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.jerinex.pvpbot.client.PvPBotLT4Client"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.1",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

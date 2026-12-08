@@ -106,12 +106,6 @@ public class BotNavigation {
         state.strafeTicks--;
     }
 
-    private static boolean isKnockedBack(ServerPlayerEntity bot) {
-        Vec3d vel = bot.getVelocity();
-        double horiz = Math.sqrt(vel.x * vel.x + vel.z * vel.z);
-        return horiz > 0.35;
-    }
-
     private static void moveTowardPos(ServerPlayerEntity bot, Vec3d targetPos, double speed, NavigationState state, boolean combat) {
         var world = bot.getEntityWorld();
         Vec3d pathWaypoint = BotAStarPathfinder.getWaypoint(bot, targetPos);
@@ -124,18 +118,11 @@ public class BotNavigation {
                 state.pathHistory.removeFirst();
         }
 
-        // === KNOCKBACK ===
-        if (isKnockedBack(bot) && state.knockbackTicks < 10) {
-            state.knockbackTicks++;
-            bot.setSprinting(false);
-            bot.forwardSpeed = 0;
-            bot.sidewaysSpeed = 0;
-            state.lastPosition = botPos;
-            return;
-        }
+        // Do not freeze the bot for ten ticks after knockback. Keep steering
+        // toward the target while normal Minecraft knockback physics resolve.
         state.knockbackTicks = 0;
 
-        boolean wasStuck = state.stuckTicks >= 10;
+        boolean wasStuck = state.stuckTicks >= 4;
         checkIfStuck(bot, state);
         if (state.recoveryCooldown > 0) state.recoveryCooldown--;
 
@@ -199,10 +186,12 @@ public class BotNavigation {
         if ((webAhead || isWall || holeAhead) && wasStuck &&
             targetPos.y > botPos.y + 1.0 && state.recoveryCooldown <= 0) {
             if (tryPlaceRecoveryBlock(bot, dx, dz)) {
-                state.recoveryCooldown = 20;
-                state.jumpCooldown = 10;
-            } else {
-                tryUseWindCharge(bot, state);
+                state.recoveryCooldown = 12;
+                state.jumpCooldown = 7;
+            } else if (!tryUseWindCharge(bot, state)) {
+                // Avoid hammering inventory scans every tick when no recovery
+                // item is available, but retry quickly after the bot repositions.
+                state.recoveryCooldown = 8;
             }
         }
 
