@@ -318,7 +318,7 @@ public class BotNavigation {
         BlockPos feet = new BlockPos(MathHelper.floor(botPos.x + dx * 0.9),
             MathHelper.floor(botPos.y), MathHelper.floor(botPos.z + dz * 0.9));
         if (isBlockSolid(world, feet) || isBlockSolid(world, feet.up()) ||
-            isCobweb(world, feet) || isCobweb(world, feet.up())) return false;
+            isCobweb(world, feet) || isCobweb(world, feet.up()) || isCobweb(world, feet.up(2))) return false;
         return isBlockSolid(world, feet.down()) || isBlockSolid(world, feet.down(2));
     }
 
