@@ -866,7 +866,8 @@ public class BotCombat {
         var inventory = bot.getInventory();
 
         // Start a quick 1-3 tick reaction as soon as a player raises their shield.
-        if (settings.isShieldBreakEnabled() && target instanceof PlayerEntity blockingPlayer && blockingPlayer.isBlocking()) {
+        if (settings.isShieldBreakEnabled() && distance <= settings.getMeleeRange() + 1.0 &&
+            target instanceof PlayerEntity blockingPlayer && blockingPlayer.isBlocking()) {
             if (state.shieldBreakCooldown > 0) state.shieldBreakCooldown--;
             if (state.shieldBreakTarget != blockingPlayer) {
                 state.shieldBreakTarget = blockingPlayer;
@@ -892,6 +893,7 @@ public class BotCombat {
                     state.shieldBrokenTime = System.currentTimeMillis();
                     state.shieldBreakCooldown = 4;
                     state.shieldBreakDelay = -1;
+                    return;
                 } else {
                     state.shieldBreakDelay = 1 + random.nextInt(3);
                 }
