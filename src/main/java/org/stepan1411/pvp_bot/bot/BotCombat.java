@@ -104,7 +104,7 @@ public class BotCombat {
         int ticks;
         int uses;
         int selectedSlot = -1;
-        boolean waitingToUse;
+        boolean fireworkSelected;
     }
 
     public static boolean isElytraMaceActive(String botName) {
@@ -291,11 +291,6 @@ public class BotCombat {
 
         
 
-        if (state.isPlacingCobweb && target != null) {
-            handleCobwebPlacement(bot, target, state, server);
-            return;
-        }
-        
         if (target == null) {
 
             if (state.isDrawingBow) {
@@ -409,9 +404,6 @@ public class BotCombat {
 
             if (distance < 25.0) {
 
-                if (settings.isCobwebEnabled() && distance < 8.0 && state.cobwebCooldown <= 0 && !state.isPlacingCobweb) {
-                    tryPlaceCobweb(bot, target, server);
-                }
                 BotNavigation.lookAway(bot, target);
                 BotNavigation.moveAway(bot, target, 1.5);
             }
@@ -876,17 +868,6 @@ public class BotCombat {
         double meleeRange = settings.getMeleeRange();
         
 
-        if (settings.isCobwebEnabled() && distance < 6.0 && distance > 2.0 && state.cobwebCooldown <= 0 && !state.isPlacingCobweb) {
-
-            if (target instanceof net.minecraft.entity.LivingEntity living) {
-                Vec3d targetVel = living.getVelocity();
-                double targetSpeed = Math.sqrt(targetVel.x * targetVel.x + targetVel.z * targetVel.z);
-                if (targetSpeed > 0.08) {
-                    tryPlaceCobweb(bot, target, server);
-                }
-            }
-        }
-        
 
         if (distance > meleeRange) {
             BotNavigation.moveToward(bot, target, settings.getMoveSpeed());
@@ -1755,92 +1736,6 @@ public class BotCombat {
     }
     
     
-    private static int findCobweb(net.minecraft.entity.player.PlayerInventory inventory) {
-        for (int i = 0; i < 36; i++) {
-            ItemStack stack = inventory.getStack(i);
-            if (stack.getItem() == Items.COBWEB) return i;
-        }
-        return -1;
-    }
-    
-    
-    private static boolean tryPlaceCobweb(ServerPlayerEntity bot, Entity target, net.minecraft.server.MinecraftServer server) {
-        CombatState state = getState(bot.getName().getString());
-        
-
-        if (state.isPlacingCobweb) return false;
-        
-        var inventory = bot.getInventory();
-        int cobwebSlot = findCobweb(inventory);
-        if (cobwebSlot < 0) return false;
-        
-
-        var world = bot.getEntityWorld();
-        net.minecraft.util.math.BlockPos targetPos = target.getBlockPos();
-        if (world.getBlockState(targetPos).getBlock() == net.minecraft.block.Blocks.COBWEB) {
-            return false;
-        }
-        
-
-        if (cobwebSlot >= 9) {
-            ItemStack cobweb = inventory.getStack(cobwebSlot);
-            ItemStack current = inventory.getStack(0);
-            inventory.setStack(cobwebSlot, current);
-            inventory.setStack(0, cobweb);
-            cobwebSlot = 0;
-        }
-        
-
-        org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, cobwebSlot);
-        
-
-        state.isPlacingCobweb = true;
-        state.cobwebPlaceTicks = 0;
-        
-        return true;
-    }
-    
-    
-    private static void handleCobwebPlacement(ServerPlayerEntity bot, Entity target, CombatState state, net.minecraft.server.MinecraftServer server) {
-        state.cobwebPlaceTicks++;
-        
-
-        Vec3d targetFeet = new Vec3d(target.getX(), target.getY() - 0.5, target.getZ());
-        Vec3d botPos = bot.getEyePos();
-        
-        double dx = targetFeet.x - botPos.x;
-        double dy = targetFeet.y - botPos.y;
-        double dz = targetFeet.z - botPos.z;
-        
-        double horizontalDist = Math.sqrt(dx * dx + dz * dz);
-        
-        float yaw = (float) (Math.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0f;
-        float pitch = (float) -(Math.atan2(dy, horizontalDist) * (180.0 / Math.PI));
-        
-        bot.setYaw(yaw);
-        bot.setPitch(pitch);
-        bot.setHeadYaw(yaw);
-        
-
-        if (state.cobwebPlaceTicks % 2 == 0 && state.cobwebPlaceTicks <= 6) {
-            try {
-                server.getCommandManager().getDispatcher().execute(
-                    "player " + bot.getName().getString() + " use once", 
-                    server.getCommandSource()
-                );
-            } catch (Exception e) {
-
-            }
-        }
-        
-
-        if (state.cobwebPlaceTicks >= 8) {
-            state.isPlacingCobweb = false;
-            state.cobwebPlaceTicks = 0;
-            state.cobwebCooldown = 20;
-        }
-    }
-    
     private static boolean hasArrows(net.minecraft.entity.player.PlayerInventory inventory) {
         for (int i = 0; i < 36; i++) {
             ItemStack stack = inventory.getStack(i);
@@ -1996,61 +1891,69 @@ public class BotCombat {
         AntiElytraMaceState state = antiElytraMaceStates.computeIfAbsent(botName, k -> new AntiElytraMaceState());
         state.ticks++;
 
-        if (state.uses >= 4 || state.ticks > 16) {
+        if (state.ticks > 16 || state.uses >= 4) {
             antiElytraMaceStates.remove(botName);
             return false;
         }
 
-        if (state.waitingToUse) {
-            if (state.ticks % 4 == 2) {
-                try {
-                    server.getCommandManager().getDispatcher().execute(
-                        "player " + botName + " use once", server.getCommandSource());
-                    state.uses++;
-                    state.waitingToUse = false;
-                } catch (Exception ignored) {
-                    antiElytraMaceStates.remove(botName);
-                    return false;
-                }
+        try {
+            // Two jump commands on consecutive ticks to initiate the Elytra takeoff.
+            if (state.ticks == 1 || state.ticks == 2) {
+                server.getCommandManager().getDispatcher().execute(
+                    "player " + botName + " jump once", server.getCommandSource());
+                return true;
             }
-            return true;
-        }
 
-        if (state.uses < 4 && (state.ticks == 1 || state.ticks % 4 == 1)) {
-            int rocketSlot = -1;
-            for (int slot = 0; slot < 9; slot++) {
-                if (bot.getInventory().getStack(slot).getItem() == Items.FIREWORK_ROCKET) {
-                    rocketSlot = slot;
-                    break;
-                }
-            }
-            if (rocketSlot < 0) {
-                for (int slot = 9; slot < 36; slot++) {
+            // One tick after the second jump: select fireworks and aim straight up.
+            if (state.ticks == 3) {
+                int rocketSlot = -1;
+                for (int slot = 0; slot < 9; slot++) {
                     if (bot.getInventory().getStack(slot).getItem() == Items.FIREWORK_ROCKET) {
-                        ItemStack rocket = bot.getInventory().getStack(slot);
-                        ItemStack displaced = bot.getInventory().getStack(0);
-                        bot.getInventory().setStack(0, rocket);
-                        bot.getInventory().setStack(slot, displaced);
-                        rocketSlot = 0;
+                        rocketSlot = slot;
                         break;
                     }
                 }
-            }
-            if (rocketSlot < 0) {
-                antiElytraMaceStates.remove(botName);
-                return false;
-            }
-            state.selectedSlot = rocketSlot;
-            bot.setPitch(-90.0f);
-            try {
+                if (rocketSlot < 0) {
+                    for (int slot = 9; slot < 36; slot++) {
+                        if (bot.getInventory().getStack(slot).getItem() == Items.FIREWORK_ROCKET) {
+                            ItemStack rocket = bot.getInventory().getStack(slot);
+                            ItemStack displaced = bot.getInventory().getStack(0);
+                            bot.getInventory().setStack(0, rocket);
+                            bot.getInventory().setStack(slot, displaced);
+                            rocketSlot = 0;
+                            break;
+                        }
+                    }
+                }
+                if (rocketSlot < 0) {
+                    antiElytraMaceStates.remove(botName);
+                    return false;
+                }
+                state.selectedSlot = rocketSlot;
+                bot.setPitch(-90.0f);
                 server.getCommandManager().getDispatcher().execute(
                     "player " + botName + " hotbar " + (rocketSlot + 1), server.getCommandSource());
-                state.waitingToUse = true;
-            } catch (Exception ignored) {
-                antiElytraMaceStates.remove(botName);
-                return false;
+                state.fireworkSelected = true;
+                return true;
             }
+
+            // One tick after selecting the rocket, fire it. Additional rockets are spaced
+            // across the remaining 16-tick window, up to four total.
+            if (state.fireworkSelected && (state.ticks == 4 || (state.ticks > 4 && (state.ticks - 4) % 4 == 0))) {
+                server.getCommandManager().getDispatcher().execute(
+                    "player " + botName + " use once", server.getCommandSource());
+                state.uses++;
+                if (state.uses >= 4) {
+                    antiElytraMaceStates.remove(botName);
+                    return false;
+                }
+                return true;
+            }
+        } catch (Exception ignored) {
+            antiElytraMaceStates.remove(botName);
+            return false;
         }
+
         return true;
     }
 
