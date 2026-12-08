@@ -114,6 +114,8 @@ public class BotNavigation {
 
     private static void moveTowardPos(ServerPlayerEntity bot, Vec3d targetPos, double speed, NavigationState state, boolean combat) {
         var world = bot.getEntityWorld();
+        Vec3d pathWaypoint = BotAStarPathfinder.getWaypoint(bot, targetPos);
+        if (pathWaypoint != null) targetPos = pathWaypoint;
         Vec3d botPos = new Vec3d(bot.getX(), bot.getY(), bot.getZ());
 
         if (state.pathHistory.isEmpty() || botPos.distanceTo(state.pathHistory.getLast()) > 0.5) {

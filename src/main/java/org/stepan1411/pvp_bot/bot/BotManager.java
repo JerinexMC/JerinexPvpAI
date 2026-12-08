@@ -428,6 +428,7 @@ public class BotManager {
         BotUtils.removeState(name);
         BotNavigation.resetIdle(name);
         BotRegear.removeState(name);
+        BotAStarPathfinder.removeState(name);
         
         var dispatcher = server.getCommandManager().getDispatcher();
         if (BotSettings.get().isClearOnRemove()) {
