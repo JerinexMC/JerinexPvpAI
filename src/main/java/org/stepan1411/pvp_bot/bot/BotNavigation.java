@@ -49,7 +49,6 @@ public class BotNavigation {
         // Knockback
         public int knockbackTicks = 0;
         public int recoveryCooldown = 0;
-        public int moveCommandCooldown = 0;
     }
 
     public static NavigationState getState(String botName) {
@@ -139,7 +138,6 @@ public class BotNavigation {
         boolean wasStuck = state.stuckTicks >= 10;
         checkIfStuck(bot, state);
         if (state.recoveryCooldown > 0) state.recoveryCooldown--;
-        if (state.moveCommandCooldown > 0) state.moveCommandCooldown--;
 
         double dx = targetPos.x - botPos.x;
         double dz = targetPos.z - botPos.z;
@@ -186,9 +184,6 @@ public class BotNavigation {
                 dx = detour.x;
                 dz = detour.z;
                 state.avoidTicks = Math.max(state.avoidTicks, 6);
-                // Carpet's fake-player input keeps forward movement active while the
-                // navigation controller turns toward the safe detour.
-                runCarpetForwardMove(bot, state);
                 feetPos = new BlockPos(MathHelper.floor(botPos.x + dx * 0.85), MathHelper.floor(botPos.y), MathHelper.floor(botPos.z + dz * 0.85));
                 headPos = feetPos.up();
                 aboveHeadPos = feetPos.up(2);
@@ -264,51 +259,26 @@ public class BotNavigation {
         }
 
         // === APPLY MOVEMENT ===
-        // Drive the fake player through its normal forward input. The old implementation
-        // also injected velocity every tick, effectively stacking two movement controllers
-        // and making the bot unnaturally fast.
         boolean shouldSprint = pathWalkType == null || !pathWalkType.equals("walk");
         bot.setSprinting(shouldSprint && !stopSprint);
-        float movementYaw = (float) (Math.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0f;
-        bot.setYaw(smoothAngle(bot.getYaw(), movementYaw));
-        bot.setHeadYaw(smoothAngle(bot.getHeadYaw(), movementYaw));
         bot.forwardSpeed = stopSprint ? 0.5f : 1.0f;
         bot.sidewaysSpeed = combat ? state.strafeDir * 0.3f : 0;
 
-        state.lastPosition = botPos;
-    }
+        double moveForce = bot.isOnGround() ? 0.1 : 0.02;
+        bot.addVelocity(dx * speed * moveForce, 0, dz * speed * moveForce);
 
-    private static void runCarpetForwardMove(ServerPlayerEntity bot, NavigationState state) {
-        if (state.moveCommandCooldown > 0) return;
-        state.moveCommandCooldown = 10;
-        try {
-            var server = bot.getEntityWorld().getServer();
-            if (server == null) return;
-            server.getCommandManager().getDispatcher().execute(
-                "player " + bot.getName().getString() + " move forward",
-                server.getCommandSource());
-        } catch (Exception ignored) {
-            // Direct forwardSpeed input below remains the fallback if Carpet's command
-            // is unavailable or disabled.
-        }
+        state.lastPosition = botPos;
     }
 
     private static void handleWaterMovement(ServerPlayerEntity bot, Vec3d targetPos, double speed, NavigationState state, double dx, double dz, double horizontalDist, Vec3d botPos) {
         bot.setSwimming(true);
         bot.setSprinting(true);
-        float movementYaw = (float) (Math.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0f;
-        bot.setYaw(smoothAngle(bot.getYaw(), movementYaw));
-        bot.setHeadYaw(smoothAngle(bot.getHeadYaw(), movementYaw));
         bot.forwardSpeed = 1.0f;
         bot.sidewaysSpeed = 0;
-
-        // No automatic upward swimming/jumping: only change depth when the destination
-        // is genuinely above or below the bot. Otherwise cancel vertical drift.
-        double verticalInput = 0.0;
-        if (targetPos.y > bot.getY() + 0.75) verticalInput = 0.025;
-        else if (targetPos.y < bot.getY() - 0.75) verticalInput = -0.025;
-        Vec3d velocity = bot.getVelocity();
-        bot.setVelocity(velocity.x, verticalInput, velocity.z);
+        double waterLevel = bot.getY();
+        if (targetPos.y > waterLevel + 0.5) bot.addVelocity(0, 0.035, 0);
+        else if (targetPos.y < waterLevel - 0.5) bot.addVelocity(0, -0.025, 0);
+        bot.addVelocity(dx * speed * 0.025, 0, dz * speed * 0.025);
         state.lastPosition = botPos;
     }
 
