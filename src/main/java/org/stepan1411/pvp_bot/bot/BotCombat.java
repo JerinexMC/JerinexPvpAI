@@ -31,7 +31,6 @@ public class BotCombat {
         public long lastAttackTime = 0;
         public WeaponMode currentMode = WeaponMode.MELEE;
         public float lastHealth = 20.0f;
-        public String difficulty = "normal";
         public boolean isRetreating = false;
         
 
@@ -971,7 +970,7 @@ public class BotCombat {
                         state.shieldBroken = true;
                         state.shieldBrokenTime = System.currentTimeMillis();
                         int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
-                        state.attackCooldown = applyDifficultyCooldown(bot.getName().getString(), cooldown);
+                        state.attackCooldown = cooldown;
                         state.shieldHitTicks = 0;
                         return;
                     }
@@ -1009,14 +1008,14 @@ public class BotCombat {
                         attack(bot, target);
                         state.critFallTicks = 0;
                         int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
-                        state.attackCooldown = applyDifficultyCooldown(bot.getName().getString(), cooldown);
+                        state.attackCooldown = cooldown;
                     }
                 }
             } else {
                 attackWithCarpet(bot, target, server);
                 
                 int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
-                state.attackCooldown = applyDifficultyCooldown(bot.getName().getString(), cooldown);
+                state.attackCooldown = cooldown;
             }
         } else {
 
@@ -1831,20 +1830,6 @@ public class BotCombat {
 
     
     
-    public static void setDifficulty(String botName, String difficulty) {
-        getState(botName).difficulty = difficulty;
-    }
-
-    private static int applyDifficultyCooldown(String botName, int baseCooldown) {
-        double multiplier = switch (getState(botName).difficulty) {
-            case "easy" -> 2.0;
-            case "hard" -> 0.75;
-            case "insane" -> 0.5;
-            default -> 1.0;
-        };
-        return Math.max(1, (int) Math.round(baseCooldown * multiplier));
-    }
-
     public static void setTarget(String botName, String targetName) {
         CombatState state = getState(botName);
         state.forcedTargetName = targetName;
