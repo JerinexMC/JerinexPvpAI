@@ -2,6 +2,7 @@ package com.jerinex.pvpbot.client;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -50,6 +51,13 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
+import java.util.Collection;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 public class PvPBotLT4Client implements ClientModInitializer {
 
@@ -73,7 +81,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static boolean spearEnabled = true;
     private static boolean pearlAggroEnabled = true;
 
+    private static final int MAX_CONTROLLED_BOTS = 10;
     private static String botName = "Bot";
+    private static final Set<String> botExceptions = new HashSet<>(Set.of("Jerinex", "Mugm_"));
+    private static final Set<UUID> controlledBotUuids = new HashSet<>();
+    private static final Map<UUID, BotControllerState> botControllerStates = new HashMap<>();
+    private static BotControllerState defaultBotControllerState;
+    private static int axeShieldReleaseCooldownTicks = 0;
     private static UUID lockedOpponentUuid = null;
     private static final Set<UUID> aggressiveOpponents = new HashSet<>();
 
@@ -214,6 +228,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static boolean wasBotBlocking = false;
     private static int pendingShieldReholdTicks = -1;
     private static int shieldPunishCooldownTicks = 0;
+    private static int shieldFullChargeTapCooldownTicks = 0;
     private static boolean wasOpponentShielding = false;
     private static int shieldBreakAttackDelay = -1;
     private static int stunWebAttackDelay = -1;
@@ -255,10 +270,48 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        loadBotExceptions();
         registerCommands();
         registerDisconnectCleanup();
         registerHitListener();
         registerTickLoop();
+    }
+
+    private void loadBotExceptions() {
+        Path file = FabricLoader.getInstance().getConfigDir().resolve("jerinexpvpai-exceptions.txt");
+        try {
+            if (Files.exists(file)) {
+                botExceptions.clear();
+                for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                    String name = line.trim();
+                    if (!name.isEmpty() && !name.startsWith("#")) botExceptions.add(name);
+                }
+            } else {
+                saveBotExceptions();
+            }
+        } catch (IOException exception) {
+            System.err.println("[JerinexPvPAI] Could not load bot exceptions: " + exception.getMessage());
+        }
+    }
+
+    private void saveBotExceptions() {
+        Path file = FabricLoader.getInstance().getConfigDir().resolve("jerinexpvpai-exceptions.txt");
+        try {
+            Files.createDirectories(file.getParent());
+            List<String> lines = new ArrayList<>();
+            lines.add("# Players excluded from automatic bot control; one username per line.");
+            botExceptions.stream().sorted(String.CASE_INSENSITIVE_ORDER).forEach(lines::add);
+            Files.write(file, lines, StandardCharsets.UTF_8);
+        } catch (IOException exception) {
+            System.err.println("[JerinexPvPAI] Could not save bot exceptions: " + exception.getMessage());
+        }
+    }
+
+    private String findExceptionName(String name) {
+        for (String existing : botExceptions) {
+            if (existing.equalsIgnoreCase(name)) return existing;
+        }
+        return null;
     }
 
     private void registerDisconnectCleanup() {
@@ -276,6 +329,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         stopBotMove(client);
         clearSpearAttackSpeed(client);
         timedCobwebs.clear();
+        controlledBotUuids.clear();
+        botControllerStates.clear();
+        defaultBotControllerState = null;
         pearlAggroCooldownTicks = 0;
         botPearlInFlight = false;
         botPearlFlightTicks = 0;
@@ -330,6 +386,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         wasBotBlocking = false;
         pendingShieldReholdTicks = -1;
         shieldPunishCooldownTicks = 0;
+        shieldFullChargeTapCooldownTicks = 0;
         wasOpponentShielding = false;
         shieldBreakAttackDelay = -1;
         stunWebAttackDelay = -1;
@@ -483,6 +540,52 @@ public class PvPBotLT4Client implements ClientModInitializer {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
             dispatcher.register(
                 ClientCommandManager.literal("botrinex")
+                    .then(ClientCommandManager.literal("exception")
+                        .then(ClientCommandManager.literal("add")
+                            .then(ClientCommandManager.argument("player", StringArgumentType.word())
+                                .executes(ctx -> {
+                                    String name = StringArgumentType.getString(ctx, "player");
+                                    String existing = findExceptionName(name);
+                                    if (existing != null) {
+                                        ctx.getSource().sendFeedback(Component.literal("§8[§bBot§8] §e" + existing + " is already exempt."));
+                                        return 0;
+                                    }
+                                    botExceptions.add(name);
+                                    saveBotExceptions();
+                                    ctx.getSource().sendFeedback(Component.literal("§8[§bBot§8] §aAdded §f" + name + " §ato the exception list."));
+                                    return 1;
+                                })
+                            )
+                        )
+                        .then(ClientCommandManager.literal("remove")
+                            .then(ClientCommandManager.argument("player", StringArgumentType.word())
+                                .executes(ctx -> {
+                                    String name = StringArgumentType.getString(ctx, "player");
+                                    String existing = findExceptionName(name);
+                                    if (existing == null) {
+                                        ctx.getSource().sendFeedback(Component.literal("§8[§bBot§8] §c" + name + " is not in the exception list."));
+                                        return 0;
+                                    }
+                                    botExceptions.remove(existing);
+                                    saveBotExceptions();
+                                    ctx.getSource().sendFeedback(Component.literal("§8[§bBot§8] §aRemoved §f" + existing + " §afrom the exception list."));
+                                    return 1;
+                                })
+                            )
+                        )
+                        .then(ClientCommandManager.literal("list")
+                            .executes(ctx -> {
+                                ctx.getSource().sendFeedback(Component.literal("§8[§bBot§8] §7Bot exceptions:"));
+                                if (botExceptions.isEmpty()) {
+                                    ctx.getSource().sendFeedback(Component.literal("  §7(none)"));
+                                } else {
+                                    botExceptions.stream().sorted(String.CASE_INSENSITIVE_ORDER).forEach(name ->
+                                        ctx.getSource().sendFeedback(Component.literal("  §f- " + name)));
+                                }
+                                return 1;
+                            })
+                        )
+                    )
                     .then(ClientCommandManager.literal("pearlaggro")
                         .then(ClientCommandManager.literal("true")
                             .executes(ctx -> {
@@ -659,6 +762,107 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 return;
             }
 
+            if (defaultBotControllerState == null) {
+                defaultBotControllerState = BotControllerState.capture();
+            }
+
+            List<Player> bots = discoverManagedBots(client);
+            Set<UUID> nextManagedIds = new HashSet<>();
+            for (Player bot : bots) {
+                nextManagedIds.add(bot.getUUID());
+            }
+
+            // Stop any bot that was previously managed but is now exempt, offline, or beyond the 10-bot cap.
+            for (UUID previousId : new HashSet<>(controlledBotUuids)) {
+                if (!nextManagedIds.contains(previousId)) {
+                    Player previousBot = findPlayerByUuid(client, previousId);
+                    if (previousBot != null) {
+                        sendCommand(client, "player " + previousBot.getName().getString() + " stop");
+                    }
+                    botControllerStates.remove(previousId);
+                }
+            }
+
+            controlledBotUuids.clear();
+            controlledBotUuids.addAll(nextManagedIds);
+
+            for (Player bot : bots) {
+                UUID botUuid = bot.getUUID();
+                BotControllerState state = botControllerStates.computeIfAbsent(
+                    botUuid, ignored -> BotControllerState.copyOf(defaultBotControllerState)
+                );
+
+                String previousBotName = botName;
+                try {
+                    state.restore();
+                    botName = bot.getName().getString();
+                    processBotTick(client, bot);
+                } catch (RuntimeException exception) {
+                    System.err.println("[JerinexPvPAI] BotRinex tick failed for " + bot.getName().getString()
+                        + ": " + exception.getMessage());
+                } finally {
+                    state.captureCurrent();
+                    botControllerStates.put(botUuid, state);
+                    botName = previousBotName;
+                }
+            }
+        });
+    }
+
+    private List<Player> discoverManagedBots(Minecraft client) {
+        List<Player> candidates = new ArrayList<>();
+        if (client == null || client.level == null) {
+            return candidates;
+        }
+
+        for (Player player : client.level.players()) {
+            if (player == null || player == client.player || !player.isAlive() || isRealPlayer(player)) {
+                continue;
+            }
+            if (isExceptionName(player.getName().getString())) {
+                continue;
+            }
+            candidates.add(player);
+        }
+
+        // Keep the manually selected target first when it is present, then use a stable name order.
+        candidates.sort((first, second) -> {
+            boolean firstSelected = first.getName().getString().equalsIgnoreCase(botName);
+            boolean secondSelected = second.getName().getString().equalsIgnoreCase(botName);
+            if (firstSelected != secondSelected) {
+                return firstSelected ? -1 : 1;
+            }
+            return first.getName().getString().compareToIgnoreCase(second.getName().getString());
+        });
+
+        if (candidates.size() > MAX_CONTROLLED_BOTS) {
+            return new ArrayList<>(candidates.subList(0, MAX_CONTROLLED_BOTS));
+        }
+        return candidates;
+    }
+
+    private boolean isExceptionName(String playerName) {
+        for (String exception : botExceptions) {
+            if (exception.equalsIgnoreCase(playerName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Player findPlayerByUuid(Minecraft client, UUID uuid) {
+        if (client == null || client.level == null || uuid == null) {
+            return null;
+        }
+        for (Player player : client.level.players()) {
+            if (player.getUUID().equals(uuid)) {
+                return player;
+            }
+        }
+        return null;
+    }
+
+    private void processBotTick(Minecraft client, Player bot) {
             clientTicks++;
 
             if (spacingCooldownRemaining > 0) spacingCooldownRemaining--;
@@ -682,13 +886,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (anklesCooldownTicks > 0) anklesCooldownTicks--;
             if (botShieldCooldownTicks > 0) botShieldCooldownTicks--;
             if (shieldPunishCooldownTicks > 0) shieldPunishCooldownTicks--;
+            if (shieldFullChargeTapCooldownTicks > 0) shieldFullChargeTapCooldownTicks--;
+            if (axeShieldReleaseCooldownTicks > 0) axeShieldReleaseCooldownTicks--;
             if (critJumpCooldownTicks > 0) critJumpCooldownTicks--;
             if (blockClimbCooldownTicks > 0) blockClimbCooldownTicks--;
 
             tickTimedCobwebs(client);
 
-            Player bot = findBotEntity(client);
-            if (bot == null || !bot.isAlive() || isRealPlayer(bot)) {
+            if (bot == null || !bot.isAlive()) {
                 return;
             }
 
@@ -982,7 +1187,123 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
             // Single movement arbiter for this tick (no overlapping move / stop fights)
             arbitrateMovementForTick(client, bot, opponent, oppTouchingCobweb, webBubbleActiveThisTick);
-        });
+    }
+
+
+    /**
+     * The original LT4 controller uses static fields. Snapshotting its mutable controller fields around
+     * each bot's tick gives every fake player an isolated state while keeping the existing combat routines.
+     * Global feature toggles and exception/configuration data remain shared.
+     */
+    private static final class BotControllerState {
+        private static final Set<String> SHARED_FIELDS = Set.of(
+            "botName", "botExceptions", "controlledBotUuids", "botControllerStates",
+            "defaultBotControllerState", "strafeEnabled", "critEnabled", "spacingEnabled",
+            "stunEnabled", "aggroEnabled", "cobwebEnabled", "jumpResetEnabled",
+            "dodgeWebEnabled", "anklesEnabled", "jumpCopyEnabled", "headWebbingEnabled",
+            "webBubbleEnabled", "windChargesEnabled", "spearEnabled", "pearlAggroEnabled"
+        );
+        private static final List<Field> FIELDS = buildStateFields();
+
+        private final Map<Field, Object> values;
+
+        private BotControllerState(Map<Field, Object> values) {
+            this.values = values;
+        }
+
+        private static List<Field> stateFields() {
+            return FIELDS;
+        }
+
+        private static List<Field> buildStateFields() {
+            List<Field> fields = new ArrayList<>();
+            for (Field field : PvPBotLT4Client.class.getDeclaredFields()) {
+                int modifiers = field.getModifiers();
+                if (!Modifier.isStatic(modifiers) || field.isSynthetic() || SHARED_FIELDS.contains(field.getName())) {
+                    continue;
+                }
+                if (Modifier.isFinal(modifiers)
+                    && !Collection.class.isAssignableFrom(field.getType())
+                    && !Map.class.isAssignableFrom(field.getType())) {
+                    continue;
+                }
+                try {
+                    field.setAccessible(true);
+                    fields.add(field);
+                } catch (RuntimeException ignored) {
+                    // Ignore fields that the runtime does not allow us to snapshot.
+                }
+            }
+            return fields;
+        }
+
+        private static Object copyValue(Object value) {
+            if (value instanceof Map<?, ?> map) {
+                return new LinkedHashMap<>(map);
+            }
+            if (value instanceof Set<?> set) {
+                return new HashSet<>(set);
+            }
+            if (value instanceof List<?> list) {
+                return new ArrayList<>(list);
+            }
+            return value;
+        }
+
+        private static BotControllerState capture() {
+            Map<Field, Object> snapshot = new LinkedHashMap<>();
+            for (Field field : stateFields()) {
+                try {
+                    snapshot.put(field, copyValue(field.get(null)));
+                } catch (IllegalAccessException exception) {
+                    throw new IllegalStateException("Unable to snapshot BotRinex state field " + field.getName(), exception);
+                }
+            }
+            return new BotControllerState(snapshot);
+        }
+
+        private void captureCurrent() {
+            for (Field field : stateFields()) {
+                try {
+                    values.put(field, copyValue(field.get(null)));
+                } catch (IllegalAccessException exception) {
+                    throw new IllegalStateException("Unable to snapshot BotRinex state field " + field.getName(), exception);
+                }
+            }
+        }
+
+        private static BotControllerState copyOf(BotControllerState source) {
+            Map<Field, Object> snapshot = new LinkedHashMap<>();
+            for (Map.Entry<Field, Object> entry : source.values.entrySet()) {
+                snapshot.put(entry.getKey(), copyValue(entry.getValue()));
+            }
+            return new BotControllerState(snapshot);
+        }
+
+        @SuppressWarnings({"rawtypes", "unchecked"})
+        private void restore() {
+            for (Map.Entry<Field, Object> entry : values.entrySet()) {
+                Field field = entry.getKey();
+                Object savedValue = copyValue(entry.getValue());
+                try {
+                    if (Modifier.isFinal(field.getModifiers())) {
+                        Object currentValue = field.get(null);
+                        if (currentValue instanceof Map currentMap && savedValue instanceof Map savedMap) {
+                            currentMap.clear();
+                            currentMap.putAll(savedMap);
+                        } else if (currentValue instanceof Collection currentCollection
+                            && savedValue instanceof Collection savedCollection) {
+                            currentCollection.clear();
+                            currentCollection.addAll(savedCollection);
+                        }
+                    } else {
+                        field.set(null, savedValue);
+                    }
+                } catch (IllegalAccessException exception) {
+                    throw new IllegalStateException("Unable to restore BotRinex state field " + field.getName(), exception);
+                }
+            }
+        }
     }
 
     private void arbitrateMovementForTick(
@@ -2467,6 +2788,18 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
+        // If this bot has an axe equipped while its shield is raised, release the shield
+        // with one use-tap so it can resume axe pressure instead of remaining defensive.
+        if (isHoldingAxe(bot) && (botForcedShieldActive || bot.isBlocking())
+            && axeShieldReleaseCooldownTicks <= 0) {
+            axeShieldReleaseCooldownTicks = 10;
+            botForcedShieldActive = false;
+            botShieldHoldTicks = 0;
+            pendingShieldReholdTicks = -1;
+            sendCommand(client, "player " + botName + " use once");
+            return;
+        }
+
         boolean hasOffhandShield = bot.getOffhandItem().is(Items.SHIELD) || bot.getOffhandItem().getItem() instanceof ShieldItem;
         if (!hasOffhandShield) {
             if (botForcedShieldActive) {
@@ -2500,7 +2833,19 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 sendCommand(client, "player " + botName + " use continuous");
             }
 
-            
+            // While actively shielding, occasionally release the shield for one use-tap
+            // when the vanilla attack cooldown is fully charged and the locked opponent
+            // is within four blocks. The 12-tick gate prevents per-tick rerolls.
+            if (opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 4.0
+                && bot.getAttackStrengthScale(0.0F) >= 0.999F
+                && shieldFullChargeTapCooldownTicks <= 0) {
+                shieldFullChargeTapCooldownTicks = 12;
+                if (RANDOM.nextFloat() < 0.85F) {
+                    sendCommand(client, "player " + botName + " use once");
+                    pendingShieldReholdTicks = 1;
+                }
+            }
+
             if ((clientTicks - lastShieldJumpTick) >= 12 && RANDOM.nextFloat() < 0.40F) {
                 lastShieldJumpTick = clientTicks;
                 sendCommand(client, "player " + botName + " jump once");
@@ -2790,6 +3135,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return null;
     }
 
+    /**
+     * Reads Stepan's existing PvP Bot setting without linking this addon against its classes at compile time.
+     * The setting is exposed by /pvpbot settings criticals true|false.
+     */
+    private static boolean isStepanCriticalsEnabled() {
+        try {
+            Class<?> settingsClass = Class.forName("org.stepan1411.pvp_bot.bot.BotSettings");
+            Object settings = settingsClass.getMethod("get").invoke(null);
+            Object enabled = settingsClass.getMethod("isCriticalsEnabled").invoke(settings);
+            return Boolean.TRUE.equals(enabled);
+        } catch (ReflectiveOperationException | LinkageError exception) {
+            return false;
+        }
+    }
+
     private void onBotHitOpponent(
         Minecraft client,
         Player bot,
@@ -2800,24 +3160,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
+        // Mirror Stepan's /pvpbot settings criticals toggle. Jump once after each confirmed hit.
+        if (isStepanCriticalsEnabled()) {
+            sendCommand(client, "player " + botName + " jump once");
+        }
+
         boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
         if (opponentWebbed) {
-            // Keep forward pressure and jump after every confirmed hit to chain the next crit attempt.
-            sendCommand(client, "player " + botName + " jump once");
+            // Keep forward pressure while the opponent is webbed.
             if (isEntityTouchingAnyCobweb(client.level, bot) && RANDOM.nextFloat() < 0.50F) {
                 webCombatSideDir = RANDOM.nextBoolean() ? "move left" : "move right";
             } else if (RANDOM.nextFloat() < 0.35F) {
                 webCombatSideDir = RANDOM.nextBoolean() ? "move left" : "move right";
             }
         } else if (shouldAggroOpponent(bot, opponent)) {
-            // At close range aggro stops bunny-hopping; jump once after each landed hit instead.
-            if (bot.distanceTo(opponent) <= 5.0) sendCommand(client, "player " + botName + " jump once");
-        }
-
-        // Jump after a confirmed hit to prepare the next descending critical, when enabled.
-        if (critEnabled && !bot.onGround() && bot.getDeltaMovement().y < -0.05 && !bot.isSprinting()
-            && !bot.isInWater()) {
-            sendCommand(client, "player " + botName + " jump once");
+            // Close-range aggro is handled by the movement controller; the Stepan crit toggle owns hit jumps.
         }
 
         double dist = bot.distanceTo(opponent);
@@ -2973,7 +3330,19 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private boolean isBotEntity(Player player) {
-        return player.getName().getString().equalsIgnoreCase(botName);
+        if (player == null) {
+            return false;
+        }
+        Minecraft client = Minecraft.getInstance();
+        if (player == client.player) {
+            return false;
+        }
+        if (controlledBotUuids.contains(player.getUUID())) {
+            return true;
+        }
+        // Carpet fake players have no real network player-info entry.
+        return client.getConnection() != null
+            && client.getConnection().getPlayerInfo(player.getUUID()) == null;
     }
 
     private boolean isRealPlayer(Entity entity) {
