@@ -3334,9 +3334,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return false;
         }
         Minecraft client = Minecraft.getInstance();
-        return player.getName().getString().equalsIgnoreCase(botName)
-            || controlledBotUuids.contains(player.getUUID())
-            || (player != client.player && !isRealPlayer(player));
+        if (player == client.player) {
+            return false;
+        }
+        if (player.getName().getString().equalsIgnoreCase(botName)
+            || controlledBotUuids.contains(player.getUUID())) {
+            return true;
+        }
+        // Carpet fake players have no real network player-info entry.
+        return client.getConnection() != null
+            && client.getConnection().getPlayerInfo(player.getUUID()) == null;
     }
 
     private boolean isRealPlayer(Entity entity) {
