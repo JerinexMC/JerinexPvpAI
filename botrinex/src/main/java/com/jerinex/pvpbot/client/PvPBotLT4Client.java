@@ -153,6 +153,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static int aggroJumpCooldownTicks = 0;
     private static String aggroSideMoveDir = null;
     private static String webCombatSideDir = "move left";
+    private static boolean wasBothWebbed = false;
     private static int idleJumpCooldownTicks = 0;
     private static boolean webJumpLeftActive = false;
     private static boolean superSpacingMode = false;
@@ -1587,10 +1588,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && (wcSlot != -1 || hasAnyInInventory(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE)))
             && !hasRoofWithin7Blocks(client.level, bot);
 
-        int spearHotbar = findSpearHotbarSlot(bot);
+        int spearHotbar = findLungeSpearHotbarSlot(bot);
         boolean canSpear = spearEnabled
             && spearTechCooldownRemaining <= 0
-            && (spearHotbar != -1 || hasAnyInInventory(bot, this::isSpearItem));
+            && (spearHotbar != -1 || hasAnyInInventory(bot, this::isSpearWithLunge));
 
         if (!canWindCharge && !canSpear) {
             return;
@@ -1738,6 +1739,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
         }
         return false;
+    }
+
+    private int findLungeSpearHotbarSlot(Player bot) {
+        for (int i = 0; i < 9; i++) {
+            if (isSpearWithLunge(bot.getInventory().getItem(i))) return i + 1;
+        }
+        return -1;
     }
 
     private int findSpearHotbarSlot(Player bot) {
@@ -2477,17 +2485,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
             superSpacingMode = false;
             superSpacingBacking = false;
             webCombatSideDir = "move left";
+            wasBothWebbed = false;
             return;
         }
 
         boolean botAlsoWebbed = isEntityTouchingAnyCobweb(level, bot);
-        if (botAlsoWebbed) {
-            if (!webJumpLeftActive && !superSpacingMode) {
-                webCombatSideDir = RANDOM.nextBoolean() ? "move left" : "move right";
-            }
-        } else {
+        if (botAlsoWebbed && !wasBothWebbed) {
+            webCombatSideDir = RANDOM.nextBoolean() ? "move left" : "move right";
+        } else if (!botAlsoWebbed) {
             webCombatSideDir = "move left";
         }
+        wasBothWebbed = botAlsoWebbed;
         webJumpLeftActive = true;
         superSpacingMode = false;
         superSpacingBacking = false;
