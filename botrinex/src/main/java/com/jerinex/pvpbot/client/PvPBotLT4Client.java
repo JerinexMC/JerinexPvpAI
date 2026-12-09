@@ -2092,8 +2092,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (level == null || requested == null) return null;
         int x = requested.getX();
         int z = requested.getZ();
-        int startY = Math.min(requested.getY(), level.getMaxBuildHeight() - 1);
-        for (int y = startY; y >= level.getMinBuildHeight(); y--) {
+        int startY = Math.min(requested.getY(), level.getMaxY() - 1);
+        for (int y = startY; y >= level.getMinY(); y--) {
             BlockPos support = new BlockPos(x, y, z);
             BlockState supportState = level.getBlockState(support);
             BlockPos feetCell = support.above();
