@@ -1582,13 +1582,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void handleHoldingGappleTechs(Minecraft client, Player bot) {
-        int wcSlot = findHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE));
+        int wcSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
         boolean canWindCharge = windChargesEnabled
             && windChargeTechCooldownRemaining <= 0
             && (wcSlot != -1 || hasAnyInInventory(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE)))
             && !hasRoofWithin7Blocks(client.level, bot);
 
-        int spearHotbar = findLungeSpearHotbarSlot(bot);
+        int spearHotbar = findOrMoveHotbarSlot(bot, this::isSpearWithLunge, 2);
         boolean canSpear = spearEnabled
             && spearTechCooldownRemaining <= 0
             && (spearHotbar != -1 || hasAnyInInventory(bot, this::isSpearWithLunge));
@@ -1741,9 +1741,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return false;
     }
 
-    private int findLungeSpearHotbarSlot(Player bot) {
+    private int findOrMoveHotbarSlot(Player bot, java.util.function.Predicate<ItemStack> matcher, int preferredHotbarIndex) {
         for (int i = 0; i < 9; i++) {
-            if (isSpearWithLunge(bot.getInventory().getItem(i))) return i + 1;
+            if (matcher.test(bot.getInventory().getItem(i))) return i + 1;
+        }
+        for (int i = 9; i < bot.getInventory().getContainerSize(); i++) {
+            ItemStack stack = bot.getInventory().getItem(i);
+            if (!matcher.test(stack)) continue;
+            ItemStack displaced = bot.getInventory().getItem(preferredHotbarIndex);
+            bot.getInventory().setItem(preferredHotbarIndex, stack);
+            bot.getInventory().setItem(i, displaced);
+            return preferredHotbarIndex + 1;
         }
         return -1;
     }
