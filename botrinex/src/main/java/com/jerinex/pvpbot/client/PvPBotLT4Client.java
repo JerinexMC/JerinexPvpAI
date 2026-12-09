@@ -214,6 +214,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static boolean wasBotBlocking = false;
     private static int pendingShieldReholdTicks = -1;
     private static int shieldPunishCooldownTicks = 0;
+    private static int shieldFullChargeTapCooldownTicks = 0;
     private static boolean wasOpponentShielding = false;
     private static int shieldBreakAttackDelay = -1;
     private static int stunWebAttackDelay = -1;
@@ -330,6 +331,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         wasBotBlocking = false;
         pendingShieldReholdTicks = -1;
         shieldPunishCooldownTicks = 0;
+        shieldFullChargeTapCooldownTicks = 0;
         wasOpponentShielding = false;
         shieldBreakAttackDelay = -1;
         stunWebAttackDelay = -1;
@@ -682,6 +684,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (anklesCooldownTicks > 0) anklesCooldownTicks--;
             if (botShieldCooldownTicks > 0) botShieldCooldownTicks--;
             if (shieldPunishCooldownTicks > 0) shieldPunishCooldownTicks--;
+            if (shieldFullChargeTapCooldownTicks > 0) shieldFullChargeTapCooldownTicks--;
             if (critJumpCooldownTicks > 0) critJumpCooldownTicks--;
             if (blockClimbCooldownTicks > 0) blockClimbCooldownTicks--;
 
@@ -2500,7 +2503,19 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 sendCommand(client, "player " + botName + " use continuous");
             }
 
-            
+            // While actively shielding, occasionally release the shield for one use-tap
+            // when the vanilla attack cooldown is fully charged and the locked opponent
+            // is within four blocks. The 12-tick gate prevents per-tick rerolls.
+            if (opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 4.0
+                && bot.getAttackStrengthScale(0.0F) >= 0.999F
+                && shieldFullChargeTapCooldownTicks <= 0) {
+                shieldFullChargeTapCooldownTicks = 12;
+                if (RANDOM.nextFloat() < 0.85F) {
+                    sendCommand(client, "player " + botName + " use once");
+                    pendingShieldReholdTicks = 1;
+                }
+            }
+
             if ((clientTicks - lastShieldJumpTick) >= 12 && RANDOM.nextFloat() < 0.40F) {
                 lastShieldJumpTick = clientTicks;
                 sendCommand(client, "player " + botName + " jump once");
