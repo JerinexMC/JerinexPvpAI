@@ -2,6 +2,7 @@ package com.jerinex.pvpbot.client;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -50,6 +51,10 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 public class PvPBotLT4Client implements ClientModInitializer {
 
@@ -74,6 +79,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static boolean pearlAggroEnabled = true;
 
     private static String botName = "Bot";
+    private static final Set<String> botExceptions = new HashSet<>(Set.of("Jerinex", "Mugm_"));
+    private static int axeShieldReleaseCooldownTicks = 0;
     private static UUID lockedOpponentUuid = null;
     private static final Set<UUID> aggressiveOpponents = new HashSet<>();
 
@@ -256,10 +263,48 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        loadBotExceptions();
         registerCommands();
         registerDisconnectCleanup();
         registerHitListener();
         registerTickLoop();
+    }
+
+    private void loadBotExceptions() {
+        Path file = FabricLoader.getInstance().getConfigDir().resolve("jerinexpvpai-exceptions.txt");
+        try {
+            if (Files.exists(file)) {
+                botExceptions.clear();
+                for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                    String name = line.trim();
+                    if (!name.isEmpty() && !name.startsWith("#")) botExceptions.add(name);
+                }
+            } else {
+                saveBotExceptions();
+            }
+        } catch (IOException exception) {
+            System.err.println("[JerinexPvPAI] Could not load bot exceptions: " + exception.getMessage());
+        }
+    }
+
+    private void saveBotExceptions() {
+        Path file = FabricLoader.getInstance().getConfigDir().resolve("jerinexpvpai-exceptions.txt");
+        try {
+            Files.createDirectories(file.getParent());
+            List<String> lines = new ArrayList<>();
+            lines.add("# Players excluded from automatic bot control; one username per line.");
+            botExceptions.stream().sorted(String.CASE_INSENSITIVE_ORDER).forEach(lines::add);
+            Files.write(file, lines, StandardCharsets.UTF_8);
+        } catch (IOException exception) {
+            System.err.println("[JerinexPvPAI] Could not save bot exceptions: " + exception.getMessage());
+        }
+    }
+
+    private String findExceptionName(String name) {
+        for (String existing : botExceptions) {
+            if (existing.equalsIgnoreCase(name)) return existing;
+        }
+        return null;
     }
 
     private void registerDisconnectCleanup() {
@@ -485,6 +530,52 @@ public class PvPBotLT4Client implements ClientModInitializer {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
             dispatcher.register(
                 ClientCommandManager.literal("botrinex")
+                    .then(ClientCommandManager.literal("exception")
+                        .then(ClientCommandManager.literal("add")
+                            .then(ClientCommandManager.argument("player", StringArgumentType.word())
+                                .executes(ctx -> {
+                                    String name = StringArgumentType.getString(ctx, "player");
+                                    String existing = findExceptionName(name);
+                                    if (existing != null) {
+                                        ctx.getSource().sendFeedback(Component.literal("§8[§bBot§8] §e" + existing + " is already exempt."));
+                                        return 0;
+                                    }
+                                    botExceptions.add(name);
+                                    saveBotExceptions();
+                                    ctx.getSource().sendFeedback(Component.literal("§8[§bBot§8] §aAdded §f" + name + " §ato the exception list."));
+                                    return 1;
+                                })
+                            )
+                        )
+                        .then(ClientCommandManager.literal("remove")
+                            .then(ClientCommandManager.argument("player", StringArgumentType.word())
+                                .executes(ctx -> {
+                                    String name = StringArgumentType.getString(ctx, "player");
+                                    String existing = findExceptionName(name);
+                                    if (existing == null) {
+                                        ctx.getSource().sendFeedback(Component.literal("§8[§bBot§8] §c" + name + " is not in the exception list."));
+                                        return 0;
+                                    }
+                                    botExceptions.remove(existing);
+                                    saveBotExceptions();
+                                    ctx.getSource().sendFeedback(Component.literal("§8[§bBot§8] §aRemoved §f" + existing + " §afrom the exception list."));
+                                    return 1;
+                                })
+                            )
+                        )
+                        .then(ClientCommandManager.literal("list")
+                            .executes(ctx -> {
+                                ctx.getSource().sendFeedback(Component.literal("§8[§bBot§8] §7Bot exceptions:"));
+                                if (botExceptions.isEmpty()) {
+                                    ctx.getSource().sendFeedback(Component.literal("  §7(none)"));
+                                } else {
+                                    botExceptions.stream().sorted(String.CASE_INSENSITIVE_ORDER).forEach(name ->
+                                        ctx.getSource().sendFeedback(Component.literal("  §f- " + name)));
+                                }
+                                return 1;
+                            })
+                        )
+                    )
                     .then(ClientCommandManager.literal("pearlaggro")
                         .then(ClientCommandManager.literal("true")
                             .executes(ctx -> {
@@ -685,6 +776,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (botShieldCooldownTicks > 0) botShieldCooldownTicks--;
             if (shieldPunishCooldownTicks > 0) shieldPunishCooldownTicks--;
             if (shieldFullChargeTapCooldownTicks > 0) shieldFullChargeTapCooldownTicks--;
+            if (axeShieldReleaseCooldownTicks > 0) axeShieldReleaseCooldownTicks--;
             if (critJumpCooldownTicks > 0) critJumpCooldownTicks--;
             if (blockClimbCooldownTicks > 0) blockClimbCooldownTicks--;
 
@@ -2467,6 +2559,18 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (botForcedShieldActive) {
                 stopBotForcedShield(client);
             }
+            return;
+        }
+
+        // If this bot has an axe equipped while its shield is raised, release the shield
+        // with one use-tap so it can resume axe pressure instead of remaining defensive.
+        if (isHoldingAxe(bot) && (botForcedShieldActive || bot.isBlocking())
+            && axeShieldReleaseCooldownTicks <= 0) {
+            axeShieldReleaseCooldownTicks = 10;
+            botForcedShieldActive = false;
+            botShieldHoldTicks = 0;
+            pendingShieldReholdTicks = -1;
+            sendCommand(client, "player " + botName + " use once");
             return;
         }
 
