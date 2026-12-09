@@ -132,6 +132,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static int spearActiveSlot = -1;
     private static int spearReturnFoodSlot = -1;
 
+    // Elytra + wind-charge retreat sequence (only against an Elytra opponent).
+    private static int elytraRetreatStep = 0;
+    private static int elytraRetreatTicks = 0;
+    private static int elytraRetreatSlot = -1;
+    private static int elytraRetreatTempSlot = -1;
+    private static int elytraRetreatWindSlot = -1;
+    private static int elytraRetreatFoodSlot = -1;
+
 
     // Strafe & post-hit tap-back states
     private static int strafeTicksRemaining = 0;
@@ -1582,6 +1590,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void handleHoldingGappleTechs(Minecraft client, Player bot) {
+        Player opponent = findLockedOpponent(client, bot);
+        int elytraSlot = findInventorySlot(bot, stack -> !stack.isEmpty() && stack.is(Items.ELYTRA));
+        int windSlotForElytra = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+        int spearSlotForElytra = findOrMoveHotbarSlot(bot, this::isSpearWithLunge, 2);
+        boolean opponentHasElytra = opponent != null && opponent.isAlive()
+            && opponent.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
+        if (opponentHasElytra && elytraSlot >= 0 && windSlotForElytra >= 0 && spearSlotForElytra >= 0
+            && elytraRetreatStep == 0 && startElytraWindChargeRetreat(client, bot, elytraSlot, windSlotForElytra)) {
+            return;
+        }
+
         int wcSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
         boolean canWindCharge = windChargesEnabled
             && windChargeTechCooldownRemaining <= 0
@@ -1608,6 +1627,96 @@ public class PvPBotLT4Client implements ClientModInitializer {
         } else {
             startSpearSequence(client, bot, spearHotbar != -1 ? spearHotbar : 3);
         }
+    }
+
+    private int findInventorySlot(Player bot, java.util.function.Predicate<ItemStack> matcher) {
+        for (int i = 0; i < bot.getInventory().getContainerSize(); i++) {
+            if (matcher.test(bot.getInventory().getItem(i))) return i;
+        }
+        return -1;
+    }
+
+    private int findEmptyInventorySlot(Player bot) {
+        for (int i = 9; i < bot.getInventory().getContainerSize(); i++) {
+            if (bot.getInventory().getItem(i).isEmpty()) return i;
+        }
+        for (int i = 0; i < 9; i++) {
+            if (bot.getInventory().getItem(i).isEmpty()) return i;
+        }
+        return -1;
+    }
+
+    private boolean startElytraWindChargeRetreat(Minecraft client, Player bot, int elytraSlot, int windSlot) {
+        int tempSlot = findEmptyInventorySlot(bot);
+        if (tempSlot < 0 || elytraSlot < 0 || windSlot < 1) return false;
+        elytraRetreatSlot = elytraSlot;
+        elytraRetreatTempSlot = tempSlot;
+        elytraRetreatWindSlot = windSlot;
+        elytraRetreatFoodSlot = findBestFoodHotbarSlot(bot);
+        elytraRetreatTicks = 0;
+
+        // Preserve the chest item in an empty inventory slot before equipping the Elytra.
+        sendCommand(client, "item replace entity " + botName + " container." + tempSlot
+            + " from entity " + botName + " armor.chest");
+        sendCommand(client, "item replace entity " + botName + " armor.chest from entity "
+            + botName + " container." + elytraSlot);
+        sendCommand(client, "item replace entity " + botName + " container." + elytraSlot + " with air");
+        sendCommand(client, "player " + botName + " jump once");
+        elytraRetreatStep = 1;
+        windChargeTechCooldownRemaining = WINDCHARGE_TECH_COOLDOWN_TICKS;
+        spearTechCooldownRemaining = SPEAR_TECH_COOLDOWN_TICKS;
+        return true;
+    }
+
+    private void tickElytraWindChargeRetreat(Minecraft client, Player bot) {
+        elytraRetreatTicks++;
+        if (elytraRetreatStep == 1) {
+            // Second jump press helps initiate the Elytra takeoff sequence.
+            sendCommand(client, "player " + botName + " jump once");
+            elytraRetreatStep = 2;
+            return;
+        }
+        if (elytraRetreatStep == 2) {
+            if (elytraRetreatTicks > 80) {
+                restoreElytraRetreatArmor(client);
+                return;
+            }
+            if (!bot.onGround() && bot.getDeltaMovement().y < 0.0) {
+                BlockPos groundFeet = resolveGroundWebPos(client.level, bot.blockPosition());
+                double groundGap = groundFeet == null ? Double.MAX_VALUE : bot.getY() - groundFeet.getY();
+                if (groundGap >= 0.0 && groundGap <= 0.5) {
+                    bot.setXRot(90.0F);
+                    sendCommand(client, "player " + botName + " hotbar " + elytraRetreatWindSlot);
+                    sendCommand(client, "player " + botName + " use once");
+                    bot.setXRot(0.0F);
+                    if (elytraRetreatFoodSlot > 0) {
+                        sendCommand(client, "player " + botName + " hotbar " + elytraRetreatFoodSlot);
+                    }
+                    elytraRetreatStep = 3;
+                }
+            }
+            return;
+        }
+        if (elytraRetreatStep == 3 && bot.onGround()) {
+            restoreElytraRetreatArmor(client);
+        }
+    }
+
+    private void restoreElytraRetreatArmor(Minecraft client) {
+        if (elytraRetreatSlot >= 0 && elytraRetreatTempSlot >= 0) {
+            // Return Elytra to its original inventory slot and restore the saved chest item.
+            sendCommand(client, "item replace entity " + botName + " container." + elytraRetreatSlot
+                + " from entity " + botName + " armor.chest");
+            sendCommand(client, "item replace entity " + botName + " armor.chest from entity "
+                + botName + " container." + elytraRetreatTempSlot);
+            sendCommand(client, "item replace entity " + botName + " container." + elytraRetreatTempSlot + " with air");
+        }
+        elytraRetreatStep = 0;
+        elytraRetreatTicks = 0;
+        elytraRetreatSlot = -1;
+        elytraRetreatTempSlot = -1;
+        elytraRetreatWindSlot = -1;
+        elytraRetreatFoodSlot = -1;
     }
 
     private boolean hasAnyInInventory(Player bot, java.util.function.Predicate<ItemStack> matcher) {
@@ -1649,6 +1758,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void tickWindChargeAndSpearTechs(Minecraft client, Player bot, boolean botTouchingCobweb) {
+        if (elytraRetreatStep > 0) {
+            tickElytraWindChargeRetreat(client, bot);
+            return;
+        }
         if (windChargeHoldGappleTicks > 0) {
             windChargeHoldGappleTicks--;
             int gapSlot = findBestFoodHotbarSlot(bot);
