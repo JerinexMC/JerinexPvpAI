@@ -1592,11 +1592,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void handleHoldingGappleTechs(Minecraft client, Player bot) {
         Player opponent = findLockedOpponent(client, bot);
         int elytraSlot = findInventorySlot(bot, stack -> !stack.isEmpty() && stack.is(Items.ELYTRA));
+        boolean alreadyWearingElytra = bot.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
         int windSlotForElytra = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
         int spearSlotForElytra = findOrMoveHotbarSlot(bot, this::isSpearWithLunge, 2);
         boolean opponentHasElytra = opponent != null && opponent.isAlive()
             && opponent.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
-        if (opponentHasElytra && elytraSlot >= 0 && windSlotForElytra >= 0 && spearSlotForElytra >= 0
+        if (opponentHasElytra && (alreadyWearingElytra || elytraSlot >= 0)
+            && windSlotForElytra >= 0 && spearSlotForElytra >= 0
             && elytraRetreatStep == 0 && startElytraWindChargeRetreat(client, bot, elytraSlot, windSlotForElytra)) {
             return;
         }
@@ -1630,14 +1632,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private int findInventorySlot(Player bot, java.util.function.Predicate<ItemStack> matcher) {
-        for (int i = 0; i < bot.getInventory().getContainerSize(); i++) {
+        for (int i = 0; i < 36; i++) {
             if (matcher.test(bot.getInventory().getItem(i))) return i;
         }
         return -1;
     }
 
     private int findEmptyInventorySlot(Player bot) {
-        for (int i = 9; i < bot.getInventory().getContainerSize(); i++) {
+        for (int i = 9; i < 36; i++) {
             if (bot.getInventory().getItem(i).isEmpty()) return i;
         }
         for (int i = 0; i < 9; i++) {
@@ -1647,20 +1649,24 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private boolean startElytraWindChargeRetreat(Minecraft client, Player bot, int elytraSlot, int windSlot) {
-        int tempSlot = findEmptyInventorySlot(bot);
-        if (tempSlot < 0 || elytraSlot < 0 || windSlot < 1) return false;
-        elytraRetreatSlot = elytraSlot;
+        boolean alreadyWearingElytra = bot.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
+        int tempSlot = alreadyWearingElytra ? -1 : findEmptyInventorySlot(bot);
+        if (windSlot < 1 || (!alreadyWearingElytra && (tempSlot < 0 || elytraSlot < 0))) return false;
+        elytraRetreatSlot = alreadyWearingElytra ? -1 : elytraSlot;
         elytraRetreatTempSlot = tempSlot;
         elytraRetreatWindSlot = windSlot;
         elytraRetreatFoodSlot = findBestFoodHotbarSlot(bot);
         elytraRetreatTicks = 0;
 
-        // Preserve the chest item in an empty inventory slot before equipping the Elytra.
-        sendCommand(client, "item replace entity " + botName + " container." + tempSlot
-            + " from entity " + botName + " armor.chest");
-        sendCommand(client, "item replace entity " + botName + " armor.chest from entity "
-            + botName + " container." + elytraSlot);
-        sendCommand(client, "item replace entity " + botName + " container." + elytraSlot + " with air");
+        // Preserve the chest item before equipping an inventory Elytra. If already worn,
+        // leave the armor slot untouched and only run the jump/boost sequence.
+        if (!alreadyWearingElytra) {
+            sendCommand(client, "item replace entity " + botName + " container." + tempSlot
+                + " from entity " + botName + " armor.chest");
+            sendCommand(client, "item replace entity " + botName + " armor.chest from entity "
+                + botName + " container." + elytraSlot);
+            sendCommand(client, "item replace entity " + botName + " container." + elytraSlot + " with air");
+        }
         sendCommand(client, "player " + botName + " jump once");
         elytraRetreatStep = 1;
         windChargeTechCooldownRemaining = WINDCHARGE_TECH_COOLDOWN_TICKS;
