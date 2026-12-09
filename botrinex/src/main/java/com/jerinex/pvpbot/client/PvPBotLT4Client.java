@@ -1691,10 +1691,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 BlockPos groundFeet = resolveGroundWebPos(client.level, bot.blockPosition());
                 double groundGap = groundFeet == null ? Double.MAX_VALUE : bot.getY() - groundFeet.getY();
                 if (groundGap >= 0.0 && groundGap <= 0.5) {
-                    bot.setXRot(90.0F);
+                    sendCommand(client, "player " + botName + " look down");
                     sendCommand(client, "player " + botName + " hotbar " + elytraRetreatWindSlot);
                     sendCommand(client, "player " + botName + " use once");
-                    bot.setXRot(0.0F);
+                    sendCommand(client, "player " + botName + " look straight");
                     if (elytraRetreatFoodSlot > 0) {
                         sendCommand(client, "player " + botName + " hotbar " + elytraRetreatFoodSlot);
                     }
