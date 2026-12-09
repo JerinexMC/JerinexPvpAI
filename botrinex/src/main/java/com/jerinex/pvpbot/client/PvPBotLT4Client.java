@@ -801,7 +801,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     System.err.println("[JerinexPvPAI] BotRinex tick failed for " + bot.getName().getString()
                         + ": " + exception.getMessage());
                 } finally {
-                    botControllerStates.put(botUuid, BotControllerState.capture());
+                    state.captureCurrent();
+                    botControllerStates.put(botUuid, state);
                     botName = previousBotName;
                 }
             }
@@ -1202,6 +1203,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             "dodgeWebEnabled", "anklesEnabled", "jumpCopyEnabled", "headWebbingEnabled",
             "webBubbleEnabled", "windChargesEnabled", "spearEnabled", "pearlAggroEnabled"
         );
+        private static final List<Field> FIELDS = buildStateFields();
 
         private final Map<Field, Object> values;
 
@@ -1210,6 +1212,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         private static List<Field> stateFields() {
+            return FIELDS;
+        }
+
+        private static List<Field> buildStateFields() {
             List<Field> fields = new ArrayList<>();
             for (Field field : PvPBotLT4Client.class.getDeclaredFields()) {
                 int modifiers = field.getModifiers();
@@ -1254,6 +1260,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 }
             }
             return new BotControllerState(snapshot);
+        }
+
+        private void captureCurrent() {
+            for (Field field : stateFields()) {
+                try {
+                    values.put(field, copyValue(field.get(null)));
+                } catch (IllegalAccessException exception) {
+                    throw new IllegalStateException("Unable to snapshot BotRinex state field " + field.getName(), exception);
+                }
+            }
         }
 
         private static BotControllerState copyOf(BotControllerState source) {
@@ -3314,8 +3330,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private boolean isBotEntity(Player player) {
-        return player != null && (player.getName().getString().equalsIgnoreCase(botName)
-            || controlledBotUuids.contains(player.getUUID()));
+        if (player == null) {
+            return false;
+        }
+        Minecraft client = Minecraft.getInstance();
+        return player.getName().getString().equalsIgnoreCase(botName)
+            || controlledBotUuids.contains(player.getUUID())
+            || (player != client.player && !isRealPlayer(player));
     }
 
     private boolean isRealPlayer(Entity entity) {
