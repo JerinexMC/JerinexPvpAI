@@ -959,8 +959,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 manualActionCommands.add("player " + botName + " stop");
                 manualActionCommands.add("player " + botName + " hotbar " + slot);
                 Vec3 aimPoint = RANDOM.nextBoolean()
-                    ? new Vec3(opponent.getX(), opponent.getY() + 0.1, opponent.getZ())
-                    : new Vec3(opponent.getX(), opponent.getY() + 1.0, opponent.getZ());
+                    ? new Vec3(opponent.getX(), opponent.getY() + 0.05, opponent.getZ())
+                    : opponent.getEyePosition(1.0F);
                 manualActionCommands.add(buildPlayerLookCommand(bot, aimPoint));
                 manualActionCommands.add("player " + botName + " use once");
             }
@@ -2283,7 +2283,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             || distance < 2.8 || distance > 4.0 || bot.isInWater()) return;
 
         int count = countItem(bot, Items.WIND_CHARGE);
-        if (count <= 0 || (count == 1 && opponentWindChargeUses <= botOffensiveWindChargeUses)) return;
+        if (count <= 0) return;
 
         boolean opponentHelmetBroken = opponent.getItemBySlot(EquipmentSlot.HEAD).isEmpty();
         float chance = opponentHelmetBroken ? 0.30F : 0.25F;
@@ -4016,8 +4016,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 manualActionIndex = 0;
                 manualActionCommands.add("player " + botName + " hotbar " + windSlot);
                 Vec3 aimPoint = RANDOM.nextBoolean()
-                    ? new Vec3(opponent.getX(), opponent.getY() + 0.1, opponent.getZ())
-                    : new Vec3(opponent.getX(), opponent.getY() + 1.0, opponent.getZ());
+                    ? new Vec3(opponent.getX(), opponent.getY() + 0.05, opponent.getZ())
+                    : opponent.getEyePosition(1.0F);
                 manualActionCommands.add(buildPlayerLookCommand(bot, aimPoint));
                 manualActionCommands.add("player " + botName + " use once");
                 windChargeBumpCooldownTicks = randomRange(100, 600);
