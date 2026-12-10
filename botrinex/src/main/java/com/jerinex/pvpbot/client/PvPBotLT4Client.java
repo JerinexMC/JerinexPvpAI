@@ -306,6 +306,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Pattern.compile("Slot:\\s*(-?\\d+)b,\\s*id:\\s*\"(minecraft:[a-z0-9_]+)\"");
     private String pendingManualAction = null;
     private int manualInventoryLookupTicks = 0;
+    private boolean actionPriorityTagActive = false;
     private boolean manualSpearHoldActive = false;
     private int manualSpearHoldTicks = 0;
     private float manualSpearTargetHealth = -1.0F;
@@ -374,6 +375,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             sendCommand(client, "player " + botName + " stop");
             sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 4");
         }
+        if (actionPriorityTagActive && client != null) {
+            sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
+        }
+        actionPriorityTagActive = false;
         manualActionCommands.clear();
         manualActionIndex = 0;
         pendingManualAction = null;
@@ -1164,7 +1169,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             updateOpponentChaseTriggers(bot, opponent, botTouchingCobweb);
             boolean botTookDamage = bot.hurtTime > 0 || (prevBotHealth >= 0 && bot.getHealth() < prevBotHealth - 0.01F);
             prevBotHealth = bot.getHealth();
-            if (tickManualAction(client, bot, opponent)) return;
+            boolean manualActionRunning = tickManualAction(client, bot, opponent);
+            syncActionPriorityTag(client);
+            if (manualActionRunning) return;
 
             if (shouldUseStraightPursuit(bot, opponent) || isSpecialActionLocked()) {
                 if (blockClimbStep > 0) {
@@ -4314,9 +4321,22 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void requestActionPriority(Minecraft client) {
-        // The server-side PvP bot consumes this tag, cancels an active eat, and
-        // temporarily defers auto-eating before the queued action executes.
-        sendCommand(client, "tag " + botName + " add botrinex_action_priority");
+        if (!actionPriorityTagActive) {
+            sendCommand(client, "tag " + botName + " add botrinex_action_priority");
+            actionPriorityTagActive = true;
+        }
+    }
+
+    private void syncActionPriorityTag(Minecraft client) {
+        if (!actionPriorityTagActive) return;
+        boolean actionStillRunning = pendingManualAction != null
+            || manualActionIndex < manualActionCommands.size()
+            || manualSpearHoldActive
+            || isSpecialActionLocked();
+        if (!actionStillRunning) {
+            sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
+            actionPriorityTagActive = false;
+        }
     }
 
     private static void sendCommand(Minecraft client, String commandWithoutSlash) {
