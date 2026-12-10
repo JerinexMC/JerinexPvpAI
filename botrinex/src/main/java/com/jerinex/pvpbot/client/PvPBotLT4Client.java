@@ -786,15 +786,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 return;
             }
 
-            // A queued crit jump is released only on the grounded transition after a confirmed hit.
-            tickQueuedCritJump(client, bot);
+            // A queued crit jump cannot interrupt a special item/escape sequence.
+            if (!isSpecialActionLocked()) tickQueuedCritJump(client, bot);
 
             boolean botTouchingCobweb = isEntityTouchingAnyCobweb(client.level, bot);
             Player opponent = findLockedOpponent(client, bot);
             boolean botTookDamage = bot.hurtTime > 0 || (prevBotHealth >= 0 && bot.getHealth() < prevBotHealth - 0.01F);
             prevBotHealth = bot.getHealth();
 
-            if (shouldUseStraightPursuit(bot, opponent)) {
+            if (shouldUseStraightPursuit(bot, opponent) || isSpecialActionLocked()) {
                 if (blockClimbStep > 0) {
                     restoreBlockClimbInventory(client);
                     blockClimbStep = 0;
@@ -805,9 +805,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
             } else {
                 tickBlockClimb(client, bot, opponent);
             }
-            tickShieldPunish(client, bot, opponent, botTookDamage);
-            tickShieldBreakStun(client, bot, opponent);
-            tickCritOpening(client, bot, opponent);
+            if (!isSpecialActionLocked()) {
+                tickShieldPunish(client, bot, opponent, botTookDamage);
+                tickShieldBreakStun(client, bot, opponent);
+                tickCritOpening(client, bot, opponent);
+            }
 
             // Never spam sword while touching cobweb
             if (botTouchingCobweb) {
@@ -1507,6 +1509,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
         }
 
+        if (windChargeTechStep > 0 || spearTechStep > 0 || pendingWindChargeStep > 0 || elytraRetreatStep > 0) return;
         if (opponent == null || !opponent.isAlive()) {
             pearlReactionTicks = -1;
             trackedOpponentPearlUuid = null;
@@ -1771,6 +1774,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
         aggroJumpCooldownTicks = 0;
     }
 
+    private boolean isSpecialActionLocked() {
+        return windChargeTechStep > 0 || spearTechStep > 0 || pendingWindChargeStep > 0
+            || elytraRetreatStep > 0 || pearlReactionTicks >= 0 || pearlSequenceStep > 0;
+    }
+
     private boolean shouldUseStraightPursuit(Player bot, Player opponent) {
         return bot != null && opponent != null && opponent.isAlive()
             && (isHoldingFood(opponent) || isOpponentRunningAway(opponent, bot)
@@ -1831,8 +1839,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void tickOffensiveWindCharges(Minecraft client, Player bot, Player opponent, boolean opponentWebbed) {
         if (!windChargesEnabled || opponent == null || !opponent.isAlive()
-            || windChargeTechStep != 0 || spearTechStep != 0 || pearlSequenceStep > 0
-            || pearlReactionTicks >= 0 || botPearlInFlight || webBubblePhase > 0) return;
+            || windChargeTechStep != 0 || spearTechStep != 0 || pendingWindChargeStep != 0
+            || pearlSequenceStep > 0 || pearlReactionTicks >= 0 || botPearlInFlight || webBubblePhase > 0) return;
         double distance = bot.distanceTo(opponent);
         boolean closeOrWebbed = distance <= 2.0 || opponentWebbed;
         boolean helmetEmergency = isBotMissingHelmetWithOtherArmor(bot)
@@ -1877,7 +1885,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void tickHelmetBrokenCombat(Minecraft client, Player bot, Player opponent) {
         if (!isBotMissingHelmetWithOtherArmor(bot) || opponent == null || !opponent.isAlive()
-            || windChargeTechStep > 0 || spearTechStep > 0 || pearlSequenceStep > 0 || botPearlInFlight) return;
+            || windChargeTechStep > 0 || spearTechStep > 0 || pendingWindChargeStep > 0
+            || pearlSequenceStep > 0 || pearlReactionTicks >= 0 || botPearlInFlight) return;
         double distance = bot.distanceTo(opponent);
         if (distance <= 4.5 && helmetAxeCooldownTicks <= 0) {
             int axeSlot = findOrMoveHotbarSlot(bot,
@@ -1943,8 +1952,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void handleHoldingGappleTechs(Minecraft client, Player bot) {
         Player opponent = findLockedOpponent(client, bot);
         if (opponent == null || !opponent.isAlive() || client.level == null) return;
-        if (windChargeTechStep != 0 || spearTechStep != 0 || elytraRetreatStep != 0
-            || pearlSequenceStep != 0 || pearlReactionTicks >= 0 || botPearlInFlight) return;
+        if (windChargeTechStep != 0 || spearTechStep != 0 || pendingWindChargeStep != 0
+            || elytraRetreatStep != 0 || pearlSequenceStep != 0 || pearlReactionTicks >= 0 || botPearlInFlight) return;
         if (findOpponentThrownPearl(client.level, opponent) != null) return;
 
         // Preserve the existing Elytra-vs-Elytra counter.
@@ -2115,6 +2124,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             tickElytraWindChargeRetreat(client, bot);
             return;
         }
+        if (pendingWindChargeStep > 0) return;
 
         if (windChargeHoldGappleTicks > 0 && windChargeTechStep == 0 && spearTechStep == 0) {
             windChargeHoldGappleTicks--;
