@@ -311,7 +311,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void registerDisconnectCleanup() {
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> resetAllState(client));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            for (PvPBotLT4Client controller : new ArrayList<>(CONTROLLERS)) controller.resetAllState(client);
+            CONTROLLERS.clear();
+            CONTROLLERS.add(this);
+            this.botName = "Bot";
+            selectedController = this;
+        });
     }
 
     private void resetAllState(Minecraft client) {
@@ -694,76 +700,28 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void registerHitListener() {
         AttackEntityCallback.EVENT.register((player, level, hand, target, hitResult) -> {
-            if (!level.isClientSide()) {
-                return InteractionResult.PASS;
+            if (!level.isClientSide() || !(target instanceof Player targetPlayer)
+                || isBotEntity(targetPlayer) || !isRealPlayer(targetPlayer)) return InteractionResult.PASS;
+            for (PvPBotLT4Client controller : CONTROLLERS) {
+                controller.lockedOpponentUuid = targetPlayer.getUUID();
+                if (strafeEnabled && controller.strafeTicksRemaining <= 0) {
+                    Player bot = controller.findBotEntity(Minecraft.getInstance());
+                    if (bot != null && bot.distanceTo(targetPlayer) <= 12.0) controller.triggerStrafe(targetPlayer);
+                }
             }
-
-            if (target instanceof Player targetPlayer && !isBotEntity(targetPlayer) && !isRealPlayer(targetPlayer)) {
-                lockedOpponentUuid = targetPlayer.getUUID();
-            }
-
-            if (!strafeEnabled || strafeTicksRemaining > 0) {
-                return InteractionResult.PASS;
-            }
-
-            if (isRealPlayer(target)) {
-                return InteractionResult.PASS;
-            }
-
-            triggerStrafe(target instanceof Player tp ? tp : null);
             return InteractionResult.PASS;
         });
     }
 
     private void registerTickLoop() {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (client.player == null || client.level == null) {
-                return;
-            }
-
-            if (defaultBotControllerState == null) {
-                defaultBotControllerState = BotControllerState.capture();
-            }
-
-            List<Player> bots = discoverManagedBots(client);
-            Set<UUID> nextManagedIds = new HashSet<>();
-            for (Player bot : bots) {
-                nextManagedIds.add(bot.getUUID());
-            }
-
-            // Stop any bot that was previously managed but is now offline or beyond the 3-bot cap.
-            for (UUID previousId : new HashSet<>(controlledBotUuids)) {
-                if (!nextManagedIds.contains(previousId)) {
-                    Player previousBot = findPlayerByUuid(client, previousId);
-                    if (previousBot != null) {
-                        sendCommand(client, "player " + previousBot.getName().getString() + " stop");
-                    }
-                    botControllerStates.remove(previousId);
-                }
-            }
-
-            controlledBotUuids.clear();
-            controlledBotUuids.addAll(nextManagedIds);
-
-            for (Player bot : bots) {
-                UUID botUuid = bot.getUUID();
-                BotControllerState state = botControllerStates.computeIfAbsent(
-                    botUuid, ignored -> BotControllerState.copyOf(defaultBotControllerState)
-                );
-
-                String previousActiveBotName = botName;
-                try {
-                    state.restore();
-                    botName = bot.getName().getString();
-                    processBotTick(client, bot);
-                } catch (RuntimeException exception) {
-                    System.err.println("[JerinexPvPAI] BotRinex tick failed for " + bot.getName().getString()
-                        + ": " + exception.getMessage());
-                } finally {
-                    state.captureCurrent();
-                    botControllerStates.put(botUuid, state);
-                    botName = previousActiveBotName;
-                }
+            if (client.player == null || client.level == null) return;
+            Player bot = findBotEntity(client);
+            if (bot == null || !bot.isAlive()) return;
+            try {
+                processBotTick(client, bot);
+            } catch (RuntimeException exception) {
+                System.err.println("[JerinexPvPAI] BotRinex tick failed for " + botName + ": " + exception.getMessage());
             }
         });
     }
@@ -3495,29 +3453,19 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private Player findBotEntity(Minecraft client) {
-        if (client.level == null) return null;
-        for (Player p : client.level.players()) {
-            if (isBotEntity(p)) {
-                return p;
-            }
+        if (client == null || client.level == null) return null;
+        for (Player player : client.level.players()) {
+            if (player != client.player && player.getName().getString().equalsIgnoreCase(botName)) return player;
         }
         return null;
     }
 
     private boolean isBotEntity(Player player) {
-        if (player == null) {
-            return false;
-        }
+        if (player == null) return false;
         Minecraft client = Minecraft.getInstance();
-        if (player == client.player) {
-            return false;
-        }
-        if (controlledBotUuids.contains(player.getUUID())) {
-            return true;
-        }
-        // Carpet fake players have no real network player-info entry.
-        return client.getConnection() != null
-            && client.getConnection().getPlayerInfo(player.getUUID()) == null;
+        if (player == client.player) return false;
+        if (isManagedBotName(player.getName().getString())) return true;
+        return client.getConnection() != null && client.getConnection().getPlayerInfo(player.getUUID()) == null;
     }
 
     private boolean isRealPlayer(Entity entity) {
