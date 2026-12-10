@@ -164,6 +164,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private int spearTechStep= 0;
     private int spearHoldTicksElapsed= 0;
+    private UUID spearCounterOpponentUuid= null;
+    private double previousOpponentHorizontalSpeed= 0.0;
     private int spearActiveSlot= -1;
     private int spearReturnFoodSlot= -1;
 
@@ -401,6 +403,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         pendingPostWindChargeSpearTicks = -1;
         spearTechStep = 0;
         spearHoldTicksElapsed = 0;
+        spearCounterOpponentUuid = null;
+        previousOpponentHorizontalSpeed = 0.0;
         spearActiveSlot = -1;
         spearReturnFoodSlot = -1;
         headWebbingCooldownRemaining = 0;
@@ -1594,7 +1598,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
         }
 
-        // Five-to-ten tick reaction, then equip -> aim at predicted landing -> throw.
+        // Randomized 4-14 tick reaction, then equip -> refresh trajectory -> aim -> throw.
         if (pearlReactionTicks > 0) {
             pearlReactionTicks--;
             if (pearlReactionTicks == 0) {
@@ -1645,7 +1649,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         if (pearlAggroCooldownTicks > 0 || hasElytraMaceAndFireworks(bot)
-            || opponent.getHealth() > 8.0F) return;
+            || botPearlInFlight || isSpecialActionLocked()) return;
 
         Entity opponentPearl = findOpponentThrownPearl(level, opponent);
         if (opponentPearl == null) return;
@@ -1657,7 +1661,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (pearlSlot < 1) return;
         trackedOpponentPearlUuid = opponentPearl.getUUID();
         trackedPearlLandingPos = predictPearlTrajectoryTarget(level, opponent, opponentPearl);
-        pearlReactionTicks = randomRange(5, 10);
+        pearlReactionTicks = randomRange(4, 14);
     }
 
     private Entity findOpponentThrownPearl(Level level, Player opponent) {
@@ -2061,6 +2065,23 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && windChargeTechCooldownRemaining <= 0 && !hasRoofWithin7Blocks(client.level, bot);
         boolean canSpear = spearEnabled && spearSlot > 0 && spearTechCooldownRemaining <= 0;
 
+        // Experimental spear-lunge counter: only react to the locked target while it is
+        // holding a spear and its horizontal speed has a clear sudden increase.
+        boolean newSpearCounterTarget = !opponent.getUUID().equals(spearCounterOpponentUuid);
+        if (newSpearCounterTarget) {
+            spearCounterOpponentUuid = opponent.getUUID();
+        }
+        double opponentHorizontalSpeed = opponent.getDeltaMovement().horizontalDistance();
+        boolean opponentHoldingSpear = isSpearItem(opponent.getMainHandItem())
+            || isSpearItem(opponent.getOffhandItem());
+        boolean opponentLungeSpike = !newSpearCounterTarget && opponentHorizontalSpeed >= 0.8
+            && opponentHorizontalSpeed - previousOpponentHorizontalSpeed >= 0.30;
+        previousOpponentHorizontalSpeed = opponentHorizontalSpeed;
+        if (canSpear && opponentHoldingSpear && opponentLungeSpike) {
+            startSpearSequence(client, bot, spearSlot);
+            return;
+        }
+
         // Low-health escape: if both items exist, make a genuine 50/50 choice.
         if (bot.getHealth() <= 8.0F && bot.distanceTo(opponent) <= 7.0 && (canWind || canSpear)) {
             if (canWind && canSpear) {
@@ -2183,7 +2204,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void startWindChargeSequence(Minecraft client, Player bot, int wcSlot, int mode) {
-        if (wcSlot < 1 || windChargeTechStep != 0) return;
+        // One priority action at a time: do not start over a spear, pearl, Elytra,
+        // pending wind-charge, or delayed axe sequence.
+        if (wcSlot < 1 || windChargeTechStep != 0 || isSpecialActionLocked()) return;
         windChargeMode = mode;
         windChargeHotbarSlot = wcSlot;
         windChargeTechCooldownRemaining = mode == 1 ? 80 : 30;
@@ -2199,7 +2222,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void startSpearSequence(Minecraft client, Player bot, int spearHotbar) {
-        if (spearHotbar < 1 || spearTechStep != 0) return;
+        if (spearHotbar < 1 || spearTechStep != 0 || isSpecialActionLocked()) return;
         spearTechCooldownRemaining = SPEAR_TECH_COOLDOWN_TICKS;
         spearReturnFoodSlot = findBestFoodHotbarSlot(bot);
         spearActiveSlot = spearHotbar;
@@ -2279,6 +2302,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         if (spearTechStep == 1) {
             if (waitForActionDelay()) return;
+            Player opponent = findLockedOpponent(client, bot);
+            if (opponent != null && opponent.isAlive()) {
+                float[] rotation = computeLookYawPitch(bot.getEyePosition(1.0F), opponent.getEyePosition(0.65F));
+                sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s "
+                    + String.format(Locale.ROOT, "%.1f %.1f", rotation[0], rotation[1]));
+            }
             sendCommand(client, "player " + botName + " jump once");
             spearTechStep = 2;
             actionDelayTicksRemaining = nextActionDelayTicks();
@@ -2286,6 +2315,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
         if (spearTechStep == 2) {
             if (waitForActionDelay()) return;
+            Player opponent = findLockedOpponent(client, bot);
+            if (opponent != null && opponent.isAlive()) {
+                float[] rotation = computeLookYawPitch(bot.getEyePosition(1.0F), opponent.getEyePosition(0.65F));
+                sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s "
+                    + String.format(Locale.ROOT, "%.1f %.1f", rotation[0], rotation[1]));
+            }
             sendCommand(client, "player " + botName + " attack once");
             if (spearReturnFoodSlot > 0) sendCommand(client, "player " + botName + " hotbar " + spearReturnFoodSlot);
             spearTechStep = 0; spearActiveSlot = -1; spearReturnFoodSlot = -1;
