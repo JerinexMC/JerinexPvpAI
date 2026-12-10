@@ -1916,11 +1916,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 stack -> !stack.isEmpty() && stack.getItem() instanceof AxeItem, 0);
             if (axeSlot > 0) {
                 sendCommand(client, "player " + botName + " hotbar " + axeSlot);
+                helmetAxeAttackDelayTicks = 1;
                 if (bot.onGround() && RANDOM.nextFloat() < 0.35F) {
                     sendCommand(client, "player " + botName + " jump once");
+                    helmetAxeAttackDelayTicks = 2;
                 }
                 helmetAxeAttackSlot = axeSlot;
-                helmetAxeAttackDelayTicks = 1;
                 return;
             }
         }
@@ -1931,7 +1932,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             int slot = findOrMoveHotbarSlot(bot,
                 stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
             if (slot > 0) {
-                startWindChargeSequence(client, bot, slot, bot.getHealth() <= 8.0F ? 3 : 2);
+                startWindChargeSequence(client, bot, slot, bot.getHealth() <= 8.0F ? 1 : 2);
                 emergencyWindChargeCooldownTicks = randomRange(12, 22);
             }
         }
