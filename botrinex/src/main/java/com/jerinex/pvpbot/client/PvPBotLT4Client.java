@@ -2543,13 +2543,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
             sendCommand(client, "execute if block " + x + " " + y + " " + z
                 + " minecraft:cobweb if items entity " + botName + " container.* " + id
                 + " run setblock " + x + " " + y + " " + z + " minecraft:air replace");
+            sendCommand(client, "execute if block " + x + " " + y + " " + z + " minecraft:air"
+                + " run playsound minecraft:block.cobweb.break block @a " + x + " " + y + " " + z + " 1.0 1.0");
             sendCommand(client, "execute if block " + x + " " + y + " " + z
                 + " minecraft:air if items entity " + botName + " container.* " + id
                 + " run setblock " + x + " " + y + " " + z + " " + id + " replace");
             sendCommand(client, "execute if block " + x + " " + y + " " + z + " " + id
                 + " run clear " + botName + " " + id + " 1");
-            sendCommand(client, "execute if block " + x + " " + y + " " + z + " minecraft:air"
-                + " run playsound minecraft:block.cobweb.break block @a " + x + " " + y + " " + z + " 1.0 1.0");
             sendCommand(client, "execute if block " + x + " " + y + " " + z + " " + id
                 + " run playsound minecraft:block.wood.place block @a " + x + " " + y + " " + z + " 1.0 1.0");
         }
