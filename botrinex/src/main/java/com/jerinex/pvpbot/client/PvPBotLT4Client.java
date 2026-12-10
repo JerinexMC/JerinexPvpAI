@@ -50,6 +50,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
+import java.lang.reflect.Field;
 
 public class PvPBotLT4Client implements ClientModInitializer {
     private static final List<PvPBotLT4Client> CONTROLLERS = new ArrayList<>();
