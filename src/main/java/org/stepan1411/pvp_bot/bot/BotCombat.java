@@ -38,6 +38,8 @@ public class BotCombat {
         public WeaponMode currentMode = WeaponMode.MELEE;
         public float lastHealth = 20.0f;
         public boolean isRetreating = false;
+        public String maceGroundChoiceTarget = null;
+        public boolean useGroundMeleeAgainstMace = false;
         
 
         public boolean isChargingSpear = false;
@@ -750,7 +752,33 @@ public class BotCombat {
         boolean hasRanged = findRangedWeapon(inventory) >= 0;
         boolean hasMace = findMace(inventory) >= 0;
         boolean hasSpear = findSpear(inventory) >= 0;
-        
+
+        // When the opponent is visibly holding a mace, answer with mace combat.
+        // If they are grounded, make one stable 50/50 choice between mace mode
+        // and ordinary ground melee for this opponent (no per-tick rerolling).
+        if (target instanceof PlayerEntity opponentPlayer
+                && opponentPlayer.getMainHandStack().isOf(Items.MACE)
+                && hasMace && settings.isMaceEnabled()) {
+            String targetKey = opponentPlayer.getUuid().toString();
+            if (!targetKey.equals(state.maceGroundChoiceTarget)) {
+                state.maceGroundChoiceTarget = targetKey;
+                state.useGroundMeleeAgainstMace = opponentPlayer.isOnGround()
+                        && Math.random() < 0.50;
+            }
+            if (!opponentPlayer.isOnGround()) {
+                state.useGroundMeleeAgainstMace = false;
+            }
+            if (!state.useGroundMeleeAgainstMace) {
+                state.currentMode = CombatState.WeaponMode.MACE;
+                return;
+            }
+            state.currentMode = CombatState.WeaponMode.MELEE;
+            return;
+        } else {
+            state.maceGroundChoiceTarget = null;
+            state.useGroundMeleeAgainstMace = false;
+        }
+
         double meleeRange = settings.getMeleeRange();
         double rangedMinRange = settings.getRangedMinRange();
         double maceRange = settings.getMaceRange();
