@@ -1774,7 +1774,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean shouldUseStraightPursuit(Player bot, Player opponent) {
         return bot != null && opponent != null && opponent.isAlive()
             && (isHoldingFood(opponent) || isOpponentRunningAway(opponent, bot)
-                || pearlReactionTicks >= 0 || pearlSequenceStep > 0);
+                || pearlReactionTicks >= 0 || pearlSequenceStep > 0 || botPearlInFlight);
     }
 
     private void clearLateralMovementForPursuit() {
@@ -1832,7 +1832,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void tickOffensiveWindCharges(Minecraft client, Player bot, Player opponent, boolean opponentWebbed) {
         if (!windChargesEnabled || opponent == null || !opponent.isAlive()
             || windChargeTechStep != 0 || spearTechStep != 0 || pearlSequenceStep > 0
-            || pearlReactionTicks >= 0 || webBubblePhase > 0) return;
+            || pearlReactionTicks >= 0 || botPearlInFlight || webBubblePhase > 0) return;
         double distance = bot.distanceTo(opponent);
         boolean closeOrWebbed = distance <= 2.0 || opponentWebbed;
         boolean helmetEmergency = isBotMissingHelmetWithOtherArmor(bot)
@@ -1877,7 +1877,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void tickHelmetBrokenCombat(Minecraft client, Player bot, Player opponent) {
         if (!isBotMissingHelmetWithOtherArmor(bot) || opponent == null || !opponent.isAlive()
-            || windChargeTechStep > 0 || spearTechStep > 0 || pearlSequenceStep > 0) return;
+            || windChargeTechStep > 0 || spearTechStep > 0 || pearlSequenceStep > 0 || botPearlInFlight) return;
         double distance = bot.distanceTo(opponent);
         if (distance <= 4.5 && helmetAxeCooldownTicks <= 0) {
             int axeSlot = findOrMoveHotbarSlot(bot,
@@ -1944,7 +1944,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Player opponent = findLockedOpponent(client, bot);
         if (opponent == null || !opponent.isAlive() || client.level == null) return;
         if (windChargeTechStep != 0 || spearTechStep != 0 || elytraRetreatStep != 0
-            || pearlSequenceStep != 0 || pearlReactionTicks >= 0) return;
+            || pearlSequenceStep != 0 || pearlReactionTicks >= 0 || botPearlInFlight) return;
         if (findOpponentThrownPearl(client.level, opponent) != null) return;
 
         // Preserve the existing Elytra-vs-Elytra counter.
@@ -2494,7 +2494,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         BlockState existing = level.getBlockState(target);
         if (existing.getBlock().getDescriptionId().contains("pressure_plate")) return;
-        if (!existing.isAir() && !existing.is(Blocks.COBWEB)) return;
+        if (!existing.is(Blocks.COBWEB)) return;
 
         pressurePlateTrapCooldown = 80;
         String x = Integer.toString(target.getX()), y = Integer.toString(target.getY()), z = Integer.toString(target.getZ());
@@ -3034,8 +3034,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void tickLowHealthGappleHold(Minecraft client, Player bot) {
-        if (lowHpGappleCycleCooldownTicks > 0) {
-            lowHpGappleCycleCooldownTicks--;
+        if (lowHpGappleCycleCooldownTicks > 0) lowHpGappleCycleCooldownTicks--;
+
+        Player nearbyOpponent = findLockedOpponent(client, bot);
+        if (nearbyOpponent != null && nearbyOpponent.isAlive() && bot.distanceTo(nearbyOpponent) <= 7.0) {
+            if (lowHpGappleHoldActive) restoreLowHealthGappleSlot(client, bot);
+            return; // in close combat, let the wind-charge/spear escape controller act first.
         }
 
         if (lowHpGappleHoldActive) {
@@ -3047,9 +3051,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         if (bot.getHealth() > 6.0F || lowHpGappleCycleCooldownTicks > 0
             || windChargeTechStep != 0 || spearTechStep != 0 || webBubblePhase != 0
-            || elytraRetreatStep != 0 || blockClimbStep != 0) {
-            return;
-        }
+            || elytraRetreatStep != 0 || blockClimbStep != 0) return;
 
         int returnSlot = getSelectedHotbarIndex(bot);
         int gappleHotbarSlot = findHotbarSlot(bot, this::isGoldenApple);
@@ -3058,18 +3060,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         if (gappleHotbarSlot == -1) {
             sourceInventorySlot = findInventorySlot(bot, this::isGoldenApple);
-            if (sourceInventorySlot < 9) {
-                return;
-            }
-
+            if (sourceInventorySlot < 9) return;
             int emptyHotbarIndex = findEmptyHotbarIndex(bot);
             if (emptyHotbarIndex >= 0) {
                 gappleHotbarSlot = emptyHotbarIndex + 1;
             } else {
                 storageSlot = findEmptyMainInventorySlot(bot);
-                if (storageSlot < 0) {
-                    return;
-                }
+                if (storageSlot < 0) return;
                 int replacementHotbarIndex = returnSlot == 8 ? 7 : 8;
                 sendCommand(client, "item replace entity " + botName + " container." + storageSlot
                     + " from entity " + botName + " container." + replacementHotbarIndex);
@@ -3077,7 +3074,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     + replacementHotbarIndex + " with air");
                 gappleHotbarSlot = replacementHotbarIndex + 1;
             }
-
             int destinationIndex = gappleHotbarSlot - 1;
             sendCommand(client, "item replace entity " + botName + " container." + destinationIndex
                 + " from entity " + botName + " container." + sourceInventorySlot);
