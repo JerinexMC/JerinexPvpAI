@@ -145,6 +145,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int offensiveWindChargeCooldownTicks= 420;
     private int emergencyWindChargeCooldownTicks= 0;
     private int helmetAxeCooldownTicks= 0;
+    private int helmetAxeAttackDelayTicks= 0;
+    private int helmetAxeAttackSlot= -1;
     private UUID windChargeTrackedOpponentUuid= null;
     private final Set<UUID> observedOpponentWindCharges= new HashSet<>();
     private int opponentWindChargeUses= 0;
@@ -376,6 +378,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         offensiveWindChargeCooldownTicks = 420;
         emergencyWindChargeCooldownTicks = 0;
         helmetAxeCooldownTicks = 0;
+        helmetAxeAttackDelayTicks = 0;
+        helmetAxeAttackSlot = -1;
         windChargeTrackedOpponentUuid = null;
         observedOpponentWindCharges.clear();
         opponentWindChargeUses = 0;
@@ -764,6 +768,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (offensiveWindChargeCooldownTicks > 0) offensiveWindChargeCooldownTicks--;
             if (emergencyWindChargeCooldownTicks > 0) emergencyWindChargeCooldownTicks--;
             if (helmetAxeCooldownTicks > 0) helmetAxeCooldownTicks--;
+            if (helmetAxeAttackDelayTicks > 0) helmetAxeAttackDelayTicks--;
             if (lowHpAutoFoodCooldown > 0) lowHpAutoFoodCooldown--;
             if (aggroCooldownTicks > 0) aggroCooldownTicks--;
             if (aggroJumpCooldownTicks > 0) aggroJumpCooldownTicks--;
@@ -1780,7 +1785,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private boolean isSpecialActionLocked() {
         return windChargeTechStep > 0 || spearTechStep > 0 || pendingWindChargeStep > 0
-            || elytraRetreatStep > 0 || pearlReactionTicks >= 0 || pearlSequenceStep > 0 || botPearlInFlight;
+            || elytraRetreatStep > 0 || pearlReactionTicks >= 0 || pearlSequenceStep > 0
+            || botPearlInFlight || helmetAxeAttackDelayTicks > 0;
     }
 
     private boolean shouldUseStraightPursuit(Player bot, Player opponent) {
@@ -1829,7 +1835,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 opponentWindChargeUses++;
                 if (windChargesEnabled && windChargeTechStep == 0 && spearTechStep == 0
                     && pendingWindChargeStep == 0 && pearlSequenceStep == 0 && pearlReactionTicks < 0
-                    && !botPearlInFlight && elytraRetreatStep == 0
+                    && !botPearlInFlight && helmetAxeAttackDelayTicks == 0 && elytraRetreatStep == 0
                     && emergencyWindChargeCooldownTicks <= 0 && RANDOM.nextFloat() < 0.50F) {
                     int slot = findOrMoveHotbarSlot(bot,
                         stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
@@ -1846,7 +1852,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void tickOffensiveWindCharges(Minecraft client, Player bot, Player opponent, boolean opponentWebbed) {
         if (!windChargesEnabled || opponent == null || !opponent.isAlive()
             || windChargeTechStep != 0 || spearTechStep != 0 || pendingWindChargeStep != 0
-            || pearlSequenceStep > 0 || pearlReactionTicks >= 0 || botPearlInFlight || webBubblePhase > 0) return;
+            || pearlSequenceStep > 0 || pearlReactionTicks >= 0 || botPearlInFlight
+            || helmetAxeAttackDelayTicks > 0 || webBubblePhase > 0) return;
         double distance = bot.distanceTo(opponent);
         boolean closeOrWebbed = distance <= 2.0 || opponentWebbed;
         boolean helmetEmergency = isBotMissingHelmetWithOtherArmor(bot)
@@ -1890,22 +1897,34 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void tickHelmetBrokenCombat(Minecraft client, Player bot, Player opponent) {
+        if (helmetAxeAttackDelayTicks > 0) {
+            if (helmetAxeAttackDelayTicks == 1) {
+                sendCommand(client, "player " + botName + " attack once");
+                if (opponent != null && opponent.isAlive()) triggerStrafe(opponent);
+                helmetAxeCooldownTicks = randomRange(5, 9);
+                helmetAxeAttackSlot = -1;
+            }
+            return;
+        }
         if (!isBotMissingHelmetWithOtherArmor(bot) || opponent == null || !opponent.isAlive()
             || windChargeTechStep > 0 || spearTechStep > 0 || pendingWindChargeStep > 0
             || pearlSequenceStep > 0 || pearlReactionTicks >= 0 || botPearlInFlight) return;
+
         double distance = bot.distanceTo(opponent);
         if (distance <= 4.5 && helmetAxeCooldownTicks <= 0) {
             int axeSlot = findOrMoveHotbarSlot(bot,
                 stack -> !stack.isEmpty() && stack.getItem() instanceof AxeItem, 0);
             if (axeSlot > 0) {
                 sendCommand(client, "player " + botName + " hotbar " + axeSlot);
-                if (bot.onGround() && RANDOM.nextFloat() < 0.35F)
+                if (bot.onGround() && RANDOM.nextFloat() < 0.35F) {
                     sendCommand(client, "player " + botName + " jump once");
-                sendCommand(client, "player " + botName + " attack once");
-                triggerStrafe(opponent);
-                helmetAxeCooldownTicks = randomRange(5, 9);
+                }
+                helmetAxeAttackSlot = axeSlot;
+                helmetAxeAttackDelayTicks = 1;
+                return;
             }
         }
+
         if ((bot.getHealth() <= 8.0F || distance <= 2.0)
             && emergencyWindChargeCooldownTicks <= 0 && windChargesEnabled
             && RANDOM.nextFloat() < 0.45F) {
