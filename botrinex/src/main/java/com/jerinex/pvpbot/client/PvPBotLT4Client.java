@@ -50,9 +50,6 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
-import java.util.Collection;
-import java.lang.reflect.Field;
-import java.lang.reflect.Modifier;
 
 public class PvPBotLT4Client implements ClientModInitializer {
     private static final List<PvPBotLT4Client> CONTROLLERS = new ArrayList<>();
@@ -81,9 +78,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static final int MAX_CONTROLLED_BOTS = 3;
     // The command-selected name is stable; botName is only the bot whose tick is running.
     private String botName= "Bot";
-    private final Set<UUID> controlledBotUuids= new HashSet<>();
-    private final Map<UUID, BotControllerState> botControllerStates= new HashMap<>();
-    private BotControllerState defaultBotControllerState;
     private int axeShieldReleaseCooldownTicks= 0;
     private UUID lockedOpponentUuid= null;
     private final Set<UUID> aggressiveOpponents= new HashSet<>();
@@ -331,9 +325,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         stopBotMove(client);
         clearSpearAttackSpeed(client);
         timedCobwebs.clear();
-        controlledBotUuids.clear();
-        botControllerStates.clear();
-        defaultBotControllerState = null;
         pearlAggroCooldownTicks = 0;
         botPearlInFlight = false;
         botPearlFlightTicks = 0;
@@ -726,46 +717,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         });
     }
 
-    private List<Player> discoverManagedBots(Minecraft client) {
-        List<Player> candidates = new ArrayList<>();
-        if (client == null || client.level == null) {
-            return candidates;
-        }
 
-        for (Player player : client.level.players()) {
-            if (player == null || player == client.player || !player.isAlive() || isRealPlayer(player)) {
-                continue;
-            }
-            candidates.add(player);
-        }
 
-        // Keep the manually selected target first when it is present, then use a stable name order.
-        candidates.sort((first, second) -> {
-            boolean firstSelected = first.getName().getString().equalsIgnoreCase(botName);
-            boolean secondSelected = second.getName().getString().equalsIgnoreCase(botName);
-            if (firstSelected != secondSelected) {
-                return firstSelected ? -1 : 1;
-            }
-            return first.getName().getString().compareToIgnoreCase(second.getName().getString());
-        });
 
-        if (candidates.size() > MAX_CONTROLLED_BOTS) {
-            return new ArrayList<>(candidates.subList(0, MAX_CONTROLLED_BOTS));
-        }
-        return candidates;
-    }
-
-    private Player findPlayerByUuid(Minecraft client, UUID uuid) {
-        if (client == null || client.level == null || uuid == null) {
-            return null;
-        }
-        for (Player player : client.level.players()) {
-            if (player.getUUID().equals(uuid)) {
-                return player;
-            }
-        }
-        return null;
-    }
 
     private void processBotTick(Minecraft client, Player bot) {
             clientTicks++;
@@ -1106,116 +1060,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
      * each bot's tick gives every fake player an isolated state while keeping the existing combat routines.
      * Global feature toggles and exception/configuration data remain shared.
      */
-    private static final class BotControllerState {
-        private static final Set<String> SHARED_FIELDS = Set.of(
-            "botName", "botName", "controlledBotUuids", "botControllerStates",
-            "defaultBotControllerState", "strafeEnabled", "critEnabled", "spacingEnabled",
-            "stunEnabled", "aggroEnabled", "cobwebEnabled", "jumpResetEnabled",
-            "dodgeWebEnabled", "anklesEnabled", "jumpCopyEnabled", "headWebbingEnabled",
-            "webBubbleEnabled", "windChargesEnabled", "spearEnabled", "pearlAggroEnabled"
-        );
-        private final List<Field> FIELDS= buildStateFields();
 
-        private final Map<Field, Object> values;
-
-        private BotControllerState(Map<Field, Object> values) {
-            this.values = values;
-        }
-
-        private List<Field> stateFields() {
-            return FIELDS;
-        }
-
-        private List<Field> buildStateFields() {
-            List<Field> fields = new ArrayList<>();
-            for (Field field : PvPBotLT4Client.class.getDeclaredFields()) {
-                int modifiers = field.getModifiers();
-                if (!Modifier.isStatic(modifiers) || field.isSynthetic() || SHARED_FIELDS.contains(field.getName())) {
-                    continue;
-                }
-                if (Modifier.isFinal(modifiers)
-                    && !Collection.class.isAssignableFrom(field.getType())
-                    && !Map.class.isAssignableFrom(field.getType())) {
-                    continue;
-                }
-                try {
-                    field.setAccessible(true);
-                    fields.add(field);
-                } catch (RuntimeException ignored) {
-                    // Ignore fields that the runtime does not allow us to snapshot.
-                }
-            }
-            return fields;
-        }
-
-        private Object copyValue(Object value) {
-            if (value instanceof Map<?, ?> map) {
-                return new LinkedHashMap<>(map);
-            }
-            if (value instanceof Set<?> set) {
-                return new HashSet<>(set);
-            }
-            if (value instanceof List<?> list) {
-                return new ArrayList<>(list);
-            }
-            return value;
-        }
-
-        private BotControllerState capture() {
-            Map<Field, Object> snapshot = new LinkedHashMap<>();
-            for (Field field : stateFields()) {
-                try {
-                    snapshot.put(field, copyValue(field.get(null)));
-                } catch (IllegalAccessException exception) {
-                    throw new IllegalStateException("Unable to snapshot BotRinex state field " + field.getName(), exception);
-                }
-            }
-            return new BotControllerState(snapshot);
-        }
-
-        private void captureCurrent() {
-            for (Field field : stateFields()) {
-                try {
-                    values.put(field, copyValue(field.get(null)));
-                } catch (IllegalAccessException exception) {
-                    throw new IllegalStateException("Unable to snapshot BotRinex state field " + field.getName(), exception);
-                }
-            }
-        }
-
-        private BotControllerState copyOf(BotControllerState source) {
-            Map<Field, Object> snapshot = new LinkedHashMap<>();
-            for (Map.Entry<Field, Object> entry : source.values.entrySet()) {
-                snapshot.put(entry.getKey(), copyValue(entry.getValue()));
-            }
-            return new BotControllerState(snapshot);
-        }
-
-        @SuppressWarnings({"rawtypes", "unchecked"})
-        private void restore() {
-            for (Map.Entry<Field, Object> entry : values.entrySet()) {
-                Field field = entry.getKey();
-                Object savedValue = copyValue(entry.getValue());
-                try {
-                    if (Modifier.isFinal(field.getModifiers())) {
-                        Object currentValue = field.get(null);
-                        if (currentValue instanceof Map currentMap && savedValue instanceof Map savedMap) {
-                            currentMap.clear();
-                            currentMap.putAll(savedMap);
-                        } else if (currentValue instanceof Collection currentCollection
-                            && savedValue instanceof Collection savedCollection) {
-                            currentCollection.clear();
-                            currentCollection.addAll(savedCollection);
-                        }
-                    } else {
-                        field.set(null, savedValue);
-                    }
-                } catch (IllegalAccessException exception) {
-                    throw new IllegalStateException("Unable to restore BotRinex state field " + field.getName(), exception);
-                }
-            }
-        }
-    }
 
     private void arbitrateMovementForTick(
         Minecraft client,
