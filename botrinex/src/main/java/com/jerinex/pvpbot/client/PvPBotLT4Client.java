@@ -192,6 +192,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private String webCombatSideDir= "move left";
     private boolean wasBothWebbed= false;
     private boolean wasOpponentHeadWebbedForAim= false;
+    private boolean headwebAimTagInitialized= false;
     private int idleJumpCooldownTicks= 0;
     private boolean webJumpLeftActive= false;
     private boolean superSpacingMode= false;
@@ -452,6 +453,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         stunWebPlaceDelay = -1;
         pendingPunishWebTicks = -1;
         wasBotTouchingCobweb = false;
+        wasOpponentHeadWebbedForAim = false;
+        headwebAimTagInitialized = false;
         healWebAttemptedThisJump = false;
         predictWebAttemptedThisJump = false;
         critJumpCooldownTicks = 0;
@@ -1196,10 +1199,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
             boolean isBotFalling = !bot.onGround() && bot.getDeltaMovement().y < -0.04;
             boolean oppTouchingCobweb = opponent != null && opponent.isAlive() && isEntityTouchingAnyCobweb(client.level, opponent);
             boolean oppHeadWebbed = opponent != null && opponent.isAlive() && isOpponentHeadWebbed(client.level, opponent);
-            if (oppHeadWebbed != wasOpponentHeadWebbedForAim) {
+            if (!headwebAimTagInitialized || oppHeadWebbed != wasOpponentHeadWebbedForAim) {
                 sendCommand(client, "tag " + botName + " " + (oppHeadWebbed ? "add" : "remove")
                     + " botrinex_target_headwebbed");
                 wasOpponentHeadWebbedForAim = oppHeadWebbed;
+                headwebAimTagInitialized = true;
             }
             tickSpecialCobwebs(client, bot, opponent, botTouchingCobweb);
 
