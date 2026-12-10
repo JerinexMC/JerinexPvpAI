@@ -121,7 +121,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean sneakingForHeadweb= false;
     private float prevOpponentHealth= -1.0F;
 
-    // Removed WebBubble state
 
     // Eating sound illusion state
     private int foodEatSoundTicks= 0;
@@ -1431,7 +1430,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
 
             // Single movement arbiter for this tick (no overlapping move / stop fights)
-            arbitrateMovementForTick(client, bot, opponent, oppTouchingCobweb, webPriorityLock);
+            arbitrateMovementForTick(client, bot, opponent, oppTouchingCobweb);
     }
 
 
@@ -1446,13 +1445,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Minecraft client,
         Player bot,
         Player opponent,
-        boolean oppTouchingCobweb,
-        boolean webPriorityLock
+        boolean oppTouchingCobweb
     ) {
-        if (webPriorityLock) {
-            applyMoveCommand(client, webBubbleMoveCommand, false);
-            return;
-        }
 
         // Web combat overrides every ordinary strafe/juke. Approach while strafing left;
         // if both fighters are webbed, choose a side and keep it until the state changes.
