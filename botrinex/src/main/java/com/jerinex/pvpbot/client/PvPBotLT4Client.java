@@ -814,10 +814,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
             tickWindChargeAndSpearTechs(client, bot, botTouchingCobweb);
 
-            if (!lowHpGappleHoldActive && windChargeTechStep == 0 && spearTechStep == 0 && webBubblePhase == 0) {
+            tickCombatWindChargeAndRetreat(client, bot, opponent);
+            if (retreatWindChargeStep == 0 && offensiveWindChargeStep == 0 && !lowHpGappleHoldActive
+                && windChargeTechStep == 0 && spearTechStep == 0 && webBubblePhase == 0) {
                 handleHoldingGappleTechs(client, bot);
             }
-            tickCombatWindChargeAndRetreat(client, bot, opponent);
             tickHelmetBreakPunish(client, bot, opponent);
 
             handleAutomaticFoodBuffs(client, bot);
@@ -1720,8 +1721,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
         } else if (canWindCharge) {
             startWindChargeSequence(client, bot, wcSlot != -1 ? wcSlot : 2, false);
-        } else {
-            startSpearSequence(client, bot, spearHotbar != -1 ? spearHotbar : 3);
+        } else if (RANDOM.nextFloat() < 0.85F) {
+            startSpearSequence(client, bot, spearHotbar);
         }
     }
 
@@ -1956,12 +1957,28 @@ public class PvPBotLT4Client implements ClientModInitializer {
         for (int i = 0; i < 9; i++) {
             if (matcher.test(bot.getInventory().getItem(i))) return i + 1;
         }
-        for (int i = 9; i < bot.getInventory().getContainerSize(); i++) {
-            ItemStack stack = bot.getInventory().getItem(i);
-            if (!matcher.test(stack)) continue;
+        for (int sourceSlot = 9; sourceSlot < 36; sourceSlot++) {
+            ItemStack source = bot.getInventory().getItem(sourceSlot);
+            if (!matcher.test(source)) continue;
             ItemStack displaced = bot.getInventory().getItem(preferredHotbarIndex);
-            bot.getInventory().setItem(preferredHotbarIndex, stack);
-            bot.getInventory().setItem(i, displaced);
+            Minecraft client = Minecraft.getInstance();
+            if (displaced.isEmpty()) {
+                sendCommand(client, "item replace entity " + botName + " container." + preferredHotbarIndex
+                    + " from entity " + botName + " container." + sourceSlot);
+                sendCommand(client, "item replace entity " + botName + " container." + sourceSlot + " with air");
+            } else {
+                int tempSlot = findEmptyMainInventorySlot(bot);
+                if (tempSlot < 0) return -1;
+                sendCommand(client, "item replace entity " + botName + " container." + tempSlot
+                    + " from entity " + botName + " container." + preferredHotbarIndex);
+                sendCommand(client, "item replace entity " + botName + " container." + preferredHotbarIndex
+                    + " from entity " + botName + " container." + sourceSlot);
+                sendCommand(client, "item replace entity " + botName + " container." + sourceSlot
+                    + " from entity " + botName + " container." + tempSlot);
+                sendCommand(client, "item replace entity " + botName + " container." + tempSlot + " with air");
+            }
+            bot.getInventory().setItem(preferredHotbarIndex, source.copy());
+            bot.getInventory().setItem(sourceSlot, displaced.copy());
             return preferredHotbarIndex + 1;
         }
         return -1;
