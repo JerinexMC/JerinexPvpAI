@@ -232,6 +232,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private final Map<Integer, Integer> trackedCobwebSlots= new HashMap<>();
     private int estimatedOpponentCobwebs= 0;
     private UUID trackedCobwebOpponentUuid= null;
+    private boolean opponentCobwebSnapshotInitialized= false;
+    private int botCobwebsPlacedAgainstOpponent= 0;
     private final Set<BlockPos> observedOpponentCobwebBlocks= new HashSet<>();
     private final Set<BlockPos> botPlacedCobwebBlocks= new HashSet<>();
     private int cobwebCooldownTicks= 0;
@@ -457,6 +459,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         trackedCobwebSlots.clear();
         estimatedOpponentCobwebs = 0;
         trackedCobwebOpponentUuid = null;
+        opponentCobwebSnapshotInitialized = false;
+        botCobwebsPlacedAgainstOpponent = 0;
         observedOpponentCobwebBlocks.clear();
         botPlacedCobwebBlocks.clear();
         actionDelayTicksRemaining = 0;
@@ -3320,12 +3324,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         int botWebs = getEffectiveCobwebCount(bot);
         if (botWebs <= 0) return false;
         if (!cobwebConservationEnabled) return true;
+        if (botCobwebsPlacedAgainstOpponent >= estimatedOpponentCobwebs + cobwebExtraAllowance) return false;
 
         if (botWebs <= 15) {
             return type == CobwebType.STUNWEB || type == CobwebType.HITWEB || type == CobwebType.HEALWEB
                 || type == CobwebType.PUNISHWEB || type == CobwebType.HEADWEBBING || type == CobwebType.WEBBUBBLE;
         }
-        return estimatedOpponentCobwebs <= botWebs + cobwebExtraAllowance;
+        return true;
     }
 
     /**
@@ -3379,6 +3384,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             + x + " " + y + " " + z + " 1.0 1.0");
         consumeOneCobweb(bot);
         botPlacedCobwebBlocks.add(pos.immutable());
+        botCobwebsPlacedAgainstOpponent++;
         return true;
     }
 
@@ -3419,6 +3425,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             trackedCobwebOpponentUuid = opponent.getUUID();
             observedOpponentCobwebBlocks.clear();
             estimatedOpponentCobwebs = 0;
+            botCobwebsPlacedAgainstOpponent = 0;
+            opponentCobwebSnapshotInitialized = false;
         }
         botPlacedCobwebBlocks.removeIf(pos -> !client.level.getBlockState(pos).is(Blocks.COBWEB));
         Set<BlockPos> currentlyVisibleOpponentWebs = new HashSet<>();
@@ -3430,11 +3438,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     if (!client.level.getBlockState(pos).is(Blocks.COBWEB) || botPlacedCobwebBlocks.contains(pos)) continue;
                     BlockPos immutablePos = pos.immutable();
                     currentlyVisibleOpponentWebs.add(immutablePos);
-                    if (observedOpponentCobwebBlocks.add(immutablePos)) estimatedOpponentCobwebs++;
+                    if (opponentCobwebSnapshotInitialized && observedOpponentCobwebBlocks.add(immutablePos)) {
+                        estimatedOpponentCobwebs++;
+                    } else if (!opponentCobwebSnapshotInitialized) {
+                        observedOpponentCobwebBlocks.add(immutablePos);
+                    }
                 }
             }
         }
         observedOpponentCobwebBlocks.retainAll(currentlyVisibleOpponentWebs);
+        opponentCobwebSnapshotInitialized = true;
     }
 
     private boolean isEntityShielding(Player p) {
