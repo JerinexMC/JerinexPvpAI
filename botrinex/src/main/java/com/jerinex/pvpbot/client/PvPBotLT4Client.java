@@ -6,6 +6,7 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -51,6 +52,8 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
@@ -299,6 +302,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
     // User-triggered sequences; one queued command is sent per bot tick.
     private final List<String> manualActionCommands = new ArrayList<>();
     private int manualActionIndex = 0;
+    private static boolean inventoryFeedbackListenerRegistered = false;
+    private static final Pattern INVENTORY_ITEM_PATTERN =
+        Pattern.compile("Slot:\\s*(-?\\d+)b,\\s*id:\\s*\"(minecraft:[a-z0-9_]+)\"");
+    private String pendingManualAction = null;
+    private int manualInventoryLookupTicks = 0;
     private boolean manualSpearHoldActive = false;
     private int manualSpearHoldTicks = 0;
     private float manualSpearTargetHealth = -1.0F;
@@ -324,6 +332,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (selectedController == null) selectedController = this;
         registerCommands();
         registerActionCommands();
+        registerManualInventoryFeedbackListener();
         registerDisconnectCleanup();
         registerHitListener();
         registerTickLoop();
@@ -369,6 +378,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
         manualActionCommands.clear();
         manualActionIndex = 0;
+        pendingManualAction = null;
+        manualInventoryLookupTicks = 0;
         manualSpearHoldActive = false;
         manualSpearHoldTicks = 0;
         manualSpearTargetHealth = -1.0F;
@@ -845,32 +856,91 @@ public class PvPBotLT4Client implements ClientModInitializer {
         ));
     }
 
-    private int findManualHotbarSlot(Player bot, java.util.function.Predicate<ItemStack> matcher) {
-        if (bot == null || matcher == null) return -1;
-        // Carpet's /player <name> hotbar command takes slots 1-9.
-        // Inventory indices 0-8 map directly to those command slots.
-        for (int inventoryIndex = 0; inventoryIndex < 9; inventoryIndex++) {
-            ItemStack stack = bot.getInventory().getItem(inventoryIndex);
-            if (matcher.test(stack)) return inventoryIndex + 1;
+    private void registerManualInventoryFeedbackListener() {
+        if (inventoryFeedbackListenerRegistered) return;
+        inventoryFeedbackListenerRegistered = true;
+        ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
+            String output = message.getString();
+            if (output == null || !output.toLowerCase(Locale.ROOT).contains("following entity data")) return;
+            for (PvPBotLT4Client controller : new ArrayList<>(CONTROLLERS)) {
+                if (controller.pendingManualAction == null
+                    || !output.toLowerCase(Locale.ROOT).contains(controller.botName.toLowerCase(Locale.ROOT))) continue;
+                controller.handleManualInventoryResponse(Minecraft.getInstance(), output);
+            }
+        });
+    }
+
+    private void handleManualInventoryResponse(Minecraft client, String output) {
+        String action = pendingManualAction;
+        pendingManualAction = null;
+        manualInventoryLookupTicks = 0;
+        String wantedItem = switch (action) {
+            case "wcbump", "wcrun" -> "minecraft:wind_charge";
+            case "slunge", "shold" -> "spear";
+            case "paway", "pearl" -> "minecraft:ender_pearl";
+            default -> null;
+        };
+        int hotbarSlot = -1;
+        Matcher matcher = INVENTORY_ITEM_PATTERN.matcher(output);
+        while (matcher.find()) {
+            int inventorySlot;
+            try {
+                inventorySlot = Integer.parseInt(matcher.group(1));
+            } catch (NumberFormatException ignored) {
+                continue;
+            }
+            if (inventorySlot < 0 || inventorySlot > 8) continue;
+            String itemId = matcher.group(2);
+            boolean matches = wantedItem != null
+                && (wantedItem.equals("spear") ? itemId.contains("spear") : wantedItem.equals(itemId));
+            if (matches) {
+                hotbarSlot = inventorySlot + 1;
+                break;
+            }
         }
-        return -1;
+
+        Player bot = findBotEntity(client);
+        if (hotbarSlot < 1 || bot == null || !bot.isAlive()) {
+            if (client.player != null) client.player.displayClientMessage(Component.literal(
+                "§8[§bBotRinex§8] §cCouldn't find " + (wantedItem == null ? "the required item" : wantedItem)
+                    + " in " + botName + "'s hotbar (slots 1-9)."), false);
+            return;
+        }
+
+        Player opponent = findLockedOpponent(client, bot);
+        if (!queueManualAction(client, bot, opponent, action, hotbarSlot)) {
+            if (client.player != null) client.player.displayClientMessage(Component.literal(
+                "§8[§bBotRinex§8] §cAction cancelled: required target is unavailable."), false);
+            return;
+        }
+        if (client.player != null) client.player.displayClientMessage(Component.literal(
+            "§8[§bBotRinex§8] §aFound item in hotbar slot " + hotbarSlot + "."), false);
     }
 
     private boolean startManualAction(Minecraft client, String action) {
         Player bot = findBotEntity(client);
         if (bot == null || !bot.isAlive()) return false;
-        if (manualActionIndex < manualActionCommands.size() || manualSpearHoldActive) return false;
+        if (pendingManualAction != null || manualActionIndex < manualActionCommands.size() || manualSpearHoldActive) return false;
+        if (!List.of("wcbump", "wcrun", "slunge", "shold", "paway", "pearl").contains(action)) return false;
+        if (action.equals("wcbump")) {
+            Player opponent = findLockedOpponent(client, bot);
+            if (opponent == null || !opponent.isAlive()) return false;
+        }
 
         manualActionCommands.clear();
         manualActionIndex = 0;
-        Player opponent = findLockedOpponent(client, bot);
-        String opponentName = opponent == null ? null : opponent.getName().getString();
+        pendingManualAction = action;
+        manualInventoryLookupTicks = 40;
+        sendCommand(client, "data get entity " + botName + " Inventory");
+        return true;
+    }
 
+    private boolean queueManualAction(Minecraft client, Player bot, Player opponent, String action, int slot) {
+        manualActionCommands.clear();
+        manualActionIndex = 0;
         switch (action) {
             case "wcbump" -> {
                 if (opponent == null || !opponent.isAlive()) return false;
-                int slot = findManualHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE));
-                if (slot < 1) return false;
                 manualActionCommands.add("player " + botName + " hotbar " + slot);
                 Vec3 aimPoint = RANDOM.nextBoolean()
                     ? new Vec3(opponent.getX(), opponent.getY() + 0.1, opponent.getZ())
@@ -879,15 +949,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 manualActionCommands.add("player " + botName + " use once");
             }
             case "wcrun" -> {
-                int slot = findManualHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE));
-                if (slot < 1) return false;
                 manualActionCommands.add("player " + botName + " hotbar " + slot);
                 manualActionCommands.add("player " + botName + " use once");
                 manualActionCommands.add("player " + botName + " jump once");
             }
             case "slunge" -> {
-                int slot = findManualHotbarSlot(bot, this::isSpearItem);
-                if (slot < 1) return false;
                 int lookChoice = RANDOM.nextInt(4);
                 float lookYaw = bot.getYRot() + switch (lookChoice) {
                     case 0 -> -20.0F;
@@ -904,8 +970,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 manualActionCommands.add("attribute " + botName + " minecraft:attack_speed base set 4");
             }
             case "shold" -> {
-                int slot = findManualHotbarSlot(bot, this::isSpearItem);
-                if (slot < 1) return false;
                 manualActionCommands.add("player " + botName + " hotbar " + slot);
                 manualActionCommands.add("attribute " + botName + " minecraft:attack_speed base set 1024");
                 manualActionCommands.add("player " + botName + " use continuous");
@@ -915,8 +979,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 manualSpearTargetHealth = opponent == null ? -1.0F : opponent.getHealth();
             }
             case "paway" -> {
-                int slot = findManualHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL));
-                if (slot < 1) return false;
                 float[] yawOffsets = {0.0F, -20.0F, 20.0F, 180.0F};
                 float lookYaw = bot.getYRot() + yawOffsets[RANDOM.nextInt(yawOffsets.length)];
                 manualActionCommands.add("player " + botName + " hotbar " + slot);
@@ -924,8 +986,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 manualActionCommands.add("player " + botName + " use once");
             }
             case "pearl" -> {
-                int slot = findManualHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL));
-                if (slot < 1) return false;
                 manualActionCommands.add("player " + botName + " hotbar " + slot);
                 manualActionCommands.add("player " + botName + " use once");
             }
@@ -934,7 +994,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return true;
     }
 
-    private String buildPlayerLookCommand(Player bot, Vec3 target) {
+        private String buildPlayerLookCommand(Player bot, Vec3 target) {
         Vec3 delta = target.subtract(bot.getEyePosition());
         double horizontal = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
         float yaw = (float) (Math.toDegrees(Math.atan2(delta.z, delta.x)) - 90.0);
@@ -948,6 +1008,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private boolean tickManualAction(Minecraft client, Player bot, Player opponent) {
+        if (pendingManualAction != null) {
+            if (--manualInventoryLookupTicks <= 0) {
+                String failedAction = pendingManualAction;
+                pendingManualAction = null;
+                if (client.player != null) client.player.displayClientMessage(Component.literal(
+                    "§8[§bBotRinex§8] §cInventory lookup timed out for " + botName
+                        + ". Make sure you have permission to use /data get entity."), false);
+            }
+            return true;
+        }
         if (manualActionIndex < manualActionCommands.size()) {
             sendCommand(client, manualActionCommands.get(manualActionIndex++));
             return true;
