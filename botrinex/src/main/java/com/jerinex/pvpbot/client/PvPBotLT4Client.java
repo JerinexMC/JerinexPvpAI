@@ -238,6 +238,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static boolean healWebAttemptedThisJump = false;
     private static boolean predictWebAttemptedThisJump = false;
     private static int critJumpCooldownTicks = 0;
+    private static boolean pendingCritJumpAfterLanding = false;
+    private static boolean wasBotOnGround = true;
     private static int blockClimbCooldownTicks = 0;
     private static int blockClimbStep = 0;
     private static int blockClimbDelay = -1;
@@ -396,6 +398,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         healWebAttemptedThisJump = false;
         predictWebAttemptedThisJump = false;
         critJumpCooldownTicks = 0;
+        pendingCritJumpAfterLanding = false;
+        wasBotOnGround = true;
         blockClimbCooldownTicks = 0;
         blockClimbStep = 0;
         blockClimbDelay = -1;
@@ -896,6 +900,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (bot == null || !bot.isAlive()) {
                 return;
             }
+
+            // A queued crit jump is released only on the grounded transition after a confirmed hit.
+            tickQueuedCritJump(client, bot);
 
             boolean botTouchingCobweb = isEntityTouchingAnyCobweb(client.level, bot);
             Player opponent = findLockedOpponent(client, bot);
@@ -3150,6 +3157,26 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 
+    private void tickQueuedCritJump(Minecraft client, Player bot) {
+        boolean landedThisTick = !wasBotOnGround && bot.onGround();
+        wasBotOnGround = bot.onGround();
+
+        if (!pendingCritJumpAfterLanding) {
+            return;
+        }
+
+        // Respect the live Stepan setting even if it is switched off before the bot lands.
+        if (!isStepanCriticalsEnabled()) {
+            pendingCritJumpAfterLanding = false;
+            return;
+        }
+
+        if (landedThisTick) {
+            pendingCritJumpAfterLanding = false;
+            sendCommand(client, "player " + botName + " jump once");
+        }
+    }
+
     private void onBotHitOpponent(
         Minecraft client,
         Player bot,
@@ -3160,9 +3187,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        // Mirror Stepan's /pvpbot settings criticals toggle. Jump once after each confirmed hit.
+        // Queue the jump for this bot. It fires only after the bot next lands on the ground.
         if (isStepanCriticalsEnabled()) {
-            sendCommand(client, "player " + botName + " jump once");
+            pendingCritJumpAfterLanding = true;
         }
 
         boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
