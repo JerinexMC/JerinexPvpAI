@@ -1604,6 +1604,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (bot == null || opponent == null || !opponent.isAlive()) return false;
         return isHoldingFood(opponent)
             || isOpponentRunningAway(opponent, bot)
+            || pendingPearlReactionTicks >= 0
+            || pearlSequenceStep > 0
             || opponent.swinging
             || aggressiveOpponents.contains(opponent.getUUID())
             || (bot.hurtTime > 0 && bot.distanceTo(opponent) <= 8.0);
