@@ -296,6 +296,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int clientTicks= 0;
     private static final Random RANDOM = new Random();
 
+    // User-triggered sequences; one queued command is sent per bot tick.
+    private final List<String> manualActionCommands = new ArrayList<>();
+    private int manualActionIndex = 0;
+    private boolean manualSpearHoldActive = false;
+    private int manualSpearHoldTicks = 0;
+    private float manualSpearTargetHealth = -1.0F;
+    private UUID manualSpearTargetUuid = null;
+
     private enum CobwebType {
         PREDICT_JUMP,
         HITWEB,
@@ -315,6 +323,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (!CONTROLLERS.contains(this)) CONTROLLERS.add(this);
         if (selectedController == null) selectedController = this;
         registerCommands();
+        registerActionCommands();
         registerDisconnectCleanup();
         registerHitListener();
         registerTickLoop();
@@ -354,6 +363,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
         stopRandomWasd(client);
         stopBotMove(client);
         clearSpearAttackSpeed(client);
+        if (manualSpearHoldActive && client != null && client.player != null) {
+            sendCommand(client, "player " + botName + " stop");
+            sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 4");
+        }
+        manualActionCommands.clear();
+        manualActionIndex = 0;
+        manualSpearHoldActive = false;
+        manualSpearHoldTicks = 0;
+        manualSpearTargetHealth = -1.0F;
+        manualSpearTargetUuid = null;
         timedCobwebs.clear();
         pearlAggroCooldownTicks = 0;
         pearlReactionTicks = -1;
@@ -766,6 +785,161 @@ public class PvPBotLT4Client implements ClientModInitializer {
         });
     }
 
+
+    private void registerActionCommands() {
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(
+            ClientCommandManager.literal("action")
+                .then(ClientCommandManager.literal("player")
+                    .then(ClientCommandManager.argument("botname", StringArgumentType.word())
+                        .then(ClientCommandManager.argument("action", StringArgumentType.word())
+                            .executes(ctx -> {
+                                String requestedName = StringArgumentType.getString(ctx, "botname");
+                                String action = StringArgumentType.getString(ctx, "action").toLowerCase(Locale.ROOT);
+                                Minecraft mc = Minecraft.getInstance();
+                                PvPBotLT4Client target = findController(requestedName);
+                                if (target == null) {
+                                    if (CONTROLLERS.size() >= MAX_CONTROLLED_BOTS) {
+                                        ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cMaximum of 3 managed bots."));
+                                        return 0;
+                                    }
+                                    target = new PvPBotLT4Client(requestedName);
+                                    CONTROLLERS.add(target);
+                                    target.registerTickLoop();
+                                }
+                                if (!target.startManualAction(mc, action)) {
+                                    ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cUnknown action, missing item, or bot unavailable."));
+                                    return 0;
+                                }
+                                ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §aQueued §f" + action + " §afor §f" + requestedName));
+                                return 1;
+                            })
+                        )
+                    )
+                )
+        ));
+    }
+
+    private boolean startManualAction(Minecraft client, String action) {
+        Player bot = findBotEntity(client);
+        if (bot == null || !bot.isAlive()) return false;
+        if (manualActionIndex < manualActionCommands.size() || manualSpearHoldActive) return false;
+
+        manualActionCommands.clear();
+        manualActionIndex = 0;
+        Player opponent = findLockedOpponent(client, bot);
+        String opponentName = opponent == null ? null : opponent.getName().getString();
+
+        switch (action) {
+            case "wcbump" -> {
+                if (opponent == null || !opponent.isAlive()) return false;
+                int slot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+                if (slot < 1) return false;
+                manualActionCommands.add("player " + botName + " hotbar " + slot);
+                Vec3 aimPoint = RANDOM.nextBoolean()
+                    ? new Vec3(opponent.getX(), opponent.getY() + 0.1, opponent.getZ())
+                    : new Vec3(opponent.getX(), opponent.getY() + 1.0, opponent.getZ());
+                manualActionCommands.add(buildPlayerLookCommand(bot, aimPoint));
+                manualActionCommands.add("player " + botName + " use once");
+            }
+            case "wcrun" -> {
+                int slot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+                if (slot < 1) return false;
+                manualActionCommands.add("player " + botName + " hotbar " + slot);
+                manualActionCommands.add("player " + botName + " use once");
+                manualActionCommands.add("player " + botName + " jump once");
+            }
+            case "slunge" -> {
+                int slot = findOrMoveHotbarSlot(bot, this::isSpearItem, 2);
+                if (slot < 1) return false;
+                int lookChoice = RANDOM.nextInt(4);
+                float lookYaw = bot.getYRot() + switch (lookChoice) {
+                    case 0 -> -20.0F;
+                    case 1 -> 20.0F;
+                    case 2 -> 180.0F;
+                    default -> 0.0F;
+                };
+                float lookPitch = lookChoice == 3 ? -10.0F : 0.0F;
+                manualActionCommands.add("player " + botName + " jump once");
+                manualActionCommands.add("player " + botName + " hotbar " + slot);
+                manualActionCommands.add(buildPlayerLookCommand(bot, lookPitch, lookYaw));
+                manualActionCommands.add("attribute " + botName + " minecraft:attack_speed base set 1024");
+                manualActionCommands.add("player " + botName + " attack once");
+                manualActionCommands.add("attribute " + botName + " minecraft:attack_speed base set 4");
+            }
+            case "shold" -> {
+                int slot = findOrMoveHotbarSlot(bot, this::isSpearItem, 2);
+                if (slot < 1) return false;
+                manualActionCommands.add("player " + botName + " hotbar " + slot);
+                manualActionCommands.add("attribute " + botName + " minecraft:attack_speed base set 1024");
+                manualActionCommands.add("player " + botName + " use continuous");
+                manualSpearHoldActive = true;
+                manualSpearHoldTicks = 100;
+                manualSpearTargetUuid = opponent == null ? null : opponent.getUUID();
+                manualSpearTargetHealth = opponent == null ? -1.0F : opponent.getHealth();
+            }
+            case "paway" -> {
+                int slot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL), 5);
+                if (slot < 1) return false;
+                float[] yawOffsets = {0.0F, -20.0F, 20.0F, 180.0F};
+                float lookYaw = bot.getYRot() + yawOffsets[RANDOM.nextInt(yawOffsets.length)];
+                manualActionCommands.add("player " + botName + " hotbar " + slot);
+                manualActionCommands.add(buildPlayerLookCommand(bot, -10.0F, lookYaw));
+                manualActionCommands.add("player " + botName + " use once");
+            }
+            case "pearl" -> {
+                int slot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL), 5);
+                if (slot < 1) return false;
+                manualActionCommands.add("player " + botName + " hotbar " + slot);
+                manualActionCommands.add("player " + botName + " use once");
+            }
+            default -> { return false; }
+        }
+        return true;
+    }
+
+    private String buildPlayerLookCommand(Player bot, Vec3 target) {
+        Vec3 delta = target.subtract(bot.getEyePosition());
+        double horizontal = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
+        float yaw = (float) (Math.toDegrees(Math.atan2(delta.z, delta.x)) - 90.0);
+        float pitch = (float) -Math.toDegrees(Math.atan2(delta.y, horizontal));
+        return buildPlayerLookCommand(bot, pitch, yaw);
+    }
+
+    private String buildPlayerLookCommand(Player bot, float pitch, float yaw) {
+        return "player " + botName + " look "
+            + String.format(Locale.ROOT, "%.2f %.2f", pitch, yaw);
+    }
+
+    private boolean tickManualAction(Minecraft client, Player bot, Player opponent) {
+        if (manualActionIndex < manualActionCommands.size()) {
+            sendCommand(client, manualActionCommands.get(manualActionIndex++));
+            return true;
+        }
+        if (manualSpearHoldActive) {
+            boolean targetDamaged = opponent != null && opponent.isAlive()
+                && (manualSpearTargetUuid == null || opponent.getUUID().equals(manualSpearTargetUuid))
+                && manualSpearTargetHealth >= 0.0F
+                && opponent.getHealth() < manualSpearTargetHealth - 0.01F;
+            manualSpearHoldTicks--;
+            if (targetDamaged || manualSpearHoldTicks <= 0 || !bot.isAlive()) {
+                sendCommand(client, "player " + botName + " stop");
+                sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 4");
+                manualSpearHoldActive = false;
+                manualSpearHoldTicks = 0;
+                manualSpearTargetHealth = -1.0F;
+                manualSpearTargetUuid = null;
+                manualActionCommands.clear();
+                manualActionIndex = 0;
+            }
+            return true;
+        }
+        if (!manualActionCommands.isEmpty()) {
+            manualActionCommands.clear();
+            manualActionIndex = 0;
+        }
+        return false;
+    }
+
     private com.mojang.brigadier.builder.LiteralArgumentBuilder<net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource> toggleBranch(
         String label,
         java.util.function.Consumer<Boolean> setter
@@ -868,6 +1042,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             Player opponent = findLockedOpponent(client, bot);
             boolean botTookDamage = bot.hurtTime > 0 || (prevBotHealth >= 0 && bot.getHealth() < prevBotHealth - 0.01F);
             prevBotHealth = bot.getHealth();
+            if (tickManualAction(client, bot, opponent)) return;
 
             if (shouldUseStraightPursuit(bot, opponent) || isSpecialActionLocked()) {
                 if (blockClimbStep > 0) {
