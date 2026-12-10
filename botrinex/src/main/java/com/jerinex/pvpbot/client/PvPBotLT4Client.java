@@ -747,6 +747,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     )
                     .then(ClientCommandManager.literal("name")
                         .then(ClientCommandManager.argument("botname", StringArgumentType.word())
+                            .suggests((ctx, builder) -> {
+                                java.util.Set<String> names = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+                                Minecraft mc = Minecraft.getInstance();
+                                if (mc.level != null) {
+                                    for (Player player : mc.level.players()) names.add(player.getName().getString());
+                                }
+                                for (PvPBotLT4Client controller : CONTROLLERS) names.add(controller.botName);
+                                for (String name : names) builder.suggest(name);
+                                return builder.buildFuture();
+                            })
                             .executes(ctx -> {
                                 String requested = StringArgumentType.getString(ctx, "botname");
                                 PvPBotLT4Client target = findController(requested);
@@ -791,7 +801,23 @@ public class PvPBotLT4Client implements ClientModInitializer {
             ClientCommandManager.literal("action")
                 .then(ClientCommandManager.literal("player")
                     .then(ClientCommandManager.argument("botname", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            java.util.Set<String> names = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+                            Minecraft mc = Minecraft.getInstance();
+                            if (mc.level != null) {
+                                for (Player player : mc.level.players()) names.add(player.getName().getString());
+                            }
+                            for (PvPBotLT4Client controller : CONTROLLERS) names.add(controller.botName);
+                            for (String name : names) builder.suggest(name);
+                            return builder.buildFuture();
+                        })
                         .then(ClientCommandManager.argument("action", StringArgumentType.word())
+                            .suggests((ctx, builder) -> {
+                                for (String action : List.of("wcbump", "wcrun", "slunge", "shold", "paway", "pearl")) {
+                                    builder.suggest(action);
+                                }
+                                return builder.buildFuture();
+                            })
                             .executes(ctx -> {
                                 String requestedName = StringArgumentType.getString(ctx, "botname");
                                 String action = StringArgumentType.getString(ctx, "action").toLowerCase(Locale.ROOT);
