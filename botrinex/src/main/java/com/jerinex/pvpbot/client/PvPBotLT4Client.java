@@ -51,6 +51,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 
 public class PvPBotLT4Client implements ClientModInitializer {
     private static final List<PvPBotLT4Client> CONTROLLERS = new ArrayList<>();
@@ -95,6 +96,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     // PearlAggro state
     private int pearlAggroCooldownTicks= 0;
+    private int pearlReactionTicks= -1;
+    private UUID trackedOpponentPearlUuid= null;
+    private Vec3 trackedPearlLandingPos= null;
+    private int pearlSequenceStep= 0;
+    private int pearlHotbarSlot= -1;
     private boolean botPearlInFlight= false;
     private int botPearlFlightTicks= 0;
     private boolean botPearlJumpedOnLanding= false;
@@ -134,7 +140,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean spearAttackSpeedApplied= false;
 
     private int windChargeTechStep= 0;
+    private int windChargeMode= 0;
     private int windChargeHotbarSlot= -1;
+    private int offensiveWindChargeCooldownTicks= 420;
+    private int emergencyWindChargeCooldownTicks= 0;
+    private int helmetAxeCooldownTicks= 0;
+    private UUID windChargeTrackedOpponentUuid= null;
+    private final Set<UUID> observedOpponentWindCharges= new HashSet<>();
+    private int opponentWindChargeUses= 0;
+    private int botOffensiveWindChargeUses= 0;
     private int windChargeHoldGappleTicks= 0;
     private int windChargeStrafeTicks= 0;
     private String windChargeStrafeDir= null;
@@ -327,6 +341,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
         clearSpearAttackSpeed(client);
         timedCobwebs.clear();
         pearlAggroCooldownTicks = 0;
+        pearlReactionTicks = -1;
+        trackedOpponentPearlUuid = null;
+        trackedPearlLandingPos = null;
+        pearlSequenceStep = 0;
+        pearlHotbarSlot = -1;
         botPearlInFlight = false;
         botPearlFlightTicks = 0;
         botPearlJumpedOnLanding = false;
@@ -352,7 +371,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
         lowHpGappleStorageSlot = -1;
         lowHpGappleHotbarIndex = -1;
         windChargeTechStep = 0;
+        windChargeMode = 0;
         windChargeHotbarSlot = -1;
+        offensiveWindChargeCooldownTicks = 420;
+        emergencyWindChargeCooldownTicks = 0;
+        helmetAxeCooldownTicks = 0;
+        windChargeTrackedOpponentUuid = null;
+        observedOpponentWindCharges.clear();
+        opponentWindChargeUses = 0;
+        botOffensiveWindChargeUses = 0;
         windChargeHoldGappleTicks = 0;
         windChargeStrafeTicks = 0;
         windChargeStrafeDir = null;
@@ -734,6 +761,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (windChargeTechCooldownRemaining > 0) windChargeTechCooldownRemaining--;
             if (spearTechCooldownRemaining > 0) spearTechCooldownRemaining--;
             if (pearlAggroCooldownTicks > 0) pearlAggroCooldownTicks--;
+            if (offensiveWindChargeCooldownTicks > 0) offensiveWindChargeCooldownTicks--;
+            if (emergencyWindChargeCooldownTicks > 0) emergencyWindChargeCooldownTicks--;
+            if (helmetAxeCooldownTicks > 0) helmetAxeCooldownTicks--;
             if (lowHpAutoFoodCooldown > 0) lowHpAutoFoodCooldown--;
             if (aggroCooldownTicks > 0) aggroCooldownTicks--;
             if (aggroJumpCooldownTicks > 0) aggroJumpCooldownTicks--;
@@ -764,7 +794,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
             boolean botTookDamage = bot.hurtTime > 0 || (prevBotHealth >= 0 && bot.getHealth() < prevBotHealth - 0.01F);
             prevBotHealth = bot.getHealth();
 
-            tickBlockClimb(client, bot, opponent);
+            if (shouldUseStraightPursuit(bot, opponent)) {
+                if (blockClimbStep > 0) {
+                    restoreBlockClimbInventory(client);
+                    blockClimbStep = 0;
+                    blockClimbDelay = -1;
+                    blockClimbSlot = -1;
+                    blockClimbCooldownTicks = 0;
+                }
+            } else {
+                tickBlockClimb(client, bot, opponent);
+            }
             tickShieldPunish(client, bot, opponent, botTookDamage);
             tickShieldBreakStun(client, bot, opponent);
             tickCritOpening(client, bot, opponent);
@@ -795,8 +835,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
             tickWindChargeAndSpearTechs(client, bot, botTouchingCobweb);
 
-            if (isHoldingGoldenApple(bot) && !lowHpGappleHoldActive
-                && windChargeTechStep == 0 && spearTechStep == 0 && webBubblePhase == 0) {
+            if (!lowHpGappleHoldActive && windChargeTechStep == 0 && spearTechStep == 0
+                && webBubblePhase == 0 && elytraRetreatStep == 0) {
                 handleHoldingGappleTechs(client, bot);
             }
 
@@ -807,6 +847,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
 
             trackAggressivePlayers(client, bot);
+            trackOpponentWindCharges(client, bot, opponent);
 
             boolean oppTookDamage = false;
             if (opponent != null && opponent.isAlive()) {
@@ -834,6 +875,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 botPearlFlightTicks = 0;
                 botPearlJumpedOnLanding = false;
             }
+
+            tickOffensiveWindCharges(client, bot, opponent, oppTouchingCobweb);
+            tickHelmetBrokenCombat(client, bot, opponent);
 
             // Delayed hitweb (3-6 ticks after hit)
             if (pendingHitwebTicks > 0) {
@@ -879,14 +923,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     String oppName = opponent.getName().getString();
                     sendCommand(client, "player " + botName + " look upon " + oppName + " feet");
                 }
-                if (oppDist <= 4.0) {
-                    sneakingForHeadweb = true;
-                    sendCommand(client, "player " + botName + " sneak");
-                    tryHeadwebPressurePlateTrap(client, bot, opponent);
-                } else if (sneakingForHeadweb) {
-                    sneakingForHeadweb = false;
-                    sendCommand(client, "player " + botName + " unsneak");
-                }
+                sneakingForHeadweb = true;
+                sendCommand(client, "player " + botName + " sneak");
+                if (oppDist <= 4.0) tryHeadwebPressurePlateTrap(client, bot, opponent);
             } else if (sneakingForHeadweb) {
                 sneakingForHeadweb = false;
                 sendCommand(client, "player " + botName + " unsneak");
@@ -897,22 +936,20 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
 
             // Headwebbing
-            if (!webBubbleActiveThisTick && headWebbingEnabled && oppTookDamage && headWebbingCooldownRemaining <= 0 && cobwebCooldownTicks <= 0
-                && opponent != null && opponent.isAlive()
-                && bot.distanceTo(opponent) <= 4.0
-                && !isHoldingFood(bot)
-                && getEffectiveCobwebCount(bot) > 0) {
+            if (!webBubbleActiveThisTick && headWebbingEnabled && oppTookDamage
+                && headWebbingCooldownRemaining <= 0 && cobwebCooldownTicks <= 0
+                && opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 4.0
+                && !isHoldingFood(bot) && getEffectiveCobwebCount(bot) > 0
+                && RANDOM.nextFloat() < 0.35F) {
                 tryHeadWebbing(client, bot, opponent);
             }
 
-            // Low-HP (<= 4 hearts = 8.0F) close-range (2-4 blocks) cobweb inside opp (60% chance, 1.2s = 24 ticks)
-            if (!webBubbleActiveThisTick && opponent != null && opponent.isAlive() && closeCobwebCooldownTicks <= 0 && getEffectiveCobwebCount(bot) > 0) {
+            if (!webBubbleActiveThisTick && opponent != null && opponent.isAlive()
+                && closeCobwebCooldownTicks <= 0 && getEffectiveCobwebCount(bot) > 0) {
                 double dist = bot.distanceTo(opponent);
-                if (opponent.getHealth() <= 8.0F && dist >= 2.0 && dist <= 4.0) {
-                    closeCobwebCooldownTicks = 26;
-                    if (RANDOM.nextFloat() < 0.60F) {
-                        tryPlaceLowHpInsideCobweb(client, bot, opponent);
-                    }
+                if (opponent.getHealth() <= 10.0F && dist >= 1.5 && dist <= 4.5) {
+                    closeCobwebCooldownTicks = 20;
+                    if (RANDOM.nextFloat() < 0.85F) tryPlaceLowHpInsideCobweb(client, bot, opponent);
                 }
             }
 
