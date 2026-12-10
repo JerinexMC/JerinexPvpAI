@@ -807,7 +807,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                                     target.registerTickLoop();
                                 }
                                 if (!target.startManualAction(mc, action)) {
-                                    ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cUnknown action, missing item, or bot unavailable."));
+                                    ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cUnknown action, bot unavailable, or required item is not in the hotbar (slots 1-9)."));
                                     return 0;
                                 }
                                 ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §aQueued §f" + action + " §afor §f" + requestedName));
@@ -817,6 +817,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     )
                 )
         ));
+    }
+
+    private int findManualHotbarSlot(Player bot, java.util.function.Predicate<ItemStack> matcher) {
+        if (bot == null || matcher == null) return -1;
+        // Carpet's /player <name> hotbar command takes slots 1-9.
+        // Inventory indices 0-8 map directly to those command slots.
+        for (int inventoryIndex = 0; inventoryIndex < 9; inventoryIndex++) {
+            ItemStack stack = bot.getInventory().getItem(inventoryIndex);
+            if (matcher.test(stack)) return inventoryIndex + 1;
+        }
+        return -1;
     }
 
     private boolean startManualAction(Minecraft client, String action) {
@@ -832,7 +843,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         switch (action) {
             case "wcbump" -> {
                 if (opponent == null || !opponent.isAlive()) return false;
-                int slot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+                int slot = findManualHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE));
                 if (slot < 1) return false;
                 manualActionCommands.add("player " + botName + " hotbar " + slot);
                 Vec3 aimPoint = RANDOM.nextBoolean()
@@ -842,14 +853,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 manualActionCommands.add("player " + botName + " use once");
             }
             case "wcrun" -> {
-                int slot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+                int slot = findManualHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE));
                 if (slot < 1) return false;
                 manualActionCommands.add("player " + botName + " hotbar " + slot);
                 manualActionCommands.add("player " + botName + " use once");
                 manualActionCommands.add("player " + botName + " jump once");
             }
             case "slunge" -> {
-                int slot = findOrMoveHotbarSlot(bot, this::isSpearItem, 2);
+                int slot = findManualHotbarSlot(bot, this::isSpearItem);
                 if (slot < 1) return false;
                 int lookChoice = RANDOM.nextInt(4);
                 float lookYaw = bot.getYRot() + switch (lookChoice) {
@@ -867,7 +878,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 manualActionCommands.add("attribute " + botName + " minecraft:attack_speed base set 4");
             }
             case "shold" -> {
-                int slot = findOrMoveHotbarSlot(bot, this::isSpearItem, 2);
+                int slot = findManualHotbarSlot(bot, this::isSpearItem);
                 if (slot < 1) return false;
                 manualActionCommands.add("player " + botName + " hotbar " + slot);
                 manualActionCommands.add("attribute " + botName + " minecraft:attack_speed base set 1024");
@@ -878,7 +889,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 manualSpearTargetHealth = opponent == null ? -1.0F : opponent.getHealth();
             }
             case "paway" -> {
-                int slot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL), 5);
+                int slot = findManualHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL));
                 if (slot < 1) return false;
                 float[] yawOffsets = {0.0F, -20.0F, 20.0F, 180.0F};
                 float lookYaw = bot.getYRot() + yawOffsets[RANDOM.nextInt(yawOffsets.length)];
@@ -887,7 +898,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 manualActionCommands.add("player " + botName + " use once");
             }
             case "pearl" -> {
-                int slot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL), 5);
+                int slot = findManualHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL));
                 if (slot < 1) return false;
                 manualActionCommands.add("player " + botName + " hotbar " + slot);
                 manualActionCommands.add("player " + botName + " use once");
