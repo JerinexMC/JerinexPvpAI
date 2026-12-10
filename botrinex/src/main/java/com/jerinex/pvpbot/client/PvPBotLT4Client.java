@@ -143,7 +143,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int actionDelayTicksRemaining= 0;
     private int windChargeMode= 0;
     private int windChargeHotbarSlot= -1;
-    private int offensiveWindChargeCooldownTicks= 420;
+    private int offensiveWindChargeCooldownTicks= 0;
     private int emergencyWindChargeCooldownTicks= 0;
     private int helmetAxeCooldownTicks= 0;
     private int helmetAxeAttackDelayTicks= 0;
@@ -415,7 +415,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         windChargeTechStep = 0;
         windChargeMode = 0;
         windChargeHotbarSlot = -1;
-        offensiveWindChargeCooldownTicks = 420;
+        offensiveWindChargeCooldownTicks = 0;
         emergencyWindChargeCooldownTicks = 0;
         helmetAxeCooldownTicks = 0;
         helmetAxeAttackDelayTicks = 0;
@@ -1174,7 +1174,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             boolean mainHandFoodNow = isMainHandFood(bot);
             if (mainHandFoodNow && !wasMainHandFoodEquipped) {
                 freshFoodTriggerPending = true;
-                freshFoodTriggerExpiryTicks = 20;
+                freshFoodTriggerExpiryTicks = 80;
             }
             wasMainHandFoodEquipped = mainHandFoodNow;
             if (freshFoodTriggerExpiryTicks > 0) {
@@ -2501,7 +2501,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void tickQueuedSpearChases(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
         if (pendingFoodChaseTicks > 0) pendingFoodChaseTicks--;
         if (pendingLungeChaseTicks > 0) pendingLungeChaseTicks--;
-        if (botTouchingCobweb || opponent == null || !opponent.isAlive() || isHoldingFood(bot)
+        if (botTouchingCobweb || opponent == null || !opponent.isAlive()
             || windChargeTechStep != 0 || spearTechStep != 0 || pearlSequenceStep != 0
             || pearlReactionTicks >= 0 || botPearlInFlight || elytraRetreatStep != 0) return;
 
@@ -4004,7 +4004,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean hitThresholdReached = windChargeBumpHitCount >= windChargeBumpHitThreshold;
         boolean lowHealthBumpRoll = bot.getHealth() <= 10.0F && RANDOM.nextFloat() < 0.30F;
         if (windChargesEnabled && windChargeBumpCooldownTicks <= 0
-            && !opponentWebbed && (hitThresholdReached || lowHealthBumpRoll)
+            && !opponentWebbed && !bot.isInWater() && (hitThresholdReached || lowHealthBumpRoll)
             && manualActionCommands.isEmpty() && pendingManualAction == null) {
             int windSlot = findOrMoveHotbarSlot(bot,
                 stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
