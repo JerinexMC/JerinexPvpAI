@@ -129,6 +129,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int offensiveWindChargeCooldownTicks = 0;
     private int offensiveWindChargeStep = 0;
     private int retreatWindChargeCooldownTicks = 0;
+    private int closeWindChargeCooldownTicks = 0;
+    private int helmetPunishCooldownTicks = 0;
     private int retreatWindChargeStep = 0;
     private int retreatWindChargeSlot = -1;
     private int opponentWindChargeEstimate = 8;
@@ -749,6 +751,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (spearTechCooldownRemaining > 0) spearTechCooldownRemaining--;
             if (offensiveWindChargeCooldownTicks > 0) offensiveWindChargeCooldownTicks--;
             if (retreatWindChargeCooldownTicks > 0) retreatWindChargeCooldownTicks--;
+            if (closeWindChargeCooldownTicks > 0) closeWindChargeCooldownTicks--;
+            if (helmetPunishCooldownTicks > 0) helmetPunishCooldownTicks--;
             if (pearlAggroCooldownTicks > 0) pearlAggroCooldownTicks--;
             if (lowHpAutoFoodCooldown > 0) lowHpAutoFoodCooldown--;
             if (aggroCooldownTicks > 0) aggroCooldownTicks--;
@@ -814,6 +818,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 handleHoldingGappleTechs(client, bot);
             }
             tickCombatWindChargeAndRetreat(client, bot, opponent);
+            tickHelmetBreakPunish(client, bot, opponent);
 
             handleAutomaticFoodBuffs(client, bot);
             scanBotInventoryCobwebs(bot);
@@ -894,14 +899,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     String oppName = opponent.getName().getString();
                     sendCommand(client, "player " + botName + " look upon " + oppName + " feet");
                 }
-                if (oppDist <= 4.0) {
-                    sneakingForHeadweb = true;
-                    sendCommand(client, "player " + botName + " sneak");
-                    tryHeadwebPressurePlateTrap(client, bot, opponent);
-                } else if (sneakingForHeadweb) {
-                    sneakingForHeadweb = false;
-                    sendCommand(client, "player " + botName + " unsneak");
-                }
+                sneakingForHeadweb = true;
+                sendCommand(client, "player " + botName + " sneak");
+                if (oppDist <= 4.0) tryHeadwebPressurePlateTrap(client, bot, opponent);
             } else if (sneakingForHeadweb) {
                 sneakingForHeadweb = false;
                 sendCommand(client, "player " + botName + " unsneak");
@@ -1726,6 +1726,20 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     
+    
+    private void tickHelmetBreakPunish(Minecraft client, Player bot, Player opponent) {
+        if (opponent == null || !opponent.isAlive() || helmetPunishCooldownTicks > 0
+            || !isOpponentMissingHelmetWithOtherArmor(opponent)) return;
+        int axeSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.getItem() instanceof AxeItem, 0);
+        if (axeSlot < 1) return;
+        sendCommand(client, "player " + botName + " hotbar " + axeSlot);
+        if (RANDOM.nextFloat() < 0.70F) sendCommand(client, "player " + botName + " attack once");
+        if (bot.onGround() && RANDOM.nextFloat() < 0.30F) sendCommand(client, "player " + botName + " jump once");
+        String side = RANDOM.nextBoolean() ? "move left" : "move right";
+        applyMoveCommand(client, side, false);
+        helmetPunishCooldownTicks = randomRange(2, 5);
+    }
+
     private void tickCombatWindChargeAndRetreat(Minecraft client, Player bot, Player opponent) {
         if (client == null || client.level == null || opponent == null || !opponent.isAlive()) return;
         if (retreatWindChargeStep > 0) {
@@ -1770,10 +1784,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
         boolean opponentInWeb = isEntityTouchingAnyCobweb(client.level, opponent);
-        if ((opponentInWeb || distance <= 2.0) && RANDOM.nextFloat() < 0.25F
-            && offensiveWindChargeStep == 0 && windChargeTechStep == 0) {
+        if ((opponentInWeb || distance <= 2.0) && closeWindChargeCooldownTicks <= 0
+            && RANDOM.nextFloat() < 0.25F && offensiveWindChargeStep == 0 && windChargeTechStep == 0) {
             sendCommand(client, "player " + botName + " hotbar " + windSlot);
             offensiveWindChargeStep = 1;
+            closeWindChargeCooldownTicks = 8;
         }
         for (Entity entity : client.level.getEntitiesOfClass(Entity.class, opponent.getBoundingBox().inflate(5.0),
             e -> e.isAlive() && BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath().contains("wind_charge"))) {
