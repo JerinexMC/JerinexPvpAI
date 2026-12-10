@@ -1111,12 +1111,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        // Priority 1: Gapple retreat backward
-        if (spacingRetreatingWithGapple) {
-            applyMoveCommand(client, "move left", false);
-            return;
-        }
-
         // Web combat overrides every ordinary strafe/juke. Approach while strafing left;
         // if both fighters are webbed, choose a side and keep it until the state changes.
         if (oppTouchingCobweb && opponent != null && opponent.isAlive()) {
@@ -1137,6 +1131,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         } else {
             webCombatSideDir = "move left";
+        }
+
+        if (shouldUseStraightPursuit(bot, opponent)) {
+            clearLateralMovementForPursuit();
+            applyMoveCommand(client, "move forward", false);
+            return;
+        }
+
+        if (spacingRetreatingWithGapple) {
+            applyMoveCommand(client, "move left", false);
+            return;
         }
 
         // Aggro mode is opponent-only and suppresses all lateral movement.
@@ -1426,7 +1431,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        if (placeOpponentCobweb(client, bot, opponent, targetPos, true)) {
+        if (placeOpponentCobweb(client, bot, opponent, targetPos, false)) {
             timedCobwebs.add(new TimedCobweb(targetPos, 24));
         }
     }
@@ -1452,7 +1457,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (!level.getBlockState(cand).isAir()) continue;
             if (level.getBlockState(cand.below()).isAir() || !level.getBlockState(cand.below()).isSolidRender()) continue;
 
-            if (placeOpponentCobweb(client, bot, opponent, cand, true)) return;
+            if (placeOpponentCobweb(client, bot, opponent, cand, false)) return;
         }
     }
 
@@ -1651,16 +1656,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void handleUpgradedAggro(
-        Minecraft client,
-        Player bot,
-        Player opponent,
-        boolean oppTouchingCobweb
+        Minecraft client, Player bot, Player opponent, boolean oppTouchingCobweb
     ) {
-        if (opponent == null || !opponent.isAlive() || oppTouchingCobweb) {
-            stopAggroMovement(client);
-            return;
+        if (opponent == null || !opponent.isAlive()) { stopAggroMovement(client); return; }
+        if (shouldUseStraightPursuit(bot, opponent) && !oppTouchingCobweb) {
+            aggroActiveTicks = 0; aggroSideMoveDir = null; return;
         }
-
+        if (oppTouchingCobweb) { stopAggroMovement(client); return; }
         if (shouldAggroOpponent(bot, opponent) && bot.distanceTo(opponent) >= 4.0) {
             aggroActiveTicks = Math.max(aggroActiveTicks, 2);
             aggroSideMoveDir = "move forward";
@@ -1668,9 +1670,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 sendCommand(client, "player " + botName + " jump once");
                 aggroJumpCooldownTicks = 6;
             }
-        } else {
-            stopAggroMovement(client);
-        }
+        } else stopAggroMovement(client);
     }
 
     private void stopAggroMovement(Minecraft client) {
@@ -2237,9 +2237,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         BlockState existingState = level.getBlockState(targetFloorPos);
-        if (existingState.is(Blocks.COBWEB) || existingState.getBlock().getDescriptionId().contains("pressure_plate")) {
-            return;
-        }
+        if (existingState.getBlock().getDescriptionId().contains("pressure_plate")) return;
+        if (!existingState.isAir() && !existingState.is(Blocks.COBWEB)) return;
         if (level.getBlockState(targetFloorPos.below()).isAir()) {
             return;
         }
@@ -2302,7 +2301,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 solidSides++;
             }
         }
-        return solidSides >= 1;
+        return solidSides >= 2;
     }
 
     private void tryHeadWebbing(Minecraft client, Player bot, Player opponent) {
@@ -2317,7 +2316,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (!isSafeCobwebPos(bot, headPos) || !hasWallOrCeilingSupport(level, headPos) || cobwebCooldownTicks > 0) return;
 
         if (placeOpponentCobweb(client, bot, opponent, headPos, true)) {
-            headWebbingCooldownRemaining = HEADWEBBING_COOLDOWN_TICKS;
+            headWebbingCooldownRemaining = 100;
         }
     }
 
@@ -2342,22 +2341,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private BlockPos resolveGroundWebPos(Level level, BlockPos requested) {
         if (level == null || requested == null) return null;
-
-        // Try the requested feet cell, then one, two, and three blocks lower.
-        // A valid placement must have two air cells and a real neighboring anchor.
+        // setblock can place a cobweb in the opponent's feet/landing cell without a side wall.
         for (int drop = 0; drop <= 3; drop++) {
             BlockPos candidate = requested.below(drop);
-            if (candidate.getY() < level.getMinY() || candidate.getY() >= level.getMaxY() - 1) {
-                continue;
-            }
-            if (!isGroundWebReplaceable(level.getBlockState(candidate))
-                || !isGroundWebReplaceable(level.getBlockState(candidate.above()))) {
-                continue;
-            }
-            if (!hasWallOrCeilingSupport(level, candidate)) {
-                continue;
-            }
-            return candidate;
+            if (candidate.getY() < level.getMinY() || candidate.getY() >= level.getMaxY() - 1) continue;
+            if (isGroundWebReplaceable(level.getBlockState(candidate))
+                && isGroundWebReplaceable(level.getBlockState(candidate.above()))) return candidate;
         }
         return null;
     }
@@ -3036,13 +3025,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
         BlockPos groundPos = resolveGroundWebPos(client.level, targetPos);
         if (groundPos == null || !isSafeCobwebPos(bot, groundPos)
             || !isGroundWebReplaceable(client.level.getBlockState(groundPos))
-            || !isGroundWebReplaceable(client.level.getBlockState(groundPos.above()))
-            || !hasWallOrCeilingSupport(client.level, groundPos)) {
+            || !isGroundWebReplaceable(client.level.getBlockState(groundPos.above()))) {
             return;
         }
 
         // STUNWEB may bypass the ordinary 40-tick COB cooldown, but never range/support checks.
-        placeOpponentCobweb(client, bot, opponent, groundPos, true, stunWeb, false);
+        placeOpponentCobweb(client, bot, opponent, groundPos, false, stunWeb, false);
     }
 
     private boolean isEntityShielding(Player p) {
@@ -3595,7 +3583,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         boolean hasShield = opponentHasShield(opponent);
         boolean shieldingNow = hasShield && isEntityShielding(opponent);
-        boolean shieldJustDisabled = wasOpponentShielding && hasShield && !shieldingNow
+        boolean shieldJustDisabled = wasOpponentShielding && !shieldingNow
             && bot.distanceTo(opponent) <= 4.0;
 
         wasOpponentShielding = shieldingNow;
