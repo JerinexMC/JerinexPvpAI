@@ -930,6 +930,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         manualActionCommands.clear();
         manualActionIndex = 0;
+        requestActionPriority(client);
         pendingManualAction = action;
         manualInventoryLookupTicks = 40;
         sendCommand(client, "data get entity " + botName + " Inventory");
@@ -937,7 +938,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private boolean queueManualAction(Minecraft client, Player bot, Player opponent, String action, int slot) {
-        requestActionPriority(client);
         manualActionCommands.clear();
         manualActionIndex = 0;
         switch (action) {
