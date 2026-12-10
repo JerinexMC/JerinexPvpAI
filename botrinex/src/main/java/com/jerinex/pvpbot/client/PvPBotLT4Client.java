@@ -11,6 +11,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
@@ -4153,7 +4154,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     if (slot == 24 && !cobwebConservationEnabled) guiGraphics.fill(x + 1, y + 1, x + 16, y + 16, 0x77000000);
                 }
                 if (mouseX >= x && mouseX < x + 18 && mouseY >= y && mouseY < y + 18) {
-                    guiGraphics.renderTooltip(this.font, Component.literal(labelForSlot(slot)), mouseX, mouseY);
+                    guiGraphics.drawCenteredString(this.font, labelForSlot(slot), this.width / 2,
+                        gridTop + 4 * SLOT_SIZE + 16, 0xFFFF55);
                 }
             }
             guiGraphics.drawCenteredString(this.font, "Click an item to toggle or adjust a setting", this.width / 2,
@@ -4162,13 +4164,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         @Override
-        public boolean mouseClicked(double mouseX, double mouseY, int button) {
-            if (button != 0) return super.mouseClicked(mouseX, mouseY, button);
+        public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+            double mouseX = event.x();
+            double mouseY = event.y();
+            if (event.button() != 0) return super.mouseClicked(event, doubleClick);
             int gridLeft = panelLeft + 10;
             int gridTop = panelTop + 44;
             if (mouseX < gridLeft || mouseX >= gridLeft + 9 * SLOT_SIZE
                 || mouseY < gridTop || mouseY >= gridTop + 4 * SLOT_SIZE) {
-                return super.mouseClicked(mouseX, mouseY, button);
+                return super.mouseClicked(event, doubleClick);
             }
             int col = (int) ((mouseX - gridLeft) / SLOT_SIZE);
             int row = (int) ((mouseY - gridTop) / SLOT_SIZE);
