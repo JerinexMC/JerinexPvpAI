@@ -61,7 +61,7 @@ public class BotUtils {
         // Cobwebs are a setblock resource for BotRinex, never a usable hand item.
         // The setblock/clear command path does not select the cobweb stack, so it remains intact.
         var inventoryForCobwebGuard = bot.getInventory();
-        if (inventoryForCobwebGuard.getMainHandStack().isOf(Items.COBWEB)) {
+        if (bot.getMainHandStack().isOf(Items.COBWEB)) {
             for (int slot = 0; slot < 9; slot++) {
                 if (!inventoryForCobwebGuard.getStack(slot).isEmpty()
                         && !inventoryForCobwebGuard.getStack(slot).isOf(Items.COBWEB)) {
@@ -389,7 +389,7 @@ public class BotUtils {
             // A combat action changing the selected slot takes priority over eating.
             // Stop the use action; never steal selection back to the food slot.
             if (state.eatingSlot >= 0 && state.eatingSlot < 9
-                    && bot.getInventory().selectedSlot != state.eatingSlot) {
+                    && org.stepan1411.pvp_bot.utils.InventoryHelper.getSelectedSlot(bot.getInventory()) != state.eatingSlot) {
                 executeCommand(server, bot, "player " + bot.getName().getString() + " stop");
                 state.isEating = false;
                 state.eatingTicks = 0;
