@@ -3236,7 +3236,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (client.level == null || !isSafeCobwebPos(bot, targetPos)) {
             return;
         }
-        if (!canUseCobwebByConservation(bot, type)) {
+        if (!stunWeb && !canUseCobwebByConservation(bot, type)) {
             return;
         }
 
@@ -3256,11 +3256,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         private boolean isEntityShielding(Player p) {
         if (p == null || !p.isAlive()) return false;
         if (p.isBlocking()) return true;
-        if (p.isUsingItem()) {
-            return p.getMainHandItem().getItem() instanceof ShieldItem
-                || p.getOffhandItem().getItem() instanceof ShieldItem;
-        }
-        return false;
+        return p.isUsingItem() && p.getUseItem().getItem() instanceof ShieldItem;
     }
 
     private void executeCobwebAndGappleRetreat(Minecraft client, Player bot, Player opponent) {
