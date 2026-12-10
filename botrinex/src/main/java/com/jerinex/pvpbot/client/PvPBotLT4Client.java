@@ -936,6 +936,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private boolean queueManualAction(Minecraft client, Player bot, Player opponent, String action, int slot) {
+        requestActionPriority(client);
         manualActionCommands.clear();
         manualActionIndex = 0;
         switch (action) {
@@ -1181,23 +1182,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
             // Eating illusion sound cycle whenever bot holds food
             tickFoodEatingSoundIllusion(client, bot);
-            tickLowHealthGappleHold(client, bot);
-
-            // Automatic best-food equip when bot is at 3 hearts (6.0F) or lower
-            if (!lowHpGappleHoldActive && bot.getHealth() <= 6.0F && lowHpAutoFoodCooldown <= 0
-                && windChargeTechStep == 0 && spearTechStep == 0 && webBubblePhase == 0) {
-                if (!isHoldingFood(bot)) {
-                    int bestFoodSlot = findBestFoodHotbarSlot(bot);
-                    if (bestFoodSlot != -1) {
-                        lowHpAutoFoodCooldown = 12;
-                        sendCommand(client, "player " + botName + " hotbar " + bestFoodSlot);
-                    }
-                }
-            }
 
             tickWindChargeAndSpearTechs(client, bot, botTouchingCobweb);
 
-            if (!lowHpGappleHoldActive && windChargeTechStep == 0 && spearTechStep == 0
+            if (windChargeTechStep == 0 && spearTechStep == 0
                 && webBubblePhase == 0 && elytraRetreatStep == 0) {
                 handleHoldingGappleTechs(client, bot);
             }
@@ -2428,13 +2416,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private boolean startElytraWindChargeRetreat(Minecraft client, Player bot, int elytraSlot, int windSlot) {
+        requestActionPriority(client);
         boolean alreadyWearingElytra = bot.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
         int tempSlot = alreadyWearingElytra ? -1 : findEmptyInventorySlot(bot);
         if (windSlot < 1 || (!alreadyWearingElytra && (tempSlot < 0 || elytraSlot < 0))) return false;
         elytraRetreatSlot = alreadyWearingElytra ? -1 : elytraSlot;
         elytraRetreatTempSlot = tempSlot;
         elytraRetreatWindSlot = windSlot;
-        elytraRetreatFoodSlot = findBestFoodHotbarSlot(bot);
         elytraRetreatTicks = 0;
 
         // Preserve the chest item before equipping an inventory Elytra. If already worn,
@@ -2474,9 +2462,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     sendCommand(client, "player " + botName + " hotbar " + elytraRetreatWindSlot);
                     sendCommand(client, "player " + botName + " use once");
                     sendCommand(client, "player " + botName + " look straight");
-                    if (elytraRetreatFoodSlot > 0) {
-                        sendCommand(client, "player " + botName + " hotbar " + elytraRetreatFoodSlot);
-                    }
                     elytraRetreatStep = 3;
                 }
             }
@@ -2501,7 +2486,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         elytraRetreatSlot = -1;
         elytraRetreatTempSlot = -1;
         elytraRetreatWindSlot = -1;
-        elytraRetreatFoodSlot = -1;
     }
 
     private boolean hasAnyInInventory(Player bot, java.util.function.Predicate<ItemStack> matcher) {
@@ -2515,6 +2499,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void startWindChargeSequence(Minecraft client, Player bot, int wcSlot, int mode) {
+        requestActionPriority(client);
         // One priority action at a time: do not start over a spear, pearl, Elytra,
         // pending wind-charge, or delayed axe sequence.
         if (wcSlot < 1 || windChargeTechStep != 0 || isSpecialActionLocked()) return;
@@ -2533,9 +2518,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void startSpearSequence(Minecraft client, Player bot, int spearHotbar) {
+        requestActionPriority(client);
         if (spearHotbar < 1 || spearTechStep != 0 || isSpecialActionLocked()) return;
         spearTechCooldownRemaining = SPEAR_TECH_COOLDOWN_TICKS;
-        spearReturnFoodSlot = findBestFoodHotbarSlot(bot);
         spearActiveSlot = spearHotbar;
         sendCommand(client, "player " + botName + " hotbar " + spearHotbar);
         sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 10");
@@ -2551,12 +2536,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
         if (pendingWindChargeStep > 0) return;
-
-        if (windChargeHoldGappleTicks > 0 && windChargeTechStep == 0 && spearTechStep == 0) {
-            windChargeHoldGappleTicks--;
-            int food = findBestFoodHotbarSlot(bot);
-            if (food > 0) sendCommand(client, "player " + botName + " hotbar " + food);
-        }
 
         if (windChargeTechStep >= 6 && windChargeTechStep <= 9) {
             if (waitForActionDelay()) return;
@@ -2587,26 +2566,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 windChargeTechStep = 9;
                 actionDelayTicksRemaining = nextActionDelayTicks();
             } else {
-                if (windChargeMode == 1) {
-                    int food = findBestFoodHotbarSlot(bot);
-                    if (food > 0) {
-                        sendCommand(client, "player " + botName + " hotbar " + food);
-                        windChargeHoldGappleTicks = 36;
-                    }
-                }
                 windChargeTechStep = 0; windChargeMode = 0; windChargeHotbarSlot = -1;
                 actionDelayTicksRemaining = 0;
             }
             return;
         }
         if (windChargeTechStep == 4) {
-            if (windChargeMode == 1) {
-                int food = findBestFoodHotbarSlot(bot);
-                if (food > 0) {
-                    sendCommand(client, "player " + botName + " hotbar " + food);
-                    windChargeHoldGappleTicks = 36;
-                }
-            }
             windChargeTechStep = 0; windChargeMode = 0; windChargeHotbarSlot = -1;
             return;
         }
@@ -2647,8 +2612,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     + String.format(Locale.ROOT, "%.1f %.1f", rotation[0], rotation[1]));
             }
             sendCommand(client, "player " + botName + " attack once");
-            if (spearReturnFoodSlot > 0) sendCommand(client, "player " + botName + " hotbar " + spearReturnFoodSlot);
-            spearTechStep = 0; spearActiveSlot = -1; spearReturnFoodSlot = -1;
+            spearTechStep = 0; spearActiveSlot = -1;
             actionDelayTicksRemaining = 0;
             clearSpearAttackSpeed(client);
         }
@@ -2805,14 +2769,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return false;
     }
 
-    private int findBestFoodHotbarSlot(Player bot) {
-        int egapple = findHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.ENCHANTED_GOLDEN_APPLE));
-        if (egapple != -1) return egapple;
-        int gapple = findHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.GOLDEN_APPLE));
-        if (gapple != -1) return gapple;
-        return findHotbarSlot(bot, stack -> !stack.isEmpty() && stack.has(DataComponents.FOOD));
-    }
-
     private boolean handleWebBubbleLogic(Minecraft client, Player bot, Player opponent, boolean botTookDamage) {
         Level level = client.level;
         webBubbleMoveCommand = null;
@@ -2873,21 +2829,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     webBubblePhaseTicks--;
                     if (webBubblePhaseTicks <= 0) {
                         // Do not place webs on the bot or surrounding players.
-                        int foodSlot = findBestFoodHotbarSlot(bot);
-                        if (foodSlot != -1) {
-                            sendCommand(client, "player " + botName + " hotbar " + foodSlot);
-                        }
                         webBubblePhase = 4;
                         webBubblePhaseTicks = 36;
                     }
                     return true;
                 }
                 case 4 -> {
-                    int foodSlot = findBestFoodHotbarSlot(bot);
-                    if (foodSlot != -1) {
-                        sendCommand(client, "player " + botName + " hotbar " + foodSlot);
-                    }
-
                     webBubblePhaseTicks--;
                     if (webBubblePhaseTicks <= 0) {
                         webBubblePhase = 0;
@@ -3524,93 +3471,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (bot.getInventory().getItem(i).isEmpty()) return i;
         }
         return -1;
-    }
-
-    private void restoreLowHealthGappleSlot(Minecraft client, Player bot) {
-        if (lowHpGappleMovedInventorySlot >= 0 && lowHpGappleHotbarIndex >= 0) {
-            sendCommand(client, "item replace entity " + botName + " container."
-                + lowHpGappleMovedInventorySlot + " from entity " + botName + " container."
-                + lowHpGappleHotbarIndex);
-            if (lowHpGappleStorageSlot >= 0) {
-                sendCommand(client, "item replace entity " + botName + " container."
-                    + lowHpGappleHotbarIndex + " from entity " + botName + " container."
-                    + lowHpGappleStorageSlot);
-                sendCommand(client, "item replace entity " + botName + " container."
-                    + lowHpGappleStorageSlot + " with air");
-            } else {
-                sendCommand(client, "item replace entity " + botName + " container."
-                    + lowHpGappleHotbarIndex + " with air");
-            }
-        }
-
-        if (lowHpGappleReturnHotbarIndex >= 0) {
-            sendCommand(client, "player " + botName + " hotbar " + (lowHpGappleReturnHotbarIndex + 1));
-        }
-
-        lowHpGappleHoldActive = false;
-        lowHpGappleHoldTicksRemaining = 0;
-        lowHpGappleReturnHotbarIndex = -1;
-        lowHpGappleMovedInventorySlot = -1;
-        lowHpGappleStorageSlot = -1;
-        lowHpGappleHotbarIndex = -1;
-    }
-
-    private void tickLowHealthGappleHold(Minecraft client, Player bot) {
-        if (lowHpGappleCycleCooldownTicks > 0) lowHpGappleCycleCooldownTicks--;
-
-        Player nearbyOpponent = findLockedOpponent(client, bot);
-        if (nearbyOpponent != null && nearbyOpponent.isAlive() && bot.distanceTo(nearbyOpponent) <= 7.0) {
-            if (lowHpGappleHoldActive) restoreLowHealthGappleSlot(client, bot);
-            return; // in close combat, let the wind-charge/spear escape controller act first.
-        }
-
-        if (lowHpGappleHoldActive) {
-            if (bot.getHealth() > 6.0F || --lowHpGappleHoldTicksRemaining <= 0) {
-                restoreLowHealthGappleSlot(client, bot);
-            }
-            return;
-        }
-
-        if (bot.getHealth() > 6.0F || lowHpGappleCycleCooldownTicks > 0
-            || windChargeTechStep != 0 || spearTechStep != 0 || webBubblePhase != 0
-            || elytraRetreatStep != 0 || blockClimbStep != 0) return;
-
-        int returnSlot = getSelectedHotbarIndex(bot);
-        int gappleHotbarSlot = findHotbarSlot(bot, this::isGoldenApple);
-        int sourceInventorySlot = -1;
-        int storageSlot = -1;
-
-        if (gappleHotbarSlot == -1) {
-            sourceInventorySlot = findInventorySlot(bot, this::isGoldenApple);
-            if (sourceInventorySlot < 9) return;
-            int emptyHotbarIndex = findEmptyHotbarIndex(bot);
-            if (emptyHotbarIndex >= 0) {
-                gappleHotbarSlot = emptyHotbarIndex + 1;
-            } else {
-                storageSlot = findEmptyMainInventorySlot(bot);
-                if (storageSlot < 0) return;
-                int replacementHotbarIndex = returnSlot == 8 ? 7 : 8;
-                sendCommand(client, "item replace entity " + botName + " container." + storageSlot
-                    + " from entity " + botName + " container." + replacementHotbarIndex);
-                sendCommand(client, "item replace entity " + botName + " container."
-                    + replacementHotbarIndex + " with air");
-                gappleHotbarSlot = replacementHotbarIndex + 1;
-            }
-            int destinationIndex = gappleHotbarSlot - 1;
-            sendCommand(client, "item replace entity " + botName + " container." + destinationIndex
-                + " from entity " + botName + " container." + sourceInventorySlot);
-            sendCommand(client, "item replace entity " + botName + " container."
-                + sourceInventorySlot + " with air");
-        }
-
-        lowHpGappleReturnHotbarIndex = returnSlot;
-        lowHpGappleMovedInventorySlot = sourceInventorySlot;
-        lowHpGappleStorageSlot = storageSlot;
-        lowHpGappleHotbarIndex = sourceInventorySlot >= 0 ? gappleHotbarSlot - 1 : -1;
-        sendCommand(client, "player " + botName + " hotbar " + gappleHotbarSlot);
-        lowHpGappleHoldActive = true;
-        lowHpGappleHoldTicksRemaining = 12;
-        lowHpGappleCycleCooldownTicks = 40;
     }
 
     private boolean isBotEatingOrHealing(Player bot) {
@@ -4439,6 +4299,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 }
             }
         }
+    }
+
+    private void requestActionPriority(Minecraft client) {
+        // The server-side PvP bot consumes this tag, cancels an active eat, and
+        // temporarily defers auto-eating before the queued action executes.
+        sendCommand(client, "tag " + botName + " add botrinex_action_priority");
     }
 
     private static void sendCommand(Minecraft client, String commandWithoutSlash) {
