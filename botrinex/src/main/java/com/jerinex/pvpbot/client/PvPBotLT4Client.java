@@ -1673,7 +1673,19 @@ public class PvPBotLT4Client implements ClientModInitializer {
         double bestDistance = Double.MAX_VALUE;
         for (Entity pearl : pearls) {
             Entity owner = getProjectileOwner(pearl);
-            if (owner == null || !owner.getUUID().equals(opponent.getUUID())) continue;
+            boolean ownedByTarget = owner != null && owner.getUUID().equals(opponent.getUUID());
+            if (!ownedByTarget && owner != null) continue;
+
+            // Some projectile implementations do not expose getOwner on the client.
+            // For owner-less pearls, only infer ownership during the launch window:
+            // close to the target and travelling in roughly the direction they are looking.
+            if (!ownedByTarget) {
+                if (pearl.position().distanceToSqr(opponent.position()) > 20.25) continue;
+                Vec3 velocity = pearl.getDeltaMovement();
+                Vec3 look = opponent.getLookAngle();
+                if (velocity.lengthSqr() < 0.01 || velocity.normalize().dot(look.normalize()) < 0.35) continue;
+            }
+
             double distance = pearl.position().distanceToSqr(opponent.position());
             if (distance < bestDistance) {
                 bestDistance = distance;
@@ -1897,7 +1909,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
             Math.max(bot.getZ(), opponent.getZ()) + radius);
         for (Entity charge : client.level.getEntitiesOfClass(Entity.class, search, this::isWindChargeProjectile)) {
             Entity owner = getProjectileOwner(charge);
-            if (owner == null || !owner.getUUID().equals(opponent.getUUID())) continue;
+            boolean ownedByTarget = owner != null && owner.getUUID().equals(opponent.getUUID());
+            if (!ownedByTarget && owner != null) continue;
+            if (!ownedByTarget) {
+                // Fallback for client-side projectile types whose owner is not exposed.
+                // Only accept a newly launched charge close to the locked target and
+                // travelling in the direction the target is facing.
+                if (charge.position().distanceToSqr(opponent.position()) > 20.25) continue;
+                Vec3 velocity = charge.getDeltaMovement();
+                if (velocity.lengthSqr() < 0.01
+                    || velocity.normalize().dot(opponent.getLookAngle().normalize()) < 0.30) continue;
+            }
             if (observedOpponentWindCharges.add(charge.getUUID())) {
                 opponentWindChargeUses++;
                 if (windChargesEnabled && windChargeTechStep == 0 && spearTechStep == 0
@@ -2258,7 +2280,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 windChargeTechStep = 7;
                 actionDelayTicksRemaining = nextActionDelayTicks();
             } else if (windChargeTechStep == 7) {
-                sendCommand(client, "player " + botName + " look down");
+                Player opponent = findLockedOpponent(client, bot);
+                if (opponent != null && opponent.isAlive()) {
+                    // Aim at the ground between the bot and its threat. The blast is
+                    // behind the bot relative to its escape direction, pushing it away.
+                    Vec3 awayFromThreat = bot.position().subtract(opponent.position());
+                    Vec3 flatAway = new Vec3(awayFromThreat.x, 0.0, awayFromThreat.z);
+                    if (flatAway.lengthSqr() < 0.001) flatAway = new Vec3(0, 0, 1);
+                    flatAway = flatAway.normalize();
+                    Vec3 blastPoint = bot.position().subtract(flatAway.scale(1.35)).add(0.0, -0.85, 0.0);
+                    float[] rotation = computeLookYawPitch(bot.getEyePosition(1.0F), blastPoint);
+                    sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s "
+                        + String.format(Locale.ROOT, "%.1f %.1f", rotation[0], rotation[1]));
+                } else {
+                    sendCommand(client, "player " + botName + " look down");
+                }
                 windChargeTechStep = 8;
                 actionDelayTicksRemaining = nextActionDelayTicks();
             } else if (windChargeTechStep == 8) {
