@@ -299,7 +299,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     // User-triggered sequences; one queued command is sent per bot tick.
     private final List<String> manualActionCommands = new ArrayList<>();
     private int manualActionIndex = 0;
-    private int manualActionDelay = 0;
     private boolean manualSpearHoldActive = false;
     private int manualSpearHoldTicks = 0;
     private float manualSpearTargetHealth = -1.0F;
@@ -817,7 +816,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         manualActionCommands.clear();
         manualActionIndex = 0;
-        manualActionDelay = 0;
         Player opponent = findLockedOpponent(client, bot);
         String opponentName = opponent == null ? null : opponent.getName().getString();
 
@@ -827,7 +825,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 int slot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
                 if (slot < 1) return false;
                 manualActionCommands.add("player " + botName + " hotbar " + slot);
-                manualActionCommands.add("player " + botName + " look upon " + opponentName + (RANDOM.nextBoolean() ? " feet" : " chest"));
+                Vec3 aimPoint = RANDOM.nextBoolean()
+                    ? new Vec3(opponent.getX(), opponent.getY() + 0.1, opponent.getZ())
+                    : new Vec3(opponent.getX(), opponent.getY() + 1.0, opponent.getZ());
+                manualActionCommands.add(buildPlayerLookCommand(bot, aimPoint));
                 manualActionCommands.add("player " + botName + " use once");
             }
             case "wcrun" -> {
@@ -840,10 +841,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
             case "slunge" -> {
                 int slot = findOrMoveHotbarSlot(bot, this::isSpearItem, 2);
                 if (slot < 1) return false;
-                String[] looks = {"left", "right", "back", "straight"};
+                int lookChoice = RANDOM.nextInt(4);
+                float lookYaw = bot.getYRot() + switch (lookChoice) {
+                    case 0 -> -20.0F;
+                    case 1 -> 20.0F;
+                    case 2 -> 180.0F;
+                    default -> 0.0F;
+                };
+                float lookPitch = lookChoice == 3 ? -10.0F : 0.0F;
                 manualActionCommands.add("player " + botName + " jump once");
                 manualActionCommands.add("player " + botName + " hotbar " + slot);
-                manualActionCommands.add("player " + botName + " look " + looks[RANDOM.nextInt(looks.length)]);
+                manualActionCommands.add(buildPlayerLookCommand(bot, lookPitch, lookYaw));
                 manualActionCommands.add("attribute " + botName + " minecraft:attack_speed base set 1024");
                 manualActionCommands.add("player " + botName + " attack once");
                 manualActionCommands.add("attribute " + botName + " minecraft:attack_speed base set 4");
@@ -862,9 +870,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             case "paway" -> {
                 int slot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL), 5);
                 if (slot < 1) return false;
-                String[] looks = {"north", "east", "south", "west"};
+                float[] yawOffsets = {0.0F, -20.0F, 20.0F, 180.0F};
+                float lookYaw = bot.getYRot() + yawOffsets[RANDOM.nextInt(yawOffsets.length)];
                 manualActionCommands.add("player " + botName + " hotbar " + slot);
-                manualActionCommands.add("player " + botName + " look " + looks[RANDOM.nextInt(looks.length)]);
+                manualActionCommands.add(buildPlayerLookCommand(bot, -10.0F, lookYaw));
                 manualActionCommands.add("player " + botName + " use once");
             }
             case "pearl" -> {
@@ -878,10 +887,22 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return true;
     }
 
+    private String buildPlayerLookCommand(Player bot, Vec3 target) {
+        Vec3 delta = target.subtract(bot.getEyePosition());
+        double horizontal = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
+        float yaw = (float) (Math.toDegrees(Math.atan2(delta.z, delta.x)) - 90.0);
+        float pitch = (float) -Math.toDegrees(Math.atan2(delta.y, horizontal));
+        return buildPlayerLookCommand(bot, pitch, yaw);
+    }
+
+    private String buildPlayerLookCommand(Player bot, float pitch, float yaw) {
+        return "player " + botName + " look "
+            + String.format(Locale.ROOT, "%.2f %.2f", pitch, yaw);
+    }
+
     private boolean tickManualAction(Minecraft client, Player bot, Player opponent) {
         if (manualActionIndex < manualActionCommands.size()) {
             sendCommand(client, manualActionCommands.get(manualActionIndex++));
-            manualActionDelay = 0;
             return true;
         }
         if (manualSpearHoldActive) {
@@ -891,7 +912,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 && opponent.getHealth() < manualSpearTargetHealth - 0.01F;
             manualSpearHoldTicks--;
             if (targetDamaged || manualSpearHoldTicks <= 0 || !bot.isAlive()) {
-                sendCommand(client, "player " + botName + " use stop");
+                sendCommand(client, "player " + botName + " stop");
                 sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 4");
                 manualSpearHoldActive = false;
                 manualSpearHoldTicks = 0;
