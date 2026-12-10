@@ -1660,7 +1660,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (oppPearl != null) {
             Vec3 pos = oppPearl.position();
             Vec3 vel = oppPearl.getDeltaMovement();
-            for (int t = 0; t < 14; t++) {
+            for (int t = 0; t < 40; t++) {
                 Vec3 nextPos = pos.add(vel);
                 BlockPos bp = BlockPos.containing(nextPos);
                 if (!level.getBlockState(bp).isAir()) {
@@ -1680,7 +1680,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         double dz = to.z - from.z;
         double horiz = Math.hypot(dx, dz);
         float yaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
-        double arcLift = Math.min(0.35, horiz * 0.025);
+        double arcLift = Math.min(0.18, horiz * 0.012);
         float pitch = (float) -Math.toDegrees(Math.atan2(dy + arcLift, Math.max(0.001, horiz)));
         return new float[]{yaw, pitch};
     }
@@ -1741,6 +1741,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (bot == null || opponent == null || !opponent.isAlive()) return false;
         return isHoldingFood(opponent)
             || isOpponentRunningAway(opponent, bot)
+            || pearlReactionTicks >= 0 || pearlSequenceStep > 0
             || opponent.swinging
             || aggressiveOpponents.contains(opponent.getUUID())
             || (bot.hurtTime > 0 && bot.distanceTo(opponent) <= 8.0);
@@ -1944,6 +1945,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (opponent == null || !opponent.isAlive() || client.level == null) return;
         if (windChargeTechStep != 0 || spearTechStep != 0 || elytraRetreatStep != 0
             || pearlSequenceStep != 0 || pearlReactionTicks >= 0) return;
+        if (findOpponentThrownPearl(client.level, opponent) != null) return;
 
         // Preserve the existing Elytra-vs-Elytra counter.
         int elytraSlot = findInventorySlot(bot, stack -> !stack.isEmpty() && stack.is(Items.ELYTRA));
@@ -1955,8 +1957,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && elytraRetreatStep == 0
             && startElytraWindChargeRetreat(client, bot, elytraSlot, windSlot)) return;
 
-        boolean canWind = windChargesEnabled && windSlot > 0 && !hasRoofWithin7Blocks(client.level, bot);
-        boolean canSpear = spearEnabled && spearSlot > 0;
+        boolean canWind = windChargesEnabled && windSlot > 0
+            && windChargeTechCooldownRemaining <= 0 && !hasRoofWithin7Blocks(client.level, bot);
+        boolean canSpear = spearEnabled && spearSlot > 0 && spearTechCooldownRemaining <= 0;
 
         // Low-health escape: if both items exist, make a genuine 50/50 choice.
         if (bot.getHealth() <= 8.0F && bot.distanceTo(opponent) <= 7.0 && (canWind || canSpear)) {
@@ -2685,12 +2688,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (pendingWindChargeStep == 2) {
             int slot = pendingWindChargeSlot != -1
                 ? pendingWindChargeSlot
-                : findHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE));
-            if (slot != -1) {
+                : findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+            if (slot > 0) {
                 sendCommand(client, "player " + botName + " hotbar " + slot);
-                if (!botTouchingCobweb) {
-                    sendCommand(client, "player " + botName + " jump once");
-                }
                 pendingWindChargeStep = 3;
             } else {
                 pendingWindChargeStep = 0;
