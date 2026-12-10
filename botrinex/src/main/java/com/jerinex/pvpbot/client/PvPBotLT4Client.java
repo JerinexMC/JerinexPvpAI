@@ -3050,12 +3050,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 int replacementHotbarIndex = returnSlot == 8 ? 7 : 8;
                 sendCommand(client, "item replace entity " + botName + " container." + storageSlot
                     + " from entity " + botName + " container." + replacementHotbarIndex);
+                sendCommand(client, "item replace entity " + botName + " container."
+                    + replacementHotbarIndex + " with air");
                 gappleHotbarSlot = replacementHotbarIndex + 1;
             }
 
             int destinationIndex = gappleHotbarSlot - 1;
             sendCommand(client, "item replace entity " + botName + " container." + destinationIndex
                 + " from entity " + botName + " container." + sourceInventorySlot);
+            sendCommand(client, "item replace entity " + botName + " container."
+                + sourceInventorySlot + " with air");
         }
 
         lowHpGappleReturnHotbarIndex = returnSlot;
