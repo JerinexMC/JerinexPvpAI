@@ -1186,8 +1186,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
                         executeCob(client, bot, opponent, landingPos, CobwebType.PREDICT_JUMP);
                     }
                 }
-                boolean opponentPressuring = opponent.swinging || opponent.hurtTime > 0
-                    || aggressiveOpponents.contains(opponent.getUUID()) || predictDistance <= 5.0;
+                boolean opponentPressuring = opponent.swinging || opponent.isSprinting()
+                    || opponent.hurtTime > 0 || bot.hurtTime > 0
+                    || aggressiveOpponents.contains(opponent.getUUID());
                 if (!healWebAttemptedThisJump && isBotEatingOrHealing(bot) && opponentPressuring && !opponent.onGround()
                     && predictDistance >= 1.0 && predictDistance <= 4.0) {
                     healWebAttemptedThisJump = true;
@@ -2941,9 +2942,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 return;
             }
         }
+
+        // No sword available: select an empty slot so the shield is used with a fist.
         for (int i = 0; i < 9; i++) {
-            ItemStack stack = bot.getInventory().getItem(i);
-            if (!stack.isEmpty() && (stack.getItem() instanceof AxeItem || stack.is(ItemTags.AXES))) {
+            if (bot.getInventory().getItem(i).isEmpty()) {
                 sendCommand(client, "player " + botName + " hotbar " + (i + 1));
                 return;
             }
@@ -3733,6 +3735,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
         }
 
+        if (opponent == null || !opponent.getUUID().equals(shieldObservedOpponentUuid)) {
+            wasOpponentSwingingAtShield = false;
+        }
         boolean opponentSwinging = opponent != null && opponent.isAlive() && opponent.swinging;
         boolean freshSwingAtShield = opponentSwinging && !wasOpponentSwingingAtShield
             && bot.distanceTo(opponent) <= 3.7 && isGenerallyFacing(opponent, bot);
@@ -3764,12 +3769,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (opponent == null || !opponent.isAlive()) {
             wasOpponentShielding = false;
             shieldObservedOpponentUuid = null;
+            shieldBreakAttackDelay = -1;
+            stunWebPlaceDelay = -1;
             return;
         }
 
         if (!opponent.getUUID().equals(shieldObservedOpponentUuid)) {
             shieldObservedOpponentUuid = opponent.getUUID();
             wasOpponentShielding = false;
+            shieldBreakAttackDelay = -1;
+            stunWebPlaceDelay = -1;
         }
 
         boolean hasShield = opponentHasShield(opponent);
