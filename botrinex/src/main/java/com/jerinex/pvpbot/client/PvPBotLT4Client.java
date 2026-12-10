@@ -1276,9 +1276,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 }
             }
 
-            boolean webPriorityLock = false;
 
-            if (!webPriorityLock && headWebbingEnabled && oppTookDamage
+            if (headWebbingEnabled && oppTookDamage
                 && headWebbingCooldownRemaining <= 0 && cobwebCooldownTicks <= 0
                 && opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 4.0
                 && !isHoldingFood(bot) && getEffectiveCobwebCount(bot) > 0
@@ -1286,7 +1285,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 tryHeadWebbing(client, bot, opponent);
             }
 
-            if (!webPriorityLock && opponent != null && opponent.isAlive()
+            if (opponent != null && opponent.isAlive()
                 && closeCobwebCooldownTicks <= 0 && getEffectiveCobwebCount(bot) > 0) {
                 double dist = bot.distanceTo(opponent);
                 if (opponent.getHealth() <= 10.0F && dist >= 1.5 && dist <= 4.5) {
@@ -1296,7 +1295,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
 
             // Close-range (2-4 blocks) opponent on cobweb -> 30% chance to cobweb opp without overwriting existing cobweb
-            if (!webPriorityLock && opponent != null && opponent.isAlive() && oppTouchingCobweb && closeCobwebCooldownTicks <= 0 && getEffectiveCobwebCount(bot) > 0) {
+            if (opponent != null && opponent.isAlive() && oppTouchingCobweb && closeCobwebCooldownTicks <= 0 && getEffectiveCobwebCount(bot) > 0) {
                 double dist = bot.distanceTo(opponent);
                 if (dist >= 2.0 && dist <= 4.0) {
                     closeCobwebCooldownTicks = 20;
@@ -1319,17 +1318,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
             handleIdleOpponentJump(client, bot, opponent);
 
             // Spin around opponent (no jump continuous)
-            if (!webPriorityLock) {
+            {
                 handleSpinAroundOpponent(client, bot, opponent);
             }
 
             // Step backward if surrounded by cobwebs until not surrounded
-            if (!webPriorityLock) {
+            {
                 handleSurroundBackwardStep(client, bot);
             }
 
             // Upgraded aggro
-            if (!webPriorityLock) {
+            {
                 if (aggroEnabled) {
                     handleUpgradedAggro(client, bot, opponent, oppTouchingCobweb);
                 } else if (aggroActiveTicks > 0) {
@@ -1338,15 +1337,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
 
             // Dodgeweb setting
-            if (!webPriorityLock && dodgeWebEnabled) {
+            if (dodgeWebEnabled) {
                 handleDodgeWeb(client, bot, botTookDamage);
             }
 
             // Ankles / jukes + random WASD movement
-            if (!webPriorityLock && anklesEnabled) {
+            if (anklesEnabled) {
                 handleAnklesAndJukes(client, bot, opponent, botTookDamage);
             }
-            if (!webPriorityLock) {
+            {
                 handleRandomWasdMovement(client, bot);
             }
 
@@ -1378,7 +1377,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
 
             // Detect opponent jumping toward bot for predicted jump cobweb
-            if (!webPriorityLock && cobwebEnabled && getEffectiveCobwebCount(bot) > 0 && opponent != null && opponent.isAlive()) {
+            if (cobwebEnabled && getEffectiveCobwebCount(bot) > 0 && opponent != null && opponent.isAlive()) {
                 if (opponent.onGround()) {
                     predictWebAttemptedThisJump = false;
                     healWebAttemptedThisJump = false;
