@@ -768,7 +768,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (offensiveWindChargeCooldownTicks > 0) offensiveWindChargeCooldownTicks--;
             if (emergencyWindChargeCooldownTicks > 0) emergencyWindChargeCooldownTicks--;
             if (helmetAxeCooldownTicks > 0) helmetAxeCooldownTicks--;
-            if (helmetAxeAttackDelayTicks > 0) helmetAxeAttackDelayTicks--;
             if (lowHpAutoFoodCooldown > 0) lowHpAutoFoodCooldown--;
             if (aggroCooldownTicks > 0) aggroCooldownTicks--;
             if (aggroJumpCooldownTicks > 0) aggroJumpCooldownTicks--;
@@ -1898,7 +1897,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void tickHelmetBrokenCombat(Minecraft client, Player bot, Player opponent) {
         if (helmetAxeAttackDelayTicks > 0) {
-            if (helmetAxeAttackDelayTicks == 1) {
+            helmetAxeAttackDelayTicks--;
+            if (helmetAxeAttackDelayTicks == 0) {
                 sendCommand(client, "player " + botName + " attack once");
                 if (opponent != null && opponent.isAlive()) triggerStrafe(opponent);
                 helmetAxeCooldownTicks = randomRange(5, 9);
@@ -1978,7 +1978,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Player opponent = findLockedOpponent(client, bot);
         if (opponent == null || !opponent.isAlive() || client.level == null) return;
         if (windChargeTechStep != 0 || spearTechStep != 0 || pendingWindChargeStep != 0
-            || elytraRetreatStep != 0 || pearlSequenceStep != 0 || pearlReactionTicks >= 0 || botPearlInFlight) return;
+            || elytraRetreatStep != 0 || pearlSequenceStep != 0 || pearlReactionTicks >= 0
+            || botPearlInFlight || helmetAxeAttackDelayTicks > 0) return;
         if (findOpponentThrownPearl(client.level, opponent) != null) return;
 
         // Preserve the existing Elytra-vs-Elytra counter.
