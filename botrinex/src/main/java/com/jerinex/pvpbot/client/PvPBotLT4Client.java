@@ -106,7 +106,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     // Hitselect state
 
     // Headwebbing & pressure plate trap
-    private static final int HEADWEBBING_COOLDOWN_TICKS = 60;
+    private static final int HEADWEBBING_COOLDOWN_TICKS = 100;
     private int headWebbingCooldownRemaining= 0;
     private int pressurePlateTrapCooldown= 0;
     private boolean sneakingForHeadweb= false;
@@ -126,6 +126,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static final int WINDCHARGE_TECH_COOLDOWN_TICKS = 80;
     private static final int SPEAR_TECH_COOLDOWN_TICKS = 80;
     private int windChargeTechCooldownRemaining= 0;
+    private int offensiveWindChargeCooldownTicks = 0;
+    private int retreatWindChargeStep = 0;
+    private int retreatWindChargeSlot = -1;
+    private int opponentWindChargeEstimate = 8;
     private int spearTechCooldownRemaining= 0;
     private int lowHpAutoFoodCooldown= 0;
     private int lowHpGappleCycleCooldownTicks= 0;
@@ -741,6 +745,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (webBubbleCooldownRemaining > 0) webBubbleCooldownRemaining--;
             if (windChargeTechCooldownRemaining > 0) windChargeTechCooldownRemaining--;
             if (spearTechCooldownRemaining > 0) spearTechCooldownRemaining--;
+            if (offensiveWindChargeCooldownTicks > 0) offensiveWindChargeCooldownTicks--;
             if (pearlAggroCooldownTicks > 0) pearlAggroCooldownTicks--;
             if (lowHpAutoFoodCooldown > 0) lowHpAutoFoodCooldown--;
             if (aggroCooldownTicks > 0) aggroCooldownTicks--;
@@ -802,10 +807,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
             tickWindChargeAndSpearTechs(client, bot, botTouchingCobweb);
 
-            if (isHoldingGoldenApple(bot) && !lowHpGappleHoldActive
-                && windChargeTechStep == 0 && spearTechStep == 0 && webBubblePhase == 0) {
+            if (!lowHpGappleHoldActive && windChargeTechStep == 0 && spearTechStep == 0 && webBubblePhase == 0) {
                 handleHoldingGappleTechs(client, bot);
             }
+            tickCombatWindChargeAndRetreat(client, bot, opponent);
 
             handleAutomaticFoodBuffs(client, bot);
             scanBotInventoryCobwebs(bot);
@@ -908,7 +913,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 && opponent != null && opponent.isAlive()
                 && bot.distanceTo(opponent) <= 4.0
                 && !isHoldingFood(bot)
-                && getEffectiveCobwebCount(bot) > 0) {
+                && getEffectiveCobwebCount(bot) > 0
+                && RANDOM.nextFloat() < (opponent.getHealth() <= 10.0F ? 0.65F : 0.25F)) {
                 tryHeadWebbing(client, bot, opponent);
             }
 
@@ -917,7 +923,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 double dist = bot.distanceTo(opponent);
                 if (opponent.getHealth() <= 8.0F && dist >= 2.0 && dist <= 4.0) {
                     closeCobwebCooldownTicks = 26;
-                    if (RANDOM.nextFloat() < 0.60F) {
+                    float webChance = opponent.getHealth() <= 10.0F ? 0.85F : 0.60F;
+                    if (RANDOM.nextFloat() < webChance) {
                         tryPlaceLowHpInsideCobweb(client, bot, opponent);
                     }
                 }
@@ -1563,13 +1570,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private int findPearlHotbarSlot(Player bot) {
-        for (int i = 0; i < 9; i++) {
-            ItemStack st = bot.getInventory().getItem(i);
-            if (!st.isEmpty() && st.is(Items.ENDER_PEARL) && st.getCount() > 0) {
-                return i + 1;
-            }
-        }
-        return -1;
+        return findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL) && stack.getCount() > 0, 8);
     }
 
     private void consumeOnePearlFromInventory(Player bot) {
@@ -1697,10 +1698,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && (wcSlot != -1 || hasAnyInInventory(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE)))
             && !hasRoofWithin7Blocks(client.level, bot);
 
-        int spearHotbar = findOrMoveHotbarSlot(bot, this::isSpearWithLunge, 2);
+        int spearHotbar = findOrMoveHotbarSlot(bot, this::isSpearItem, 2);
         boolean canSpear = spearEnabled
             && spearTechCooldownRemaining <= 0
-            && (spearHotbar != -1 || hasAnyInInventory(bot, this::isSpearWithLunge));
+            && opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 6.0
+            && opponent.getHealth() <= 10.0F
+            && spearHotbar != -1;
 
         if (!canWindCharge && !canSpear) {
             return;
@@ -2124,9 +2127,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         BlockState existingState = level.getBlockState(targetFloorPos);
-        if (existingState.is(Blocks.COBWEB) || existingState.getBlock().getDescriptionId().contains("pressure_plate")) {
+        if (existingState.getBlock().getDescriptionId().contains("pressure_plate")) {
             return;
         }
+        // A feet cobweb is the block this trap is meant to replace.
         if (level.getBlockState(targetFloorPos.below()).isAir()) {
             return;
         }
@@ -2144,7 +2148,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         if (!existingState.isAir()) {
-            sendCommand(client, "playsound minecraft:block.stone.break block @a " + targetFloorPos.getX() + " " + targetFloorPos.getY() + " " + targetFloorPos.getZ() + " 1.0 1.0");
+            sendCommand(client, "playsound minecraft:block.cobweb.break block @a " + targetFloorPos.getX() + " " + targetFloorPos.getY() + " " + targetFloorPos.getZ() + " 1.0 1.0");
             sendCommand(client, "setblock " + targetFloorPos.getX() + " " + targetFloorPos.getY() + " " + targetFloorPos.getZ() + " minecraft:air replace");
         }
         sendCommand(client, "setblock " + targetFloorPos.getX() + " " + targetFloorPos.getY() + " " + targetFloorPos.getZ() + " " + plateId + " replace");
@@ -2241,7 +2245,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 || !isGroundWebReplaceable(level.getBlockState(candidate.above()))) {
                 continue;
             }
-            if (!hasWallOrCeilingSupport(level, candidate)) {
+            // A solid floor is valid support for a ground web; wall/ceiling support is not required.
+            if (level.getBlockState(candidate.below()).isAir()
+                && !hasWallOrCeilingSupport(level, candidate)) {
                 continue;
             }
             return candidate;
@@ -3513,7 +3519,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (!critEnabled || opponent == null || !opponent.isAlive() || !bot.onGround()) return;
         double distance = bot.distanceTo(opponent);
         if (distance < 5.0 || distance > 6.0) return;
-        float chance = opponent.getHealth() <= 8.0F ? 0.45F : 0.20F;
+        float chance = opponent.getHealth() <= 10.0F ? 0.75F : 0.20F;
         if (isHoldingFood(opponent) || isOpponentRunningAway(opponent, bot)) chance = Math.max(chance, 0.35F);
         if (RANDOM.nextFloat() < chance) sendCommand(client, "player " + botName + " jump once");
     }
