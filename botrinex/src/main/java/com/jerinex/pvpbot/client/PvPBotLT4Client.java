@@ -2202,15 +2202,70 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private int findOrMoveHotbarSlot(Player bot, java.util.function.Predicate<ItemStack> matcher, int preferredHotbarIndex) {
+        if (bot == null || matcher == null) return -1;
         for (int i = 0; i < 9; i++) {
             if (matcher.test(bot.getInventory().getItem(i))) return i + 1;
         }
+
+        int source = -1;
         for (int i = 9; i < bot.getInventory().getContainerSize(); i++) {
-            ItemStack stack = bot.getInventory().getItem(i);
-            if (!matcher.test(stack)) continue;
-            ItemStack displaced = bot.getInventory().getItem(preferredHotbarIndex);
-            bot.getInventory().setItem(preferredHotbarIndex, stack);
-            bot.getInventory().setItem(i, displaced);
+            if (matcher.test(bot.getInventory().getItem(i))) { source = i; break; }
+        }
+        if (source < 0) return -1;
+
+        int destination = -1;
+        if (preferredHotbarIndex >= 0 && preferredHotbarIndex < 9
+            && bot.getInventory().getItem(preferredHotbarIndex).isEmpty()) {
+            destination = preferredHotbarIndex;
+        } else {
+            for (int i = 0; i < 9; i++) {
+                if (bot.getInventory().getItem(i).isEmpty()) { destination = i; break; }
+            }
+        }
+
+        Minecraft client = Minecraft.getInstance();
+        ItemStack moving = bot.getInventory().getItem(source).copy();
+        if (destination >= 0) {
+            sendCommand(client, "item replace entity " + botName + " container." + destination
+                + " from entity " + botName + " container." + source);
+            sendCommand(client, "item replace entity " + botName + " container." + source + " with air");
+            bot.getInventory().setItem(destination, moving);
+            bot.getInventory().setItem(source, ItemStack.EMPTY);
+            return destination + 1;
+        }
+
+        // Full hotbar: use an empty main-inventory slot as a temporary buffer so the
+        // displaced item is preserved instead of being overwritten.
+        int temp = -1;
+        for (int i = 9; i < 36; i++) {
+            if (bot.getInventory().getItem(i).isEmpty()) { temp = i; break; }
+        }
+        if (temp >= 0 && preferredHotbarIndex >= 0 && preferredHotbarIndex < 9) {
+            ItemStack displaced = bot.getInventory().getItem(preferredHotbarIndex).copy();
+            sendCommand(client, "item replace entity " + botName + " container." + temp
+                + " from entity " + botName + " container." + preferredHotbarIndex);
+            sendCommand(client, "item replace entity " + botName + " container." + preferredHotbarIndex
+                + " from entity " + botName + " container." + source);
+            sendCommand(client, "item replace entity " + botName + " container." + source
+                + " from entity " + botName + " container." + temp);
+            sendCommand(client, "item replace entity " + botName + " container." + temp + " with air");
+            bot.getInventory().setItem(preferredHotbarIndex, moving);
+            bot.getInventory().setItem(source, displaced);
+            return preferredHotbarIndex + 1;
+        }
+
+        // Last safe fallback: use an empty offhand as a temporary buffer.
+        if (bot.getOffhandItem().isEmpty() && preferredHotbarIndex >= 0 && preferredHotbarIndex < 9) {
+            ItemStack displaced = bot.getInventory().getItem(preferredHotbarIndex).copy();
+            sendCommand(client, "item replace entity " + botName + " weapon.offhand from entity "
+                + botName + " container." + preferredHotbarIndex);
+            sendCommand(client, "item replace entity " + botName + " container." + preferredHotbarIndex
+                + " from entity " + botName + " container." + source);
+            sendCommand(client, "item replace entity " + botName + " container." + source
+                + " from entity " + botName + " weapon.offhand");
+            sendCommand(client, "item replace entity " + botName + " weapon.offhand with air");
+            bot.getInventory().setItem(preferredHotbarIndex, moving);
+            bot.getInventory().setItem(source, displaced);
             return preferredHotbarIndex + 1;
         }
         return -1;
