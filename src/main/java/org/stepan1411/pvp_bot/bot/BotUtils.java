@@ -52,8 +52,22 @@ public class BotUtils {
     public static void removeState(String botName) {
         botStates.remove(botName);
     }
-    
-    
+
+    /**
+     * Stops an in-progress eat before a BotRinex special action takes control.
+     * BotTicker skips the rest of BotUtils while the action-priority tag is present.
+     */
+    public static void cancelEatingForActionPriority(ServerPlayerEntity bot, MinecraftServer server) {
+        BotState state = getState(bot.getName().getString());
+        if (!state.isEating) return;
+
+        executeCommand(server, bot, "player " + bot.getName().getString() + " stop");
+        state.isEating = false;
+        state.eatingTicks = 0;
+        state.eatingSlot = -1;
+        state.eatCooldown = Math.max(state.eatCooldown, 2);
+    }
+
     public static void update(ServerPlayerEntity bot, MinecraftServer server) {
         BotSettings settings = BotSettings.get();
         BotState state = getState(bot.getName().getString());
