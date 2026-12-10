@@ -917,7 +917,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
 
             // Headwebbed opponent interactions
-            if (!webBubbleActiveThisTick && oppHeadWebbed && opponent != null && opponent.isAlive()) {
+            if (oppHeadWebbed && opponent != null && opponent.isAlive()) {
                 double oppDist = bot.distanceTo(opponent);
                 if (oppDist <= 3.2) {
                     String oppName = opponent.getName().getString();
@@ -925,7 +925,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 }
                 sneakingForHeadweb = true;
                 sendCommand(client, "player " + botName + " sneak");
-                if (oppDist <= 4.0) tryHeadwebPressurePlateTrap(client, bot, opponent);
+                if (!webBubbleActiveThisTick && oppDist <= 4.0) tryHeadwebPressurePlateTrap(client, bot, opponent);
             } else if (sneakingForHeadweb) {
                 sneakingForHeadweb = false;
                 sendCommand(client, "player " + botName + " unsneak");
@@ -2428,53 +2428,39 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void tryHeadwebPressurePlateTrap(Minecraft client, Player bot, Player opponent) {
         Level level = client.level;
-        if (level == null || opponent == null || !opponent.isAlive()) return;
-        if (pressurePlateTrapCooldown > 0) return;
-        if (bot.distanceTo(opponent) > 4.0) return;
+        if (level == null || opponent == null || !opponent.isAlive()
+            || pressurePlateTrapCooldown > 0 || bot.distanceTo(opponent) > 4.0) return;
 
-        int plateInvSlot = findPressurePlateInventorySlot(bot);
-        if (plateInvSlot == -1) return;
+        BlockPos feet = opponent.blockPosition();
+        BlockPos target = null;
+        if (level.getBlockState(feet.below()).isSolidRender()) target = feet;
+        else if (level.getBlockState(feet).isAir() && level.getBlockState(feet.below(2)).isSolidRender()) target = feet.below();
+        if (target == null || !level.getBlockState(target.below()).isSolidRender()) return;
 
-        BlockPos oppFeet = opponent.blockPosition();
-        BlockPos targetFloorPos = null;
-
-        if (!level.getBlockState(oppFeet.below()).isAir() && level.getBlockState(oppFeet.below()).isSolidRender()) {
-            targetFloorPos = oppFeet;
-        } else if (level.getBlockState(oppFeet).isAir() && !level.getBlockState(oppFeet.below(2)).isAir()) {
-            targetFloorPos = oppFeet.below();
-        } else if (!level.getBlockState(oppFeet.below()).isAir()) {
-            targetFloorPos = oppFeet;
-        }
-
-        if (targetFloorPos == null) {
-            return;
-        }
-
-        BlockState existingState = level.getBlockState(targetFloorPos);
-        if (existingState.getBlock().getDescriptionId().contains("pressure_plate")) return;
-        if (!existingState.isAir() && !existingState.is(Blocks.COBWEB)) return;
-        if (level.getBlockState(targetFloorPos.below()).isAir()) {
-            return;
-        }
-
-        ItemStack plateStack = bot.getInventory().getItem(plateInvSlot);
-        String plateId = BuiltInRegistries.BLOCK.getKey(
-            ((net.minecraft.world.item.BlockItem) plateStack.getItem()).getBlock()
-        ).toString();
+        BlockState existing = level.getBlockState(target);
+        if (existing.getBlock().getDescriptionId().contains("pressure_plate")) return;
+        if (!existing.isAir() && !existing.is(Blocks.COBWEB)) return;
 
         pressurePlateTrapCooldown = 80;
-        plateStack.shrink(1);
-
-        if (plateInvSlot >= 0 && plateInvSlot < 9) {
-            sendCommand(client, "player " + botName + " hotbar " + (plateInvSlot + 1));
+        String x = Integer.toString(target.getX()), y = Integer.toString(target.getY()), z = Integer.toString(target.getZ());
+        if (!existing.isAir()) {
+            sendCommand(client, "playsound minecraft:block.cobweb.break block @a " + x + " " + y + " " + z + " 1.0 1.0");
+            sendCommand(client, "setblock " + x + " " + y + " " + z + " minecraft:air replace");
         }
-
-        if (!existingState.isAir()) {
-            sendCommand(client, "playsound minecraft:block.stone.break block @a " + targetFloorPos.getX() + " " + targetFloorPos.getY() + " " + targetFloorPos.getZ() + " 1.0 1.0");
-            sendCommand(client, "setblock " + targetFloorPos.getX() + " " + targetFloorPos.getY() + " " + targetFloorPos.getZ() + " minecraft:air replace");
+        // Try each registered pressure plate. The first matching item fills the air cell;
+        // subsequent entries cannot overwrite it. The matching item is then consumed.
+        for (net.minecraft.world.item.Item item : BuiltInRegistries.ITEM) {
+            Identifier key = BuiltInRegistries.ITEM.getKey(item);
+            if (key == null || !key.getPath().endsWith("_pressure_plate")) continue;
+            String id = key.toString();
+            sendCommand(client, "execute if block " + x + " " + y + " " + z
+                + " minecraft:air if items entity " + botName + " container.* " + id
+                + " run setblock " + x + " " + y + " " + z + " " + id + " replace");
+            sendCommand(client, "execute if block " + x + " " + y + " " + z + " " + id
+                + " run clear " + botName + " " + id + " 1");
+            sendCommand(client, "execute if block " + x + " " + y + " " + z + " " + id
+                + " run playsound minecraft:block.wood.place block @a " + x + " " + y + " " + z + " 1.0 1.0");
         }
-        sendCommand(client, "setblock " + targetFloorPos.getX() + " " + targetFloorPos.getY() + " " + targetFloorPos.getZ() + " " + plateId + " replace");
-        sendCommand(client, "playsound minecraft:block.wood.place block @a " + targetFloorPos.getX() + " " + targetFloorPos.getY() + " " + targetFloorPos.getZ() + " 1.0 1.0");
         equipPreferredShieldWeapon(client, bot);
     }
 
@@ -3170,19 +3156,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private boolean placeOpponentCobweb(
-        Minecraft client,
-        Player bot,
-        Player opponent,
-        BlockPos pos,
-        boolean requireSupport,
-        boolean bypassCooldown,
-        boolean allowCloseRange
+        Minecraft client, Player bot, Player opponent, BlockPos pos,
+        boolean requireSupport, boolean bypassCooldown, boolean allowCloseRange
     ) {
         boolean inRange = isInCobwebRange(bot, opponent);
         if (client == null || client.level == null || bot == null || opponent == null
-            || !opponent.isAlive() || pos == null || !inRange
-            || !isSafeCobwebPos(bot, pos) || getEffectiveCobwebCount(bot) <= 0
-            || (!bypassCooldown && cobwebCooldownTicks > 0)) return false;
+            || !opponent.isAlive() || pos == null || !inRange || !isSafeCobwebPos(bot, pos)
+            || getEffectiveCobwebCount(bot) <= 0 || (!bypassCooldown && cobwebCooldownTicks > 0)) return false;
         if (lockedOpponentUuid != null && !lockedOpponentUuid.equals(opponent.getUUID())) return false;
 
         Level level = client.level;
@@ -3191,30 +3171,29 @@ public class PvPBotLT4Client implements ClientModInitializer {
             || !isGroundWebReplaceable(level.getBlockState(pos.above()))) return false;
         if (requireSupport && !hasWallOrCeilingSupport(level, pos)) return false;
 
-        // A ground web is intentionally below an airborne opponent, so validate the
-        // horizontal landing column rather than requiring current body-box overlap.
-        double targetDx = (pos.getX() + 0.5) - opponent.getX();
-        double targetDz = (pos.getZ() + 0.5) - opponent.getZ();
-        if ((targetDx * targetDx + targetDz * targetDz) > 4.0) return false;
+        double dx = (pos.getX() + 0.5) - opponent.getX();
+        double dz = (pos.getZ() + 0.5) - opponent.getZ();
+        if (dx * dx + dz * dz > 4.0) return false;
         AABB placementBox = new AABB(pos);
         for (Player nearby : level.players()) {
             if (nearby == bot || nearby == opponent || !nearby.isAlive()) continue;
             if (placementBox.intersects(nearby.getBoundingBox())) return false;
         }
 
-        // setblock bypasses vanilla item use, so explicitly consume one inventory item.
-        if (consumeOneCobweb(bot) == -1) return false;
         cobwebCooldownTicks = 40;
-
-        // Carpet's look argument order is pitch then yaw; positive pitch looks slightly down.
-        float cobPitch = Math.max(8.0F, Math.min(20.0F, bot.getXRot() + 8.0F));
+        float pitch = Math.max(8.0F, Math.min(20.0F, bot.getXRot() + 8.0F));
         sendCommand(client, "player " + botName + " look "
-            + String.format(Locale.ROOT, "%.1f %.1f", cobPitch, bot.getYRot()));
-        // "keep" only places into air; it cannot overwrite a block at the target.
-        sendCommand(client, "setblock " + pos.getX() + " " + pos.getY() + " " + pos.getZ()
+            + String.format(Locale.ROOT, "%.1f %.1f", pitch, bot.getYRot()));
+        String x = Integer.toString(pos.getX()), y = Integer.toString(pos.getY()), z = Integer.toString(pos.getZ());
+        sendCommand(client, "execute if items entity " + botName
+            + " container.* minecraft:cobweb run setblock " + x + " " + y + " " + z
             + " minecraft:cobweb keep");
-        sendCommand(client, "playsound minecraft:block.cobweb.place block @a "
-            + pos.getX() + " " + pos.getY() + " " + pos.getZ() + " 1.0 1.0");
+        sendCommand(client, "execute if block " + x + " " + y + " " + z
+            + " minecraft:cobweb run clear " + botName + " minecraft:cobweb 1");
+        sendCommand(client, "execute if block " + x + " " + y + " " + z
+            + " minecraft:cobweb run playsound minecraft:block.cobweb.place block @a "
+            + x + " " + y + " " + z + " 1.0 1.0");
+        consumeOneCobweb(bot);
         return true;
     }
 
@@ -3419,36 +3398,24 @@ public class PvPBotLT4Client implements ClientModInitializer {
         int total = 0;
         for (int i = 0; i < bot.getInventory().getContainerSize(); i++) {
             ItemStack stack = bot.getInventory().getItem(i);
-            if (!stack.isEmpty() && stack.is(Items.COBWEB) && stack.getCount() > 0) {
-                total += stack.getCount();
-            }
+            if (!stack.isEmpty() && stack.is(Items.COBWEB) && stack.getCount() > 0) total += stack.getCount();
         }
-        return total;
+        // Remote Carpet players may not expose every inventory slot to the client.
+        // The server-side items check on the placement command is authoritative.
+        return total > 0 ? total : 1;
     }
 
     private int consumeOneCobweb(Player bot) {
-        if (bot == null || getEffectiveCobwebCount(bot) <= 0) {
-            return -1;
-        }
-
-        for (int i = 0; i < 9; i++) {
+        if (bot == null) return -1;
+        for (int i = 0; i < bot.getInventory().getContainerSize(); i++) {
             ItemStack stack = bot.getInventory().getItem(i);
             if (!stack.isEmpty() && stack.is(Items.COBWEB) && stack.getCount() > 0) {
                 stack.shrink(1);
                 scanBotInventoryCobwebs(bot);
-                return i + 1;
+                return i < 9 ? i + 1 : 1;
             }
         }
-
-        for (int i = 9; i < bot.getInventory().getContainerSize(); i++) {
-            ItemStack stack = bot.getInventory().getItem(i);
-            if (!stack.isEmpty() && stack.is(Items.COBWEB) && stack.getCount() > 0) {
-                stack.shrink(1);
-                scanBotInventoryCobwebs(bot);
-                return 1;
-            }
-        }
-        return -1;
+        return 1;
     }
 
     private int findHotbarSlot(Player bot, java.util.function.Predicate<ItemStack> matcher) {
