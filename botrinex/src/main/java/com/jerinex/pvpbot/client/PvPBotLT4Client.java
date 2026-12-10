@@ -1653,8 +1653,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         Entity opponentPearl = findOpponentThrownPearl(level, opponent);
         if (opponentPearl == null) return;
-        // Health advantage commits; if bot is not healthier, it still chases half the time.
-        if (bot.getHealth() <= opponent.getHealth() && RANDOM.nextFloat() >= 0.50F) return;
+        // If the target commits to a pearl, always evaluate the chase. The bot's
+        // health should not randomly cancel the only reaction to that reposition.
 
         int pearlSlot = findOrMoveHotbarSlot(bot,
             stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL), 5);
@@ -1673,7 +1673,19 @@ public class PvPBotLT4Client implements ClientModInitializer {
         double bestDistance = Double.MAX_VALUE;
         for (Entity pearl : pearls) {
             Entity owner = getProjectileOwner(pearl);
-            if (owner == null || !owner.getUUID().equals(opponent.getUUID())) continue;
+            boolean ownedByTarget = owner != null && owner.getUUID().equals(opponent.getUUID());
+            if (!ownedByTarget && owner != null) continue;
+
+            // Some projectile implementations do not expose getOwner on the client.
+            // For owner-less pearls, only infer ownership during the launch window:
+            // close to the target and travelling in roughly the direction they are looking.
+            if (!ownedByTarget) {
+                if (pearl.position().distanceToSqr(opponent.position()) > 20.25) continue;
+                Vec3 velocity = pearl.getDeltaMovement();
+                Vec3 look = opponent.getLookAngle();
+                if (velocity.lengthSqr() < 0.01 || velocity.normalize().dot(look.normalize()) < 0.35) continue;
+            }
+
             double distance = pearl.position().distanceToSqr(opponent.position());
             if (distance < bestDistance) {
                 bestDistance = distance;
@@ -1897,13 +1909,23 @@ public class PvPBotLT4Client implements ClientModInitializer {
             Math.max(bot.getZ(), opponent.getZ()) + radius);
         for (Entity charge : client.level.getEntitiesOfClass(Entity.class, search, this::isWindChargeProjectile)) {
             Entity owner = getProjectileOwner(charge);
-            if (owner == null || !owner.getUUID().equals(opponent.getUUID())) continue;
+            boolean ownedByTarget = owner != null && owner.getUUID().equals(opponent.getUUID());
+            if (!ownedByTarget && owner != null) continue;
+            if (!ownedByTarget) {
+                // Fallback for client-side projectile types whose owner is not exposed.
+                // Only accept a newly launched charge close to the locked target and
+                // travelling in the direction the target is facing.
+                if (charge.position().distanceToSqr(opponent.position()) > 20.25) continue;
+                Vec3 velocity = charge.getDeltaMovement();
+                if (velocity.lengthSqr() < 0.01
+                    || velocity.normalize().dot(opponent.getLookAngle().normalize()) < 0.30) continue;
+            }
             if (observedOpponentWindCharges.add(charge.getUUID())) {
                 opponentWindChargeUses++;
                 if (windChargesEnabled && windChargeTechStep == 0 && spearTechStep == 0
                     && pendingWindChargeStep == 0 && pearlSequenceStep == 0 && pearlReactionTicks < 0
                     && !botPearlInFlight && helmetAxeAttackDelayTicks == 0 && elytraRetreatStep == 0
-                    && emergencyWindChargeCooldownTicks <= 0 && RANDOM.nextFloat() < 0.50F) {
+                    && emergencyWindChargeCooldownTicks <= 0) {
                     int slot = findOrMoveHotbarSlot(bot,
                         stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
                     if (slot > 0) {
@@ -1925,8 +1947,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean closeOrWebbed = distance <= 2.0 || opponentWebbed;
         boolean helmetEmergency = isBotMissingHelmetWithOtherArmor(bot)
             && (bot.getHealth() <= 8.0F || distance <= 2.0);
-        if ((closeOrWebbed || helmetEmergency) && emergencyWindChargeCooldownTicks <= 0
-            && RANDOM.nextFloat() < 0.25F) {
+        if ((closeOrWebbed || helmetEmergency) && emergencyWindChargeCooldownTicks <= 0) {
             int slot = findOrMoveHotbarSlot(bot,
                 stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
             if (slot > 0) {
@@ -1940,7 +1961,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         int count = countItem(bot, Items.WIND_CHARGE);
         // Keep the last charge for an escape unless the opponent has already spent one.
         if (count <= 1 && opponentWindChargeUses <= botOffensiveWindChargeUses) return;
-        if (RANDOM.nextFloat() >= 0.50F) return;
         int slot = findOrMoveHotbarSlot(bot,
             stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
         if (slot > 0) startWindChargeSequence(client, bot, slot, 2);
@@ -2074,8 +2094,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
         double opponentHorizontalSpeed = opponent.getDeltaMovement().horizontalDistance();
         boolean opponentHoldingSpear = isSpearItem(opponent.getMainHandItem())
             || isSpearItem(opponent.getOffhandItem());
-        boolean opponentLungeSpike = !newSpearCounterTarget && opponentHorizontalSpeed >= 0.8
-            && opponentHorizontalSpeed - previousOpponentHorizontalSpeed >= 0.30;
+        boolean opponentUsingSpear = opponent.isUsingItem() && isSpearItem(opponent.getUseItem());
+        // Client-side velocity snapshots can miss the first/only lunge tick. Accept
+        // the actual spear-use state, or a sprinting burst with a much lower threshold.
+        boolean opponentLungeSpike = opponentUsingSpear
+            || (opponent.isSprinting() && opponentHorizontalSpeed >= 0.28
+                && (!newSpearCounterTarget
+                    ? opponentHorizontalSpeed - previousOpponentHorizontalSpeed >= 0.08
+                    : opponentHorizontalSpeed >= 0.45));
         previousOpponentHorizontalSpeed = opponentHorizontalSpeed;
         if (canSpear && opponentHoldingSpear && opponentLungeSpike) {
             startSpearSequence(client, bot, spearSlot);
@@ -2254,7 +2280,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 windChargeTechStep = 7;
                 actionDelayTicksRemaining = nextActionDelayTicks();
             } else if (windChargeTechStep == 7) {
-                sendCommand(client, "player " + botName + " look down");
+                Player opponent = findLockedOpponent(client, bot);
+                if (opponent != null && opponent.isAlive()) {
+                    // Aim at the ground between the bot and its threat. The blast is
+                    // behind the bot relative to its escape direction, pushing it away.
+                    Vec3 awayFromThreat = bot.position().subtract(opponent.position());
+                    Vec3 flatAway = new Vec3(awayFromThreat.x, 0.0, awayFromThreat.z);
+                    if (flatAway.lengthSqr() < 0.001) flatAway = new Vec3(0, 0, 1);
+                    flatAway = flatAway.normalize();
+                    Vec3 blastPoint = bot.position().subtract(flatAway.scale(1.35)).add(0.0, -0.85, 0.0);
+                    float[] rotation = computeLookYawPitch(bot.getEyePosition(1.0F), blastPoint);
+                    sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s "
+                        + String.format(Locale.ROOT, "%.1f %.1f", rotation[0], rotation[1]));
+                } else {
+                    sendCommand(client, "player " + botName + " look down");
+                }
                 windChargeTechStep = 8;
                 actionDelayTicksRemaining = nextActionDelayTicks();
             } else if (windChargeTechStep == 8) {
@@ -2981,6 +3021,25 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 
+    private boolean isBotHeadWebbed(Level level, Player bot) {
+        if (level == null || bot == null) return false;
+        AABB box = bot.getBoundingBox();
+        // Check the upper part of the player's hitbox, not the feet/body. This
+        // distinguishes a true head-web from merely touching a floor web.
+        double headY = Math.max(box.minY, box.maxY - 0.20);
+        int minX = (int) Math.floor(box.minX + 0.02);
+        int maxX = (int) Math.floor(box.maxX - 0.02);
+        int minZ = (int) Math.floor(box.minZ + 0.02);
+        int maxZ = (int) Math.floor(box.maxZ - 0.02);
+        int y = (int) Math.floor(headY);
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                if (level.getBlockState(new BlockPos(x, y, z)).is(Blocks.COBWEB)) return true;
+            }
+        }
+        return false;
+    }
+
     private boolean isEntityTouchingAnyCobweb(Level level, Player entity) {
         if (level == null || entity == null) return false;
         AABB box = entity.getBoundingBox().inflate(0.15);
@@ -3387,6 +3446,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean inRange = isInCobwebRange(bot, opponent);
         if (client == null || client.level == null || bot == null || opponent == null
             || !opponent.isAlive() || pos == null || !inRange || !isSafeCobwebPos(bot, pos)
+            || isHoldingFood(bot) || isBotHeadWebbed(client.level, bot)
+            || !bot.hasLineOfSight(opponent)
             || getEffectiveCobwebCount(bot) <= 0 || (!bypassCooldown && cobwebCooldownTicks > 0)) return false;
         if (lockedOpponentUuid != null && !lockedOpponentUuid.equals(opponent.getUUID())) return false;
 
@@ -3406,9 +3467,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         cobwebCooldownTicks = 40;
-        float pitch = Math.max(8.0F, Math.min(20.0F, bot.getXRot() + 8.0F));
-        sendCommand(client, "player " + botName + " look "
-            + String.format(Locale.ROOT, "%.1f %.1f", pitch, bot.getYRot()));
+        // The bot must have a clear view and not be eating/head-webbed before this
+        // server-side placement is issued, just like a real player attempting the web.
         String x = Integer.toString(pos.getX()), y = Integer.toString(pos.getY()), z = Integer.toString(pos.getZ());
         sendCommand(client, "execute if items entity " + botName
             + " container.* minecraft:cobweb run setblock " + x + " " + y + " " + z
@@ -3418,7 +3478,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         sendCommand(client, "execute if block " + x + " " + y + " " + z
             + " minecraft:cobweb run playsound minecraft:block.cobweb.place block @a "
             + x + " " + y + " " + z + " 1.0 1.0");
-        consumeOneCobweb(bot);
+        // The server-side clear above consumes the web. Do not shrink the client's
+        // mirrored fake-player inventory locally; it can be stale for remote bots.
         botPlacedCobwebBlocks.add(pos.immutable());
         botCobwebsPlacedAgainstOpponent++;
         return true;
