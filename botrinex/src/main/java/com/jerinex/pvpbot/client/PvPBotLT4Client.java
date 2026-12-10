@@ -1653,8 +1653,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         Entity opponentPearl = findOpponentThrownPearl(level, opponent);
         if (opponentPearl == null) return;
-        // Health advantage commits; if bot is not healthier, it still chases half the time.
-        if (bot.getHealth() <= opponent.getHealth() && RANDOM.nextFloat() >= 0.50F) return;
+        // If the target commits to a pearl, always evaluate the chase. The bot's
+        // health should not randomly cancel the only reaction to that reposition.
 
         int pearlSlot = findOrMoveHotbarSlot(bot,
             stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL), 5);
@@ -1903,7 +1903,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 if (windChargesEnabled && windChargeTechStep == 0 && spearTechStep == 0
                     && pendingWindChargeStep == 0 && pearlSequenceStep == 0 && pearlReactionTicks < 0
                     && !botPearlInFlight && helmetAxeAttackDelayTicks == 0 && elytraRetreatStep == 0
-                    && emergencyWindChargeCooldownTicks <= 0 && RANDOM.nextFloat() < 0.50F) {
+                    && emergencyWindChargeCooldownTicks <= 0) {
                     int slot = findOrMoveHotbarSlot(bot,
                         stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
                     if (slot > 0) {
@@ -1925,8 +1925,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean closeOrWebbed = distance <= 2.0 || opponentWebbed;
         boolean helmetEmergency = isBotMissingHelmetWithOtherArmor(bot)
             && (bot.getHealth() <= 8.0F || distance <= 2.0);
-        if ((closeOrWebbed || helmetEmergency) && emergencyWindChargeCooldownTicks <= 0
-            && RANDOM.nextFloat() < 0.25F) {
+        if ((closeOrWebbed || helmetEmergency) && emergencyWindChargeCooldownTicks <= 0) {
             int slot = findOrMoveHotbarSlot(bot,
                 stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
             if (slot > 0) {
@@ -1940,7 +1939,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         int count = countItem(bot, Items.WIND_CHARGE);
         // Keep the last charge for an escape unless the opponent has already spent one.
         if (count <= 1 && opponentWindChargeUses <= botOffensiveWindChargeUses) return;
-        if (RANDOM.nextFloat() >= 0.50F) return;
         int slot = findOrMoveHotbarSlot(bot,
             stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
         if (slot > 0) startWindChargeSequence(client, bot, slot, 2);
@@ -2074,8 +2072,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
         double opponentHorizontalSpeed = opponent.getDeltaMovement().horizontalDistance();
         boolean opponentHoldingSpear = isSpearItem(opponent.getMainHandItem())
             || isSpearItem(opponent.getOffhandItem());
-        boolean opponentLungeSpike = !newSpearCounterTarget && opponentHorizontalSpeed >= 0.8
-            && opponentHorizontalSpeed - previousOpponentHorizontalSpeed >= 0.30;
+        boolean opponentUsingSpear = opponent.isUsingItem() && isSpearItem(opponent.getUseItem());
+        // Client-side velocity snapshots can miss the first/only lunge tick. Accept
+        // the actual spear-use state, or a sprinting burst with a much lower threshold.
+        boolean opponentLungeSpike = opponentUsingSpear
+            || (opponent.isSprinting() && opponentHorizontalSpeed >= 0.28
+                && (!newSpearCounterTarget
+                    ? opponentHorizontalSpeed - previousOpponentHorizontalSpeed >= 0.08
+                    : opponentHorizontalSpeed >= 0.45));
         previousOpponentHorizontalSpeed = opponentHorizontalSpeed;
         if (canSpear && opponentHoldingSpear && opponentLungeSpike) {
             startSpearSequence(client, bot, spearSlot);
@@ -3406,9 +3410,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         cobwebCooldownTicks = 40;
-        float pitch = Math.max(8.0F, Math.min(20.0F, bot.getXRot() + 8.0F));
-        sendCommand(client, "player " + botName + " look "
-            + String.format(Locale.ROOT, "%.1f %.1f", pitch, bot.getYRot()));
+        // setblock does not use the fake player's crosshair. Keeping the bot's
+        // current rotation avoids breaking combat aim and works while head-webbed.
         String x = Integer.toString(pos.getX()), y = Integer.toString(pos.getY()), z = Integer.toString(pos.getZ());
         sendCommand(client, "execute if items entity " + botName
             + " container.* minecraft:cobweb run setblock " + x + " " + y + " " + z
@@ -3418,7 +3421,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         sendCommand(client, "execute if block " + x + " " + y + " " + z
             + " minecraft:cobweb run playsound minecraft:block.cobweb.place block @a "
             + x + " " + y + " " + z + " 1.0 1.0");
-        consumeOneCobweb(bot);
+        // The server-side clear above consumes the web. Do not shrink the client's
+        // mirrored fake-player inventory locally; it can be stale for remote bots.
         botPlacedCobwebBlocks.add(pos.immutable());
         botCobwebsPlacedAgainstOpponent++;
         return true;
@@ -3426,28 +3430,40 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void executeCob(Minecraft client, Player bot, Player opponent, BlockPos targetPos, CobwebType type) {
         boolean stunWeb = type == CobwebType.STUNWEB;
-        if (!cobwebEnabled || (!stunWeb && cobwebCooldownTicks > 0)) {
-            return;
-        }
-        if (getEffectiveCobwebCount(bot) <= 0 || opponent == null || !opponent.isAlive()) {
-            return;
-        }
-        if (!isInCobwebRange(bot, opponent) || client.level == null || targetPos == null) {
-            return;
-        }
-        if (!stunWeb && !canUseCobwebByConservation(bot, type)) {
+        if (!cobwebEnabled || (!stunWeb && cobwebCooldownTicks > 0)
+            || client == null || client.level == null || bot == null
+            || opponent == null || !opponent.isAlive()
+            || getEffectiveCobwebCount(bot) <= 0 || !isInCobwebRange(bot, opponent)
+            || targetPos == null || (!stunWeb && !canUseCobwebByConservation(bot, type))) {
             return;
         }
 
-        BlockPos groundPos = resolveGroundWebPos(client.level, targetPos);
-        if (groundPos == null || !isSafeCobwebPos(bot, groundPos)
-            || !isGroundWebReplaceable(client.level.getBlockState(groundPos))
-            || !isGroundWebReplaceable(client.level.getBlockState(groundPos.above()))) {
-            return;
+        // Placement is a server-side setblock operation, not a right-click. Do not
+        // require the bot to hold the web, face the target, or have line of sight.
+        // Try the requested cell first, then nearby cells around the target. This
+        // also gives the bot a valid placement when its own head is inside a web.
+        List<BlockPos> candidates = new ArrayList<>();
+        candidates.add(targetPos);
+        for (int yOffset : new int[]{0, -1, 1}) {
+            for (int radius = 0; radius <= 1; radius++) {
+                for (int dx = -radius; dx <= radius; dx++) {
+                    for (int dz = -radius; dz <= radius; dz++) {
+                        if (Math.abs(dx) != radius && Math.abs(dz) != radius) continue;
+                        candidates.add(targetPos.offset(dx, yOffset, dz));
+                    }
+                }
+            }
         }
 
-        // STUNWEB may bypass the ordinary 40-tick COB cooldown, but never range/support checks.
-        placeOpponentCobweb(client, bot, opponent, groundPos, false, stunWeb, false);
+        for (BlockPos candidate : candidates) {
+            BlockPos groundPos = resolveGroundWebPos(client.level, candidate);
+            if (groundPos == null || !isSafeCobwebPos(bot, groundPos)
+                || !isGroundWebReplaceable(client.level.getBlockState(groundPos))
+                || !isGroundWebReplaceable(client.level.getBlockState(groundPos.above()))) continue;
+
+            // STUNWEB may bypass the ordinary cooldown, but not inventory or safety checks.
+            if (placeOpponentCobweb(client, bot, opponent, groundPos, false, stunWeb, false)) return;
+        }
     }
 
     private void trackOpponentCobwebPlacements(Minecraft client, Player opponent) {
