@@ -1965,8 +1965,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        if (pearlAggroCooldownTicks > 0 || hasElytraMaceAndFireworks(bot)
-            || botPearlInFlight || isSpecialActionLocked()) return;
+        if (pearlAggroCooldownTicks > 0 || botPearlInFlight || isSpecialActionLocked()) return;
 
         Entity opponentPearl = findOpponentThrownPearl(level, opponent);
         if (opponentPearl == null) return;
