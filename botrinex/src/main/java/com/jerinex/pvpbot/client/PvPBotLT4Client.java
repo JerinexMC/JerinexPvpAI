@@ -163,7 +163,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int windChargeBumpHitCount = 0;
     private int windChargeBumpHitThreshold = 10;
     private int windChargeBumpCooldownTicks = 0;
-    private boolean wasOpponentEatingFood = false;
+    private boolean wasOpponentFoodChaseEligible = false;
     private boolean wasOpponentLunging = false;
     private int pendingFoodChaseTicks = -1;
     private int pendingLungeChaseTicks = -1;
@@ -435,7 +435,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         windChargeBumpHitCount = 0;
         windChargeBumpHitThreshold = randomRange(8, 15);
         windChargeBumpCooldownTicks = 0;
-        wasOpponentEatingFood = false;
+        wasOpponentFoodChaseEligible = false;
         wasOpponentLunging = false;
         pendingFoodChaseTicks = -1;
         pendingLungeChaseTicks = -1;
@@ -2477,11 +2477,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void updateOpponentChaseTriggers(Player bot, Player opponent, boolean botTouchingCobweb) {
         boolean opponentEating = opponent != null && opponent.isAlive()
             && opponent.isUsingItem() && isHoldingFood(opponent);
-        if (opponentEating && !wasOpponentEatingFood && !botTouchingCobweb
-            && !isHoldingFood(bot) && bot.distanceTo(opponent) <= 15.0) {
-            pendingFoodChaseTicks = randomRange(5, 10);
+        boolean foodChaseEligible = opponentEating && !botTouchingCobweb
+            && !isHoldingFood(bot) && bot.distanceTo(opponent) <= 15.0;
+        if (foodChaseEligible && !wasOpponentFoodChaseEligible) {
+            pendingFoodChaseTicks = randomRange(6, 11);
         }
-        wasOpponentEatingFood = opponentEating;
+        wasOpponentFoodChaseEligible = foodChaseEligible;
 
         boolean opponentLunging = false;
         if (opponent != null && opponent.isAlive() && opponent.getHealth() <= 14.0F) {
@@ -2493,7 +2494,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             opponentLunging = spearUse || (opponent.isSprinting() && movingAway && motion.length() > 0.25);
         }
         if (opponentLunging && !wasOpponentLunging && !botTouchingCobweb) {
-            pendingLungeChaseTicks = randomRange(5, 10);
+            pendingLungeChaseTicks = randomRange(6, 11);
         }
         wasOpponentLunging = opponentLunging;
     }
