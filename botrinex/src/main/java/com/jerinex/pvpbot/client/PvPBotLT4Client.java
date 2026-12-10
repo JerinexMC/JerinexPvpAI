@@ -2530,30 +2530,30 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (target == null || !level.getBlockState(target.below()).isSolidRender()) return;
 
         BlockState existing = level.getBlockState(target);
-        if (existing.getBlock().getDescriptionId().contains("pressure_plate")) return;
-        if (!existing.is(Blocks.COBWEB)) return;
+        if (existing.getBlock().getDescriptionId().contains("pressure_plate") || !existing.is(Blocks.COBWEB)) return;
 
         pressurePlateTrapCooldown = 80;
         String x = Integer.toString(target.getX()), y = Integer.toString(target.getY()), z = Integer.toString(target.getZ());
-        if (!existing.isAir()) {
-            sendCommand(client, "playsound minecraft:block.cobweb.break block @a " + x + " " + y + " " + z + " 1.0 1.0");
-            sendCommand(client, "setblock " + x + " " + y + " " + z + " minecraft:air replace");
-        }
-        // Try each registered pressure plate. The first matching item fills the air cell;
-        // subsequent entries cannot overwrite it. The matching item is then consumed.
+        // Only break the feet web if the bot actually owns a pressure plate.
+        // Each command is conditional, so an absent plate never leaves a hole.
         for (net.minecraft.world.item.Item item : BuiltInRegistries.ITEM) {
             Identifier key = BuiltInRegistries.ITEM.getKey(item);
             if (key == null || !key.getPath().endsWith("_pressure_plate")) continue;
             String id = key.toString();
             sendCommand(client, "execute if block " + x + " " + y + " " + z
+                + " minecraft:cobweb if items entity " + botName + " container.* " + id
+                + " run setblock " + x + " " + y + " " + z + " minecraft:air replace");
+            sendCommand(client, "execute if block " + x + " " + y + " " + z
                 + " minecraft:air if items entity " + botName + " container.* " + id
                 + " run setblock " + x + " " + y + " " + z + " " + id + " replace");
             sendCommand(client, "execute if block " + x + " " + y + " " + z + " " + id
                 + " run clear " + botName + " " + id + " 1");
+            sendCommand(client, "execute if block " + x + " " + y + " " + z + " minecraft:air"
+                + " run playsound minecraft:block.cobweb.break block @a " + x + " " + y + " " + z + " 1.0 1.0");
             sendCommand(client, "execute if block " + x + " " + y + " " + z + " " + id
                 + " run playsound minecraft:block.wood.place block @a " + x + " " + y + " " + z + " 1.0 1.0");
         }
-        equipPreferredShieldWeapon(client, bot);
+        if (!isSpecialActionLocked()) equipPreferredShieldWeapon(client, bot);
     }
 
     private int findPressurePlateInventorySlot(Player bot) {
