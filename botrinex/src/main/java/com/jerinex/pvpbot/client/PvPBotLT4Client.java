@@ -901,6 +901,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (bot == null || !bot.isAlive()) return false;
         if (pendingManualAction != null || manualActionIndex < manualActionCommands.size() || manualSpearHoldActive) return false;
         if (!List.of("wcbump", "wcrun", "slunge", "shold", "paway", "pearl").contains(action)) return false;
+        if ((action.equals("wcrun") || action.equals("slunge")) && client.level != null
+            && isEntityTouchingAnyCobweb(client.level, bot)) return false;
         if (action.equals("wcbump")) {
             Player opponent = findLockedOpponent(client, bot);
             if (opponent == null || !opponent.isAlive()) return false;
@@ -916,6 +918,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private boolean queueManualAction(Minecraft client, Player bot, Player opponent, String action, int slot) {
+        if ((action.equals("wcrun") || action.equals("slunge")) && client.level != null
+            && isEntityTouchingAnyCobweb(client.level, bot)) return false;
         manualActionCommands.clear();
         manualActionIndex = 0;
         switch (action) {
@@ -2492,6 +2496,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // One priority action at a time: do not start over a spear, pearl, Elytra,
         // pending wind-charge, or delayed axe sequence.
         if (wcSlot < 1 || windChargeTechStep != 0 || isSpecialActionLocked()) return;
+        if ((mode == 1 || mode == 3) && client.level != null
+            && isEntityTouchingAnyCobweb(client.level, bot)) return;
         requestActionPriority(client);
         windChargeMode = mode;
         windChargeHotbarSlot = wcSlot;
@@ -2509,6 +2515,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void startSpearSequence(Minecraft client, Player bot, int spearHotbar) {
         if (spearHotbar < 1 || spearTechStep != 0 || isSpecialActionLocked()) return;
+        if (client.level != null && isEntityTouchingAnyCobweb(client.level, bot)) return;
         requestActionPriority(client);
         spearTechCooldownRemaining = SPEAR_TECH_COOLDOWN_TICKS;
         spearActiveSlot = spearHotbar;
