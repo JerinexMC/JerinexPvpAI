@@ -3331,27 +3331,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private Player detectBotHitOpponent(Minecraft client, Player bot, Player lockedOpponent, boolean botTouchingCobweb) {
-        if (botTouchingCobweb || client.level == null || (clientTicks - lastBotSwingTick) <= 1) {
+        if (botTouchingCobweb || client.level == null || (clientTicks - lastBotSwingTick) <= 1
+            || lockedOpponent == null || !lockedOpponent.isAlive() || isBotEntity(lockedOpponent)) {
             return null;
         }
 
-        if (lockedOpponent != null && lockedOpponent.isAlive() && !isBotEntity(lockedOpponent)) {
-            boolean freshHurt = isFreshOpponentHurtEvent(lockedOpponent);
-            if (freshHurt && bot.distanceTo(lockedOpponent) <= 3.85) {
-                lastBotSwingTick = clientTicks;
-                return lockedOpponent;
-            }
-        }
-
-        for (Player candidate : client.level.getEntitiesOfClass(
-            Player.class,
-            bot.getBoundingBox().inflate(3.75),
-            other -> other != bot && other.isAlive() && !isBotEntity(other)
-        )) {
-            if (isFreshOpponentHurtEvent(candidate)) {
-                lastBotSwingTick = clientTicks;
-                return candidate;
-            }
+        // Track only the locked target so one opponent's hurtTime cannot be counted repeatedly
+        // while the fallback scan switches between different nearby players.
+        boolean freshHurt = isFreshOpponentHurtEvent(lockedOpponent);
+        if (freshHurt && bot.distanceTo(lockedOpponent) <= 3.85) {
+            lastBotSwingTick = clientTicks;
+            return lockedOpponent;
         }
         return null;
     }
@@ -3738,15 +3728,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (opponent == null || !opponent.getUUID().equals(shieldObservedOpponentUuid)) {
             wasOpponentSwingingAtShield = false;
         }
-        boolean opponentSwinging = opponent != null && opponent.isAlive() && opponent.swinging;
-        boolean freshSwingAtShield = opponentSwinging && !wasOpponentSwingingAtShield
-            && bot.distanceTo(opponent) <= 3.7 && isGenerallyFacing(opponent, bot);
-        wasOpponentSwingingAtShield = opponentSwinging;
-
         boolean blockingNow = botForcedShieldActive || isEntityShielding(bot);
+        boolean shieldWasUp = wasBotBlocking || blockingNow;
+        boolean opponentSwinging = opponent != null && opponent.isAlive() && opponent.swinging;
+        boolean freshSwingAtShield = shieldWasUp && opponentSwinging && !wasOpponentSwingingAtShield
+            && bot.distanceTo(opponent) <= 3.7 && isGenerallyFacing(opponent, bot);
+        wasOpponentSwingingAtShield = shieldWasUp && opponentSwinging;
+
         boolean opponentCloseAndFacing = opponent != null && opponent.isAlive()
             && bot.distanceTo(opponent) <= 3.7 && isGenerallyFacing(opponent, bot);
-        boolean shieldWasUp = wasBotBlocking || blockingNow;
 
         if (shieldWasUp && botHasShield(bot) && opponentCloseAndFacing
             && (botTookDamage || freshSwingAtShield) && shieldPunishCooldownTicks <= 0) {
