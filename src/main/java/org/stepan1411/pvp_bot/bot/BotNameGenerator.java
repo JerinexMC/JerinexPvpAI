@@ -216,7 +216,8 @@ public class BotNameGenerator {
         "JulioRrr",
         "karpion32",
         "Kazuki_Bw",
-        "LeoTheBigBird"
+        "LeoTheBigBird",
+        "NA", "KamQd", "astivez", "zivahlol", "JsK3", "_rax", "DogTM", "MeowMeowJavaIV", "qLimited", "josps"
     };
 
     static {
