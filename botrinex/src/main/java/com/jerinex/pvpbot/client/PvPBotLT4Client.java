@@ -1703,25 +1703,24 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && !hasRoofWithin7Blocks(client.level, bot);
 
         int spearHotbar = findOrMoveHotbarSlot(bot, this::isSpearItem, 2);
-        boolean canSpear = spearEnabled
-            && spearTechCooldownRemaining <= 0
-            && opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 6.0
-            && opponent.getHealth() <= 10.0F
-            && spearHotbar != -1;
+        boolean canSpear = spearEnabled && spearTechCooldownRemaining <= 0 && spearHotbar != -1;
 
         if (!canWindCharge && !canSpear) {
             return;
         }
 
         if (canWindCharge && canSpear) {
-            if (RANDOM.nextFloat() < 0.85F) {
+            boolean lowOpponentInRange = opponent != null && opponent.isAlive()
+                && bot.distanceTo(opponent) <= 6.0 && opponent.getHealth() <= 10.0F;
+            float spearChance = lowOpponentInRange ? 0.85F : 0.50F;
+            if (RANDOM.nextFloat() < spearChance) {
                 startSpearSequence(client, bot, spearHotbar);
             } else {
                 startWindChargeSequence(client, bot, wcSlot, false);
             }
         } else if (canWindCharge) {
             startWindChargeSequence(client, bot, wcSlot != -1 ? wcSlot : 2, false);
-        } else if (RANDOM.nextFloat() < 0.85F) {
+        } else {
             startSpearSequence(client, bot, spearHotbar);
         }
     }
@@ -1753,7 +1752,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             } else {
                 sendCommand(client, "player " + botName + " use once");
                 int food = findBestFoodHotbarSlot(bot);
-                if (food > 0) sendCommand(client, "player " + botName + " hotbar " + food);
+                if (food > 0) {
+                    sendCommand(client, "player " + botName + " hotbar " + food);
+                    sendCommand(client, "player " + botName + " use continuous");
+                }
                 retreatWindChargeStep = 0;
                 retreatWindChargeSlot = -1;
                 retreatWindChargeCooldownTicks = 100;
