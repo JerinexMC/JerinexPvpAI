@@ -76,7 +76,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static boolean anklesEnabled = true;
     private static boolean jumpCopyEnabled = true;
     private static boolean headWebbingEnabled = true;
-    private static final boolean webBubbleEnabled = false;
     private static boolean windChargesEnabled = true;
     private static boolean spearEnabled = true;
     private static boolean pearlAggroEnabled = true;
@@ -123,11 +122,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private float prevOpponentHealth= -1.0F;
 
     // WebBubble state
-    private static final int WEBBUBBLE_COOLDOWN_TICKS = 200;
-    private int webBubbleCooldownRemaining= 0;
-    private int webBubblePhase= 0;
-    private int webBubblePhaseTicks= 0;
-    private BlockPos webBubbleTargetBlock= null;
 
     // Eating sound illusion state
     private int foodEatSoundTicks= 0;
@@ -405,10 +399,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             sendCommand(client, "player " + botName + " unsneak");
         }
         sneakingForHeadweb = false;
-        webBubbleCooldownRemaining = 0;
-        webBubblePhase = 0;
-        webBubblePhaseTicks = 0;
-        webBubbleTargetBlock = null;
         foodEatSoundTicks = 0;
         windChargeTechCooldownRemaining = 0;
         spearTechCooldownRemaining = 0;
@@ -1272,7 +1262,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             // Spacing cobweb delay: 3 ticks after bot gets hit under heavy low-HP trade
             if (cobwebDelayTicks > 0) {
                 cobwebDelayTicks--;
-                if (cobwebDelayTicks == 0 && webBubblePhase == 0) {
+                if (cobwebDelayTicks == 0) {
                     executeCobwebAndGappleRetreat(client, bot, opponent);
                 }
             }
@@ -1630,7 +1620,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         applyMoveCommand(client, null, false);
     }
 
-    private String webBubbleMoveCommand= null;
     private String randomWasdDir= null;
 
     private void applyMoveCommand(Minecraft client, String moveDirOrNull, boolean forwardSpeedCap7127) {
@@ -1662,7 +1651,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void stopBotMove(Minecraft client) {
-        webBubbleMoveCommand = null;
         randomWasdDir = null;
         if (forwardSpeed7127Active) {
             forwardSpeed7127Active = false;
@@ -2910,113 +2898,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return false;
     }
 
-    private boolean handleWebBubbleLogic(Minecraft client, Player bot, Player opponent, boolean botTookDamage) {
-        Level level = client.level;
-        webBubbleMoveCommand = null;
-        if (level == null) return false;
-
-        if (webBubblePhase > 0) {
-            switch (webBubblePhase) {
-                case 1 -> {
-                    webBubblePhaseTicks--;
-                    if (webBubbleTargetBlock == null) {
-                        webBubblePhase = 0;
-                        return false;
-                    }
-                    double targetX = webBubbleTargetBlock.getX() + 0.5;
-                    double targetZ = webBubbleTargetBlock.getZ() + 0.5;
-                    double dx = targetX - bot.getX();
-                    double dz = targetZ - bot.getZ();
-                    double horizDist = Math.hypot(dx, dz);
-
-                    if (horizDist <= 0.16) {
-                        webBubblePhase = 2;
-                        webBubblePhaseTicks = 2;
-                        return true;
-                    }
-
-                    if (webBubblePhaseTicks <= 0) {
-                        webBubblePhase = 0;
-                        webBubbleTargetBlock = null;
-                        return false;
-                    }
-
-                    float yawRad = (float) Math.toRadians(bot.getYRot());
-                    double forwardX = -Math.sin(yawRad);
-                    double forwardZ = Math.cos(yawRad);
-                    double rightX = Math.cos(yawRad);
-                    double rightZ = Math.sin(yawRad);
-
-                    double forwardDot = dx * forwardX + dz * forwardZ;
-                    double rightDot = dx * rightX + dz * rightZ;
-
-                    if (Math.abs(forwardDot) >= Math.abs(rightDot)) {
-                        webBubbleMoveCommand = forwardDot > 0 ? "move forward" : (rightDot >= 0 ? "move right" : "move left");
-                    } else {
-                        webBubbleMoveCommand = rightDot > 0 ? "move right" : "move left";
-                    }
-                    return true;
-                }
-                case 2 -> {
-                    webBubblePhaseTicks--;
-                    if (webBubblePhaseTicks <= 0) {
-                        // Self-webbing is disabled: COB tech may only target the locked opponent.
-                        webBubblePhase = 3;
-                        webBubblePhaseTicks = randomRange(2, 4);
-                    }
-                    return true;
-                }
-                case 3 -> {
-                    webBubblePhaseTicks--;
-                    if (webBubblePhaseTicks <= 0) {
-                        // Do not place webs on the bot or surrounding players.
-                        webBubblePhase = 4;
-                        webBubblePhaseTicks = 36;
-                    }
-                    return true;
-                }
-                case 4 -> {
-                    webBubblePhaseTicks--;
-                    if (webBubblePhaseTicks <= 0) {
-                        webBubblePhase = 0;
-                        webBubbleTargetBlock = null;
-                        return false;
-                    }
-                    return true;
-                }
-            }
-        }
-
-        if (!webBubbleEnabled || webBubbleCooldownRemaining > 0) {
-            return false;
-        }
-        if (getEffectiveCobwebCount(bot) <= 0) {
-            return false;
-        }
-        if (bot.getHealth() > 6.0F) {
-            return false;
-        }
-
-        float triggerChance = 0.35F;
-        if (opponent != null && opponent.isAlive() && isOpponentMissingHelmetWithOtherArmor(opponent)) {
-            triggerChance = 0.60F;
-        }
-
-        if (botTookDamage || RANDOM.nextInt(15) == 0) {
-            webBubbleCooldownRemaining = WEBBUBBLE_COOLDOWN_TICKS;
-            if (RANDOM.nextFloat() < triggerChance) {
-                BlockPos bestSpot = findBestWebBubbleSpot(level, bot);
-                if (bestSpot != null) {
-                    webBubbleTargetBlock = bestSpot;
-                    webBubblePhase = 1;
-                    webBubblePhaseTicks = 20;
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
     private boolean isOpponentMissingHelmetWithOtherArmor(Player opponent) {
         if (opponent == null) return false;
         boolean noHelmet = opponent.getItemBySlot(EquipmentSlot.HEAD).isEmpty();
@@ -3024,40 +2905,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             || !opponent.getItemBySlot(EquipmentSlot.LEGS).isEmpty()
             || !opponent.getItemBySlot(EquipmentSlot.FEET).isEmpty();
         return noHelmet && hasOtherArmor;
-    }
-
-    private BlockPos findBestWebBubbleSpot(Level level, Player bot) {
-        BlockPos origin = bot.blockPosition();
-        BlockPos best = null;
-        int bestScore = Integer.MIN_VALUE;
-
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                BlockPos candidate = origin.offset(dx, 0, dz);
-                if (!level.getBlockState(candidate).isAir() && !level.getBlockState(candidate).is(Blocks.COBWEB)) {
-                    continue;
-                }
-                if (!level.getBlockState(candidate.above()).isAir() && !level.getBlockState(candidate.above()).is(Blocks.COBWEB)) {
-                    continue;
-                }
-                if (level.getBlockState(candidate.below()).isAir()) {
-                    continue;
-                }
-
-                int wallScore = 0;
-                for (Direction dir : Direction.Plane.HORIZONTAL) {
-                    if (!level.getBlockState(candidate.relative(dir)).isAir()) wallScore += 2;
-                    if (!level.getBlockState(candidate.above().relative(dir)).isAir()) wallScore += 2;
-                }
-                if (dx == 0 && dz == 0) wallScore += 3;
-
-                if (wallScore > bestScore) {
-                    bestScore = wallScore;
-                    best = candidate;
-                }
-            }
-        }
-        return best;
     }
 
     private boolean isOpponentHeadWebbed(Level level, Player opponent) {
@@ -3282,7 +3129,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void tickCobwebCounterWithoutWater(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
-        if (botTouchingCobweb && webBubblePhase == 0) {
+        if (botTouchingCobweb) {
             if (webCounterCooldownRemaining <= 0 && pendingCounterCobTicks < 0 && pendingWindChargeStep == 0
                 && opponent != null && opponent.isAlive() && isInCobwebRange(bot, opponent)) {
                 int wcSlot = findHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE));
