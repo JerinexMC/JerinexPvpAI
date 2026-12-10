@@ -965,8 +965,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 manualActionCommands.add("player " + botName + " use once");
             }
             case "wcrun" -> {
-                // Wind-charge run: look at the ground first, equip the charge,
-                // then trigger use and jump together on the same tick.
+                // Release any shield/use state before starting the wind-charge run.
+                manualActionCommands.add("player " + botName + " stop");
                 manualActionCommands.add("player " + botName + " look down");
                 manualActionCommands.add("player " + botName + " hotbar " + slot);
                 manualActionCommands.add("player " + botName + " use once");
@@ -1000,6 +1000,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 manualActionCommands.add("player " + botName + " use once");
             }
             case "pearl" -> {
+                manualActionCommands.add("player " + botName + " stop");
                 manualActionCommands.add("player " + botName + " hotbar " + slot);
                 manualActionCommands.add("player " + botName + " use once");
             }
