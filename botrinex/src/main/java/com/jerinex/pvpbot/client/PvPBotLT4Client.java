@@ -3013,12 +3013,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        if (!isStepanCriticalsEnabled()) {
-            pendingCritJumpAfterLanding = false;
-            pendingCritJumpSawAirborne = false;
-            return;
-        }
-
         if (!bot.onGround()) {
             pendingCritJumpSawAirborne = true;
             return;
@@ -3043,7 +3037,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Queue the jump for this bot. It fires only after the bot next lands on the ground.
         boolean confirmedCritFall = !bot.onGround() && bot.getDeltaMovement().y < -0.01;
-        if (isStepanCriticalsEnabled() && confirmedCritFall) {
+        if (critEnabled && confirmedCritFall) {
             pendingCritJumpAfterLanding = true;
             pendingCritJumpSawAirborne = true;
         }
@@ -3516,7 +3510,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void tickCritOpening(Minecraft client, Player bot, Player opponent) {
-        if (!critEnabled || !isStepanCriticalsEnabled() || opponent == null || !opponent.isAlive() || !bot.onGround()) return;
+        if (!critEnabled || opponent == null || !opponent.isAlive() || !bot.onGround()) return;
         double distance = bot.distanceTo(opponent);
         if (distance < 5.0 || distance > 6.0) return;
         float chance = opponent.getHealth() <= 8.0F ? 0.45F : 0.20F;
