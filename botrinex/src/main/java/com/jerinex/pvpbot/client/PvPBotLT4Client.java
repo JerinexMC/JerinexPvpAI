@@ -2499,6 +2499,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void tickQueuedSpearChases(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
+        // Keep a triggered chase queued until the bot can safely start its lunge sequence.
         if (pendingFoodChaseTicks > 0) pendingFoodChaseTicks--;
         if (pendingLungeChaseTicks > 0) pendingLungeChaseTicks--;
         if (botTouchingCobweb || opponent == null || !opponent.isAlive()
