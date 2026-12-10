@@ -819,7 +819,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         manualActionIndex = 0;
         manualActionDelay = 0;
         Player opponent = findLockedOpponent(client, bot);
-        String opponentName = opponent == null ? null : opponent.getGameProfile().name();
+        String opponentName = opponent == null ? null : opponent.getName().getString();
 
         switch (action) {
             case "wcbump" -> {
@@ -880,19 +880,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private boolean tickManualAction(Minecraft client, Player bot, Player opponent) {
         if (manualActionIndex < manualActionCommands.size()) {
-            if (manualActionDelay > 0) {
-                manualActionDelay--;
-                return true;
-            }
             sendCommand(client, manualActionCommands.get(manualActionIndex++));
-            manualActionDelay = 1;
+            manualActionDelay = 0;
             return true;
         }
         if (manualSpearHoldActive) {
             boolean targetDamaged = opponent != null && opponent.isAlive()
                 && (manualSpearTargetUuid == null || opponent.getUUID().equals(manualSpearTargetUuid))
-                && (opponent.hurtTime > 0 || (manualSpearTargetHealth >= 0.0F
-                    && opponent.getHealth() < manualSpearTargetHealth - 0.01F));
+                && manualSpearTargetHealth >= 0.0F
+                && opponent.getHealth() < manualSpearTargetHealth - 0.01F;
             manualSpearHoldTicks--;
             if (targetDamaged || manualSpearHoldTicks <= 0 || !bot.isAlive()) {
                 sendCommand(client, "player " + botName + " use stop");
