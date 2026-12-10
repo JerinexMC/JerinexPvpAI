@@ -1495,7 +1495,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 BlockPos below = BlockPos.containing(ownPearl.getX() + velocity.x,
                     ownPearl.getY() + velocity.y - 0.35, ownPearl.getZ() + velocity.z);
                 nearGround = velocity.y < -0.08 && (!level.getBlockState(below).isAir() || ownPearl.onGround());
-            } else if (botPearlFlightTicks >= 10) {
+            } else if (botPearlFlightTicks >= 30) {
                 nearGround = true;
             }
             if (nearGround && !botPearlJumpedOnLanding) {
@@ -1549,6 +1549,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (tracked != null) trackedPearlLandingPos = predictPearlTrajectoryTarget(level, opponent, tracked);
             if (trackedPearlLandingPos == null) {
                 pearlSequenceStep = 0;
+                pearlReactionTicks = -1;
+                trackedOpponentPearlUuid = null;
+                trackedPearlLandingPos = null;
+                pearlHotbarSlot = -1;
                 return;
             }
             float[] rotation = computeLookYawPitch(bot.getEyePosition(1.0F), trackedPearlLandingPos);
@@ -1776,7 +1780,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private boolean isSpecialActionLocked() {
         return windChargeTechStep > 0 || spearTechStep > 0 || pendingWindChargeStep > 0
-            || elytraRetreatStep > 0 || pearlReactionTicks >= 0 || pearlSequenceStep > 0;
+            || elytraRetreatStep > 0 || pearlReactionTicks >= 0 || pearlSequenceStep > 0 || botPearlInFlight;
     }
 
     private boolean shouldUseStraightPursuit(Player bot, Player opponent) {
@@ -1824,6 +1828,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (observedOpponentWindCharges.add(charge.getUUID())) {
                 opponentWindChargeUses++;
                 if (windChargesEnabled && windChargeTechStep == 0 && spearTechStep == 0
+                    && pendingWindChargeStep == 0 && pearlSequenceStep == 0 && pearlReactionTicks < 0
+                    && !botPearlInFlight && elytraRetreatStep == 0
                     && emergencyWindChargeCooldownTicks <= 0 && RANDOM.nextFloat() < 0.50F) {
                     int slot = findOrMoveHotbarSlot(bot,
                         stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
