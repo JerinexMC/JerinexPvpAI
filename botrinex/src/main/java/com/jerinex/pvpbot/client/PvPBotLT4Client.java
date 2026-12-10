@@ -155,6 +155,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int windChargeStrafeTicks= 0;
     private String windChargeStrafeDir= null;
     private int pendingPostWindChargeSpearTicks= -1;
+    private int pendingPostWindChargeSpearUses = 1;
     private boolean wasMainHandFoodEquipped = false;
     private boolean freshFoodTriggerPending = false;
     private int freshFoodTriggerExpiryTicks = 0;
@@ -427,6 +428,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         windChargeStrafeTicks = 0;
         windChargeStrafeDir = null;
         pendingPostWindChargeSpearTicks = -1;
+        pendingPostWindChargeSpearUses = 1;
         wasMainHandFoodEquipped = false;
         freshFoodTriggerPending = false;
         freshFoodTriggerExpiryTicks = 0;
@@ -2436,6 +2438,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             freshFoodWindCooldownTicks = 40;
             freshFoodSpearCooldownTicks = 20;
             pendingPostWindChargeSpearTicks = randomRange(5, 13);
+            pendingPostWindChargeSpearUses = RANDOM.nextFloat() < 0.25F
+                ? (RANDOM.nextBoolean() ? 2 : 3) : 1;
             startWindChargeSequence(client, bot, windSlot, 1);
             return;
         }
@@ -2470,8 +2474,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
         int spearSlot = findOrMoveHotbarSlot(bot, this::isSpearWithLunge, 2);
+        int uses = pendingPostWindChargeSpearUses;
         pendingPostWindChargeSpearTicks = -1;
-        if (spearSlot > 0) startSpearSequence(client, bot, spearSlot);
+        pendingPostWindChargeSpearUses = 1;
+        if (spearSlot > 0) startSpearSequence(client, bot, spearSlot, uses);
     }
 
     private void updateOpponentChaseTriggers(Player bot, Player opponent, boolean botTouchingCobweb) {
