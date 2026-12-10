@@ -1483,68 +1483,159 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Level level = client.level;
         if (level == null) return;
 
-        // When bot's pearl is in flight, jump once right before it touches the ground
+        // Only the bot's own pearl can complete its landing-jump sequence.
         if (botPearlInFlight) {
             botPearlFlightTicks++;
-            Entity botPearl = findNearestThrownPearl(level, bot.position(), 36.0);
+            Entity ownPearl = findOwnedProjectile(level, bot, EntityType.ENDER_PEARL, bot.position(), 40.0);
             boolean nearGround = false;
-            if (botPearl != null) {
-                Vec3 vel = botPearl.getDeltaMovement();
-                BlockPos below = BlockPos.containing(botPearl.getX() + vel.x, botPearl.getY() + vel.y - 0.35, botPearl.getZ() + vel.z);
-                nearGround = vel.y < -0.08 && (!level.getBlockState(below).isAir() || botPearl.onGround());
-            } else if (botPearlFlightTicks >= 7) {
+            if (ownPearl != null) {
+                Vec3 velocity = ownPearl.getDeltaMovement();
+                BlockPos below = BlockPos.containing(ownPearl.getX() + velocity.x,
+                    ownPearl.getY() + velocity.y - 0.35, ownPearl.getZ() + velocity.z);
+                nearGround = velocity.y < -0.08 && (!level.getBlockState(below).isAir() || ownPearl.onGround());
+            } else if (botPearlFlightTicks >= 10) {
                 nearGround = true;
             }
-
             if (nearGround && !botPearlJumpedOnLanding) {
                 botPearlJumpedOnLanding = true;
                 sendCommand(client, "player " + botName + " jump once");
                 botPearlInFlight = false;
                 botPearlFlightTicks = 0;
-            } else if (botPearlFlightTicks >= 35) {
+            } else if (botPearlFlightTicks >= 45) {
                 botPearlInFlight = false;
                 botPearlFlightTicks = 0;
             }
         }
 
-        if (pearlAggroCooldownTicks > 0 || opponent == null || !opponent.isAlive()) {
+        if (opponent == null || !opponent.isAlive()) {
+            pearlReactionTicks = -1;
+            trackedOpponentPearlUuid = null;
+            trackedPearlLandingPos = null;
+            pearlSequenceStep = 0;
             return;
         }
 
-        // Skip pearl chase when bot has Elytra + Mace + Fireworks
-        if (hasElytraMaceAndFireworks(bot)) {
+        Entity tracked = findProjectileByUuid(level, trackedOpponentPearlUuid, opponent.position(), 64.0);
+        if (tracked != null) {
+            Entity owner = getProjectileOwner(tracked);
+            if (owner != null && owner.getUUID().equals(opponent.getUUID())) {
+                trackedPearlLandingPos = predictPearlTrajectoryTarget(level, opponent, tracked);
+            }
+        }
+
+        // Five-to-ten tick reaction, then equip -> aim at predicted landing -> throw.
+        if (pearlReactionTicks > 0) {
+            pearlReactionTicks--;
+            if (pearlReactionTicks == 0) {
+                int slot = findOrMoveHotbarSlot(bot,
+                    stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL), 5);
+                if (slot > 0 && trackedPearlLandingPos != null) {
+                    pearlHotbarSlot = slot;
+                    sendCommand(client, "player " + botName + " hotbar " + slot);
+                    pearlSequenceStep = 1;
+                } else {
+                    pearlReactionTicks = -1;
+                    trackedOpponentPearlUuid = null;
+                    trackedPearlLandingPos = null;
+                }
+            }
             return;
         }
 
-        Entity oppPearl = findNearestThrownPearl(level, opponent.position(), 28.0);
-        boolean oppThrewPearl = oppPearl != null;
-        boolean oppLowWithBotHigherHp = opponent.getHealth() <= 8.0F && bot.getHealth() > opponent.getHealth();
-
-        if (!oppLowWithBotHigherHp && !oppThrewPearl) {
+        if (pearlSequenceStep == 1) {
+            if (tracked != null) trackedPearlLandingPos = predictPearlTrajectoryTarget(level, opponent, tracked);
+            if (trackedPearlLandingPos == null) {
+                pearlSequenceStep = 0;
+                return;
+            }
+            float[] rotation = computeLookYawPitch(bot.getEyePosition(1.0F), trackedPearlLandingPos);
+            sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s "
+                + String.format(Locale.ROOT, "%.1f %.1f", rotation[0], rotation[1]));
+            pearlSequenceStep = 2;
             return;
         }
 
-        if (RANDOM.nextFloat() > 0.95F) {
+        if (pearlSequenceStep == 2) {
+            sendCommand(client, "player " + botName + " use once");
+            pearlAggroCooldownTicks = 80;
+            botPearlInFlight = true;
+            botPearlFlightTicks = 0;
+            botPearlJumpedOnLanding = false;
+            pearlSequenceStep = 0;
+            pearlReactionTicks = -1;
+            trackedOpponentPearlUuid = null;
+            trackedPearlLandingPos = null;
+            pearlHotbarSlot = -1;
             return;
         }
 
-        int pearlSlot = findPearlHotbarSlot(bot);
-        if (pearlSlot == -1) {
-            return;
+        if (pearlAggroCooldownTicks > 0 || hasElytraMaceAndFireworks(bot)
+            || opponent.getHealth() > 8.0F) return;
+
+        Entity opponentPearl = findOpponentThrownPearl(level, opponent);
+        if (opponentPearl == null) return;
+        // Health advantage commits; if bot is not healthier, it still chases half the time.
+        if (bot.getHealth() <= opponent.getHealth() && RANDOM.nextFloat() >= 0.50F) return;
+
+        int pearlSlot = findOrMoveHotbarSlot(bot,
+            stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL), 5);
+        if (pearlSlot < 1) return;
+        trackedOpponentPearlUuid = opponentPearl.getUUID();
+        trackedPearlLandingPos = predictPearlTrajectoryTarget(level, opponent, opponentPearl);
+        pearlReactionTicks = randomRange(5, 10);
+    }
+
+    private Entity findOpponentThrownPearl(Level level, Player opponent) {
+        if (level == null || opponent == null) return null;
+        AABB search = opponent.getBoundingBox().inflate(64.0);
+        List<Entity> pearls = level.getEntitiesOfClass(Entity.class, search,
+            entity -> entity.isAlive() && entity.getType() == EntityType.ENDER_PEARL);
+        Entity best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (Entity pearl : pearls) {
+            Entity owner = getProjectileOwner(pearl);
+            if (owner == null || !owner.getUUID().equals(opponent.getUUID())) continue;
+            double distance = pearl.position().distanceToSqr(opponent.position());
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = pearl;
+            }
         }
+        return best;
+    }
 
-        Vec3 aimTarget = predictPearlTrajectoryTarget(level, opponent, oppPearl);
-        float[] rot = computeLookYawPitch(bot.getEyePosition(1.0F), aimTarget);
+    private Entity findOwnedProjectile(Level level, Player owner, EntityType<?> type, Vec3 near, double radius) {
+        if (level == null || owner == null || near == null) return null;
+        AABB search = new AABB(near.x - radius, near.y - radius, near.z - radius,
+            near.x + radius, near.y + radius, near.z + radius);
+        List<Entity> entities = level.getEntitiesOfClass(Entity.class, search,
+            entity -> entity.isAlive() && entity.getType() == type);
+        for (Entity entity : entities) {
+            Entity projectileOwner = getProjectileOwner(entity);
+            if (projectileOwner != null && projectileOwner.getUUID().equals(owner.getUUID())) return entity;
+        }
+        return null;
+    }
 
-        pearlAggroCooldownTicks = 45;
-        consumeOnePearlFromInventory(bot);
-        sendCommand(client, "player " + botName + " hotbar " + pearlSlot);
-        sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s " + String.format(Locale.ROOT, "%.1f %.1f", rot[0], rot[1]));
-        sendCommand(client, "player " + botName + " use once");
+    private Entity findProjectileByUuid(Level level, UUID uuid, Vec3 near, double radius) {
+        if (level == null || uuid == null || near == null) return null;
+        AABB search = new AABB(near.x - radius, near.y - radius, near.z - radius,
+            near.x + radius, near.y + radius, near.z + radius);
+        for (Entity entity : level.getEntitiesOfClass(Entity.class, search, e -> e.isAlive())) {
+            if (uuid.equals(entity.getUUID())) return entity;
+        }
+        return null;
+    }
 
-        botPearlInFlight = true;
-        botPearlFlightTicks = 0;
-        botPearlJumpedOnLanding = false;
+    private Entity getProjectileOwner(Entity projectile) {
+        if (projectile == null) return null;
+        try {
+            Method getter = projectile.getClass().getMethod("getOwner");
+            Object owner = getter.invoke(projectile);
+            return owner instanceof Entity entity ? entity : null;
+        } catch (ReflectiveOperationException ignored) {
+            return null;
+        }
     }
 
     private Entity findNearestThrownPearl(Level level, Vec3 nearPos, double radius) {
@@ -1677,6 +1768,138 @@ public class PvPBotLT4Client implements ClientModInitializer {
         aggroActiveTicks = 0;
         aggroSideMoveDir = null;
         aggroJumpCooldownTicks = 0;
+    }
+
+    private boolean shouldUseStraightPursuit(Player bot, Player opponent) {
+        return bot != null && opponent != null && opponent.isAlive()
+            && (isHoldingFood(opponent) || isOpponentRunningAway(opponent, bot)
+                || pearlReactionTicks >= 0 || pearlSequenceStep > 0);
+    }
+
+    private void clearLateralMovementForPursuit() {
+        strafeTicksRemaining = 0; strafeSideDir = null;
+        windChargeStrafeTicks = 0; windChargeStrafeDir = null;
+        surroundEscapeTicks = 0; surroundEscapeSideDir = null;
+        dodgeMoveTicksRemaining = 0; dodgeMovingLeft = false; dodgeMovingRight = false;
+        spinTicksRemaining = 0; anklesTicksRemaining = 0; anklesMoveDir = null;
+        randomWasdTicksRemaining = 0; randomWasdDir = null;
+        aggroActiveTicks = 0; aggroSideMoveDir = null;
+    }
+
+    private boolean isWindChargeProjectile(Entity entity) {
+        if (entity == null) return false;
+        Identifier id = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+        return id != null && (id.getPath().equals("wind_charge") || id.getPath().equals("breeze_wind_charge"));
+    }
+
+    private void trackOpponentWindCharges(Minecraft client, Player bot, Player opponent) {
+        if (client.level == null || opponent == null || !opponent.isAlive()) {
+            windChargeTrackedOpponentUuid = null;
+            observedOpponentWindCharges.clear();
+            opponentWindChargeUses = 0;
+            return;
+        }
+        if (!opponent.getUUID().equals(windChargeTrackedOpponentUuid)) {
+            windChargeTrackedOpponentUuid = opponent.getUUID();
+            observedOpponentWindCharges.clear();
+            opponentWindChargeUses = 0;
+        }
+        double radius = 36.0;
+        AABB search = new AABB(Math.min(bot.getX(), opponent.getX()) - radius,
+            Math.min(bot.getY(), opponent.getY()) - radius, Math.min(bot.getZ(), opponent.getZ()) - radius,
+            Math.max(bot.getX(), opponent.getX()) + radius, Math.max(bot.getY(), opponent.getY()) + radius,
+            Math.max(bot.getZ(), opponent.getZ()) + radius);
+        for (Entity charge : client.level.getEntitiesOfClass(Entity.class, search, this::isWindChargeProjectile)) {
+            Entity owner = getProjectileOwner(charge);
+            if (owner == null || !owner.getUUID().equals(opponent.getUUID())) continue;
+            if (observedOpponentWindCharges.add(charge.getUUID())) {
+                opponentWindChargeUses++;
+                if (windChargesEnabled && windChargeTechStep == 0 && spearTechStep == 0
+                    && emergencyWindChargeCooldownTicks <= 0 && RANDOM.nextFloat() < 0.50F) {
+                    int slot = findOrMoveHotbarSlot(bot,
+                        stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+                    if (slot > 0) {
+                        startWindChargeSequence(client, bot, slot, 3);
+                        emergencyWindChargeCooldownTicks = randomRange(30, 50);
+                    }
+                }
+            }
+        }
+        if (observedOpponentWindCharges.size() > 256) observedOpponentWindCharges.clear();
+    }
+
+    private void tickOffensiveWindCharges(Minecraft client, Player bot, Player opponent, boolean opponentWebbed) {
+        if (!windChargesEnabled || opponent == null || !opponent.isAlive()
+            || windChargeTechStep != 0 || spearTechStep != 0 || pearlSequenceStep > 0
+            || pearlReactionTicks >= 0 || webBubblePhase > 0) return;
+        double distance = bot.distanceTo(opponent);
+        boolean closeOrWebbed = distance <= 2.0 || opponentWebbed;
+        boolean helmetEmergency = isBotMissingHelmetWithOtherArmor(bot)
+            && (bot.getHealth() <= 8.0F || distance <= 2.0);
+        if ((closeOrWebbed || helmetEmergency) && emergencyWindChargeCooldownTicks <= 0
+            && RANDOM.nextFloat() < 0.25F) {
+            int slot = findOrMoveHotbarSlot(bot,
+                stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+            if (slot > 0) {
+                startWindChargeSequence(client, bot, slot, 2);
+                emergencyWindChargeCooldownTicks = randomRange(24, 40);
+                return;
+            }
+        }
+        if (offensiveWindChargeCooldownTicks > 0 || distance < 2.6 || distance > 5.0) return;
+        offensiveWindChargeCooldownTicks = randomRange(360, 600);
+        int count = countItem(bot, Items.WIND_CHARGE);
+        // Keep the last charge for an escape unless the opponent has already spent one.
+        if (count <= 1 && opponentWindChargeUses <= botOffensiveWindChargeUses) return;
+        if (RANDOM.nextFloat() >= 0.50F) return;
+        int slot = findOrMoveHotbarSlot(bot,
+            stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+        if (slot > 0) startWindChargeSequence(client, bot, slot, 2);
+    }
+
+    private int countItem(Player player, net.minecraft.world.item.Item item) {
+        if (player == null) return 0;
+        int count = 0;
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            ItemStack stack = player.getInventory().getItem(i);
+            if (!stack.isEmpty() && stack.is(item)) count += stack.getCount();
+        }
+        return count;
+    }
+
+    private boolean isBotMissingHelmetWithOtherArmor(Player bot) {
+        if (bot == null || !bot.getItemBySlot(EquipmentSlot.HEAD).isEmpty()) return false;
+        return !bot.getItemBySlot(EquipmentSlot.CHEST).isEmpty()
+            || !bot.getItemBySlot(EquipmentSlot.LEGS).isEmpty()
+            || !bot.getItemBySlot(EquipmentSlot.FEET).isEmpty();
+    }
+
+    private void tickHelmetBrokenCombat(Minecraft client, Player bot, Player opponent) {
+        if (!isBotMissingHelmetWithOtherArmor(bot) || opponent == null || !opponent.isAlive()
+            || windChargeTechStep > 0 || spearTechStep > 0 || pearlSequenceStep > 0) return;
+        double distance = bot.distanceTo(opponent);
+        if (distance <= 4.5 && helmetAxeCooldownTicks <= 0) {
+            int axeSlot = findOrMoveHotbarSlot(bot,
+                stack -> !stack.isEmpty() && stack.getItem() instanceof AxeItem, 0);
+            if (axeSlot > 0) {
+                sendCommand(client, "player " + botName + " hotbar " + axeSlot);
+                if (bot.onGround() && RANDOM.nextFloat() < 0.35F)
+                    sendCommand(client, "player " + botName + " jump once");
+                sendCommand(client, "player " + botName + " attack once");
+                triggerStrafe(opponent);
+                helmetAxeCooldownTicks = randomRange(5, 9);
+            }
+        }
+        if ((bot.getHealth() <= 8.0F || distance <= 2.0)
+            && emergencyWindChargeCooldownTicks <= 0 && windChargesEnabled
+            && RANDOM.nextFloat() < 0.45F) {
+            int slot = findOrMoveHotbarSlot(bot,
+                stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+            if (slot > 0) {
+                startWindChargeSequence(client, bot, slot, bot.getHealth() <= 8.0F ? 3 : 2);
+                emergencyWindChargeCooldownTicks = randomRange(12, 22);
+            }
+        }
     }
 
     private void tickFoodEatingSoundIllusion(Minecraft client, Player bot) {
