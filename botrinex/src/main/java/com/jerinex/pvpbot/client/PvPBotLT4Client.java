@@ -253,6 +253,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static int blockClimbStep = 0;
     private static int blockClimbDelay = -1;
     private static int blockClimbSlot = -1;
+    private static int blockClimbReturnHotbarIndex = -1;
+    private static int blockClimbMovedInventorySlot = -1;
+    private static int blockClimbStorageSlot = -1;
+    private static int blockClimbHotbarIndex = -1;
 
     // Jumpreset state
     private static int pendingJumpResetTicks = -1;
@@ -425,6 +429,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
         blockClimbStep = 0;
         blockClimbDelay = -1;
         blockClimbSlot = -1;
+        blockClimbReturnHotbarIndex = -1;
+        blockClimbMovedInventorySlot = -1;
+        blockClimbStorageSlot = -1;
+        blockClimbHotbarIndex = -1;
         wasHoldingGapples = false;
         wasHoldingOtherFood = false;
         foodBuffCooldownTicks = 0;
@@ -3677,7 +3685,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 blockClimbStep = 3; blockClimbDelay = 1;
             } else {
                 sendCommand(client, "player " + botName + " jump once");
-                blockClimbStep = 0; blockClimbDelay = -1; blockClimbSlot = -1;
+                restoreBlockClimbInventory(client);
+                blockClimbStep = 0;
+                blockClimbDelay = -1;
+                blockClimbSlot = -1;
                 blockClimbCooldownTicks = 12;
             }
             return;
@@ -3699,15 +3710,85 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && !client.level.getBlockState(feet.offset(stepX, 1, stepZ)).isAir();
         boolean higherWall = wallAhead && opponent.getY() >= bot.getY() + 1.0;
         if (!underneathAir && !aboutToBeAir && !higherWall) return;
+        int usableBlockSlot = prepareBlockForClimb(client, bot);
+        if (usableBlockSlot != -1) {
+            blockClimbSlot = usableBlockSlot;
+            sendCommand(client, "player " + botName + " hotbar " + blockClimbSlot);
+            blockClimbStep = 1;
+            blockClimbDelay = 1;
+        }
+    }
+
+    private int prepareBlockForClimb(Minecraft client, Player bot) {
+        blockClimbReturnHotbarIndex = getSelectedHotbarIndex(bot);
+
+        // Prefer a block already on the hotbar.
         for (int slot = 0; slot < 9; slot++) {
             ItemStack stack = bot.getInventory().getItem(slot);
             if (!stack.isEmpty() && stack.getItem() instanceof BlockItem) {
-                blockClimbSlot = slot + 1;
-                sendCommand(client, "player " + botName + " hotbar " + blockClimbSlot);
-                blockClimbStep = 1; blockClimbDelay = 1;
-                return;
+                return slot + 1;
             }
         }
+
+        // Otherwise move a block stack from the main inventory into an available hotbar slot.
+        for (int sourceSlot = 9; sourceSlot < 36; sourceSlot++) {
+            ItemStack stack = bot.getInventory().getItem(sourceSlot);
+            if (stack.isEmpty() || !(stack.getItem() instanceof BlockItem)) continue;
+
+            int destinationSlot = findEmptyHotbarIndex(bot);
+            int storageSlot = -1;
+
+            if (destinationSlot < 0) {
+                // All hotbar slots are occupied: back up the selected item in an empty main slot.
+                storageSlot = findEmptyMainInventorySlot(bot);
+                if (storageSlot < 0) return -1;
+                destinationSlot = blockClimbReturnHotbarIndex;
+                sendCommand(client, "item replace entity " + botName + " container." + storageSlot
+                    + " from entity " + botName + " container." + destinationSlot);
+                sendCommand(client, "item replace entity " + botName + " container."
+                    + destinationSlot + " with air");
+            }
+
+            sendCommand(client, "item replace entity " + botName + " container." + destinationSlot
+                + " from entity " + botName + " container." + sourceSlot);
+            sendCommand(client, "item replace entity " + botName + " container." + sourceSlot + " with air");
+
+            blockClimbMovedInventorySlot = sourceSlot;
+            blockClimbStorageSlot = storageSlot;
+            blockClimbHotbarIndex = destinationSlot;
+            return destinationSlot + 1;
+        }
+
+        blockClimbReturnHotbarIndex = -1;
+        return -1;
+    }
+
+    private void restoreBlockClimbInventory(Minecraft client) {
+        if (blockClimbMovedInventorySlot >= 0 && blockClimbHotbarIndex >= 0) {
+            sendCommand(client, "item replace entity " + botName + " container."
+                + blockClimbMovedInventorySlot + " from entity " + botName + " container."
+                + blockClimbHotbarIndex);
+
+            if (blockClimbStorageSlot >= 0) {
+                sendCommand(client, "item replace entity " + botName + " container."
+                    + blockClimbHotbarIndex + " from entity " + botName + " container."
+                    + blockClimbStorageSlot);
+                sendCommand(client, "item replace entity " + botName + " container."
+                    + blockClimbStorageSlot + " with air");
+            } else {
+                sendCommand(client, "item replace entity " + botName + " container."
+                    + blockClimbHotbarIndex + " with air");
+            }
+        }
+
+        if (blockClimbReturnHotbarIndex >= 0) {
+            sendCommand(client, "player " + botName + " hotbar " + (blockClimbReturnHotbarIndex + 1));
+        }
+
+        blockClimbReturnHotbarIndex = -1;
+        blockClimbMovedInventorySlot = -1;
+        blockClimbStorageSlot = -1;
+        blockClimbHotbarIndex = -1;
     }
 
     private boolean botHasShield(Player bot) {
