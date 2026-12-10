@@ -4204,7 +4204,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             } else if (slot == 26) {
                 cobwebExtraAllowance = Math.min(20, cobwebExtraAllowance + 1);
             } else {
-                return super.mouseClicked(mouseX, mouseY, button);
+                return super.mouseClicked(event, doubleClick);
             }
             return true;
         }
