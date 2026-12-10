@@ -220,11 +220,6 @@ public class BotNameGenerator {
         "NA", "KamQd", "astivez", "zivahlol", "JsK3", "_rax", "DogTM", "MeowMeowJavaIV", "qLimited", "josps"
     };
 
-    static {
-        initializeParts();
-        loadSpecialNames();
-    }
-
     private static void loadSpecialNames() {
         if (specialNamesLoaded) return;
         specialNames.clear();
@@ -246,6 +241,11 @@ public class BotNameGenerator {
         "qLimited",
         "josps"
     };
+
+    static {
+        initializeParts();
+        loadSpecialNames();
+    }
 
     public static boolean isSpecialEffectName(String name) {
         return name != null && Arrays.asList(SPECIAL_EFFECT_NAMES).contains(name);
