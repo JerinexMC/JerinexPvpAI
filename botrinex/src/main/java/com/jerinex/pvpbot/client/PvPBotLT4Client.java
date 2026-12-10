@@ -941,7 +941,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             tickLowHealthGappleHold(client, bot);
 
             // Automatic best-food equip when bot is at 3 hearts (6.0F) or lower
-            if (bot.getHealth() <= 6.0F && lowHpAutoFoodCooldown <= 0
+            if (!lowHpGappleHoldActive && bot.getHealth() <= 6.0F && lowHpAutoFoodCooldown <= 0
                 && windChargeTechStep == 0 && spearTechStep == 0 && webBubblePhase == 0) {
                 if (!isHoldingFood(bot)) {
                     int bestFoodSlot = findBestFoodHotbarSlot(bot);
@@ -3475,9 +3475,28 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private Player findLockedOpponent(Minecraft client, Player bot) {
         if (client.level == null) return null;
 
+        // Prioritize a player who has attacked this bot or is actively sprinting/swinging nearby.
+        Player aggressiveTarget = null;
+        double aggressiveDistance = Double.MAX_VALUE;
+        for (Player player : client.level.players()) {
+            if (player == bot || !player.isAlive() || isBotEntity(player)
+                || !aggressiveOpponents.contains(player.getUUID())) {
+                continue;
+            }
+            double distance = bot.distanceToSqr(player);
+            if (distance < aggressiveDistance) {
+                aggressiveDistance = distance;
+                aggressiveTarget = player;
+            }
+        }
+        if (aggressiveTarget != null) {
+            lockedOpponentUuid = aggressiveTarget.getUUID();
+            return aggressiveTarget;
+        }
+
         if (lockedOpponentUuid != null) {
             for (Player p : client.level.players()) {
-                if (p.getUUID().equals(lockedOpponentUuid) && p != bot && !isBotEntity(p)) {
+                if (p.getUUID().equals(lockedOpponentUuid) && p != bot && !isBotEntity(p) && p.isAlive()) {
                     return p;
                 }
             }
