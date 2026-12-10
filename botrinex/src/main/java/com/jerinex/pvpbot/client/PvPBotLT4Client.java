@@ -137,14 +137,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static final int SPEAR_TECH_COOLDOWN_TICKS = 80;
     private int windChargeTechCooldownRemaining= 0;
     private int spearTechCooldownRemaining= 0;
-    private int lowHpAutoFoodCooldown= 0;
-    private int lowHpGappleCycleCooldownTicks= 0;
-    private int lowHpGappleHoldTicksRemaining= 0;
-    private boolean lowHpGappleHoldActive= false;
-    private int lowHpGappleReturnHotbarIndex= -1;
-    private int lowHpGappleMovedInventorySlot= -1;
-    private int lowHpGappleStorageSlot= -1;
-    private int lowHpGappleHotbarIndex= -1;
     private boolean spearAttackSpeedApplied= false;
 
     private int windChargeTechStep= 0;
@@ -160,7 +152,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private final Set<UUID> observedOpponentWindCharges= new HashSet<>();
     private int opponentWindChargeUses= 0;
     private int botOffensiveWindChargeUses= 0;
-    private int windChargeHoldGappleTicks= 0;
     private int windChargeStrafeTicks= 0;
     private String windChargeStrafeDir= null;
     private int pendingPostWindChargeSpearTicks= -1;
@@ -170,7 +161,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private UUID spearCounterOpponentUuid= null;
     private double previousOpponentHorizontalSpeed= 0.0;
     private int spearActiveSlot= -1;
-    private int spearReturnFoodSlot= -1;
 
     // Elytra + wind-charge retreat sequence (only against an Elytra opponent).
     private int elytraRetreatStep= 0;
@@ -178,7 +168,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int elytraRetreatSlot= -1;
     private int elytraRetreatTempSlot= -1;
     private int elytraRetreatWindSlot= -1;
-    private int elytraRetreatFoodSlot= -1;
 
 
     // Strafe & post-hit tap-back states
@@ -408,14 +397,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         foodEatSoundTicks = 0;
         windChargeTechCooldownRemaining = 0;
         spearTechCooldownRemaining = 0;
-        lowHpAutoFoodCooldown = 0;
-        lowHpGappleCycleCooldownTicks = 0;
-        lowHpGappleHoldTicksRemaining = 0;
-        lowHpGappleHoldActive = false;
-        lowHpGappleReturnHotbarIndex = -1;
-        lowHpGappleMovedInventorySlot = -1;
-        lowHpGappleStorageSlot = -1;
-        lowHpGappleHotbarIndex = -1;
         windChargeTechStep = 0;
         windChargeMode = 0;
         windChargeHotbarSlot = -1;
@@ -428,7 +409,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         observedOpponentWindCharges.clear();
         opponentWindChargeUses = 0;
         botOffensiveWindChargeUses = 0;
-        windChargeHoldGappleTicks = 0;
         windChargeStrafeTicks = 0;
         windChargeStrafeDir = null;
         pendingPostWindChargeSpearTicks = -1;
@@ -437,7 +417,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         spearCounterOpponentUuid = null;
         previousOpponentHorizontalSpeed = 0.0;
         spearActiveSlot = -1;
-        spearReturnFoodSlot = -1;
         headWebbingCooldownRemaining = 0;
         pressurePlateTrapCooldown = 0;
         prevOpponentHealth = -1.0F;
@@ -603,8 +582,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 if (!val) {
                     windChargeTechStep = 0;
                     windChargeHotbarSlot = -1;
-                    windChargeHoldGappleTicks = 0;
-                    windChargeStrafeTicks = 0;
+                                windChargeStrafeTicks = 0;
                     windChargeStrafeDir = null;
                     pendingPostWindChargeSpearTicks = -1;
                 }
@@ -1132,7 +1110,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (offensiveWindChargeCooldownTicks > 0) offensiveWindChargeCooldownTicks--;
             if (emergencyWindChargeCooldownTicks > 0) emergencyWindChargeCooldownTicks--;
             if (helmetAxeCooldownTicks > 0) helmetAxeCooldownTicks--;
-            if (lowHpAutoFoodCooldown > 0) lowHpAutoFoodCooldown--;
             if (aggroCooldownTicks > 0) aggroCooldownTicks--;
             if (aggroJumpCooldownTicks > 0) aggroJumpCooldownTicks--;
             if (spinCooldownTicks > 0) spinCooldownTicks--;
@@ -3725,9 +3702,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             placeOpponentCobweb(client, bot, opponent, webPos, true);
         }
 
-        int gappleSlot = findHotbarSlot(bot, this::isGoldenApple);
-        if (gappleSlot != -1) {
-            sendCommand(client, "player " + botName + " hotbar " + gappleSlot);
+        // Do not swap the bot onto food here. If it already has a golden apple
+        // selected, let the normal auto-eat system handle it during the retreat.
+        if (isHoldingGoldenApple(bot)) {
             spacingRetreatingWithGapple = true;
             gappleRetreatTicks = 36;
         }
