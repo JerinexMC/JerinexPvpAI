@@ -202,6 +202,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private String aggroSideMoveDir= null;
     private String webCombatSideDir= "move left";
     private boolean wasBothWebbed= false;
+    private boolean wasOpponentHeadWebbedForAim= false;
     private int idleJumpCooldownTicks= 0;
     private boolean webJumpLeftActive= false;
     private boolean superSpacingMode= false;
@@ -1023,7 +1024,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return true;
         }
         if (manualActionIndex < manualActionCommands.size()) {
-            sendCommand(client, manualActionCommands.get(manualActionIndex++));
+            String command = manualActionCommands.get(manualActionIndex++);
+            sendCommand(client, command);
+            // wcrun's use and jump are one combined tick, after look-down and equip.
+            if (command.equals("player " + botName + " use once")
+                && manualActionIndex < manualActionCommands.size()
+                && manualActionCommands.get(manualActionIndex).equals("player " + botName + " jump once")) {
+                sendCommand(client, manualActionCommands.get(manualActionIndex++));
+            }
             return true;
         }
         if (manualSpearHoldActive) {
@@ -1207,6 +1215,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
             boolean isBotFalling = !bot.onGround() && bot.getDeltaMovement().y < -0.04;
             boolean oppTouchingCobweb = opponent != null && opponent.isAlive() && isEntityTouchingAnyCobweb(client.level, opponent);
             boolean oppHeadWebbed = opponent != null && opponent.isAlive() && isOpponentHeadWebbed(client.level, opponent);
+            if (oppHeadWebbed != wasOpponentHeadWebbedForAim) {
+                sendCommand(client, "tag " + botName + " " + (oppHeadWebbed ? "add" : "remove")
+                    + " botrinex_target_headwebbed");
+                wasOpponentHeadWebbedForAim = oppHeadWebbed;
+            }
             tickSpecialCobwebs(client, bot, opponent, botTouchingCobweb);
 
             // Counter-web / windcharge in cobweb (no water-bucket head-water escape)
@@ -2416,10 +2429,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private boolean startElytraWindChargeRetreat(Minecraft client, Player bot, int elytraSlot, int windSlot) {
-        requestActionPriority(client);
         boolean alreadyWearingElytra = bot.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
         int tempSlot = alreadyWearingElytra ? -1 : findEmptyInventorySlot(bot);
         if (windSlot < 1 || (!alreadyWearingElytra && (tempSlot < 0 || elytraSlot < 0))) return false;
+        requestActionPriority(client);
         elytraRetreatSlot = alreadyWearingElytra ? -1 : elytraSlot;
         elytraRetreatTempSlot = tempSlot;
         elytraRetreatWindSlot = windSlot;
@@ -2499,10 +2512,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void startWindChargeSequence(Minecraft client, Player bot, int wcSlot, int mode) {
-        requestActionPriority(client);
         // One priority action at a time: do not start over a spear, pearl, Elytra,
         // pending wind-charge, or delayed axe sequence.
         if (wcSlot < 1 || windChargeTechStep != 0 || isSpecialActionLocked()) return;
+        requestActionPriority(client);
         windChargeMode = mode;
         windChargeHotbarSlot = wcSlot;
         windChargeTechCooldownRemaining = mode == 1 ? 80 : 30;
@@ -2518,8 +2531,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void startSpearSequence(Minecraft client, Player bot, int spearHotbar) {
-        requestActionPriority(client);
         if (spearHotbar < 1 || spearTechStep != 0 || isSpecialActionLocked()) return;
+        requestActionPriority(client);
         spearTechCooldownRemaining = SPEAR_TECH_COOLDOWN_TICKS;
         spearActiveSlot = spearHotbar;
         sendCommand(client, "player " + botName + " hotbar " + spearHotbar);
