@@ -3569,13 +3569,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         boolean hasShield = opponentHasShield(opponent);
         boolean shieldingNow = hasShield && isEntityShielding(opponent);
-        boolean shieldJustDisabled = wasOpponentShielding && hasShield && !shieldingNow
+        boolean shieldJustDisabled = wasOpponentShielding && !shieldingNow
             && bot.distanceTo(opponent) <= 4.0;
 
         wasOpponentShielding = shieldingNow;
 
-        if (wasOpponentShielding && !shieldingNow && bot.distanceTo(opponent) <= 4.0
-            && shieldBreakAttackDelay < 0 && stunWebPlaceDelay < 0) {
+        if (shieldJustDisabled && shieldBreakAttackDelay < 0 && stunWebPlaceDelay < 0) {
             shieldBreakAttackDelay = randomRange(1, 3);
             stunWebAttackDelay = -1;
             return;
