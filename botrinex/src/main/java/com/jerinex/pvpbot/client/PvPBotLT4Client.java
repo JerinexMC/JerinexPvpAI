@@ -50,11 +50,11 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
-import java.util.Collection;
 import java.lang.reflect.Field;
-import java.lang.reflect.Modifier;
 
 public class PvPBotLT4Client implements ClientModInitializer {
+    private static final List<PvPBotLT4Client> CONTROLLERS = new ArrayList<>();
+    private static PvPBotLT4Client selectedController;
 
     // 7.127 blocks/sec at 20 TPS -> 7.127 / 20.0 = 0.35635 base movement_speed
     private static final double FORWARD_SPEED_7127_BASE = 7.127 / 20.0;
@@ -77,198 +77,194 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static boolean pearlAggroEnabled = true;
 
     private static final int MAX_CONTROLLED_BOTS = 3;
-    // The command-selected name is stable; activeBotName is only the bot whose tick is running.
-    private static String botName = "Bot";
-    private static String activeBotName = "Bot";
-    private static final Set<UUID> controlledBotUuids = new HashSet<>();
-    private static final Map<UUID, BotControllerState> botControllerStates = new HashMap<>();
-    private static BotControllerState defaultBotControllerState;
-    private static int axeShieldReleaseCooldownTicks = 0;
-    private static UUID lockedOpponentUuid = null;
-    private static final Set<UUID> aggressiveOpponents = new HashSet<>();
+    // The command-selected name is stable; botName is only the bot whose tick is running.
+    private String botName= "Bot";
+    private int axeShieldReleaseCooldownTicks= 0;
+    private UUID lockedOpponentUuid= null;
+    private final Set<UUID> aggressiveOpponents= new HashSet<>();
 
     // Single movement command arbiter state per tick
-    private static String activeMoveCommand = null;
-    private static boolean forwardSpeed7127Active = false;
+    private String activeMoveCommand= null;
+    private boolean forwardSpeed7127Active= false;
 
     // Temporary cobweb timers (1.2s = 24 ticks)
-    private static final List<TimedCobweb> timedCobwebs = new ArrayList<>();
+    private final List<TimedCobweb> timedCobwebs= new ArrayList<>();
 
     private record TimedCobweb(BlockPos pos, int ticksRemaining) {
     }
 
     // PearlAggro state
-    private static int pearlAggroCooldownTicks = 0;
-    private static boolean botPearlInFlight = false;
-    private static int botPearlFlightTicks = 0;
-    private static boolean botPearlJumpedOnLanding = false;
+    private int pearlAggroCooldownTicks= 0;
+    private boolean botPearlInFlight= false;
+    private int botPearlFlightTicks= 0;
+    private boolean botPearlJumpedOnLanding= false;
 
     // Hitselect state
 
     // Headwebbing & pressure plate trap
     private static final int HEADWEBBING_COOLDOWN_TICKS = 60;
-    private static int headWebbingCooldownRemaining = 0;
-    private static int pressurePlateTrapCooldown = 0;
-    private static boolean sneakingForHeadweb = false;
-    private static float prevOpponentHealth = -1.0F;
+    private int headWebbingCooldownRemaining= 0;
+    private int pressurePlateTrapCooldown= 0;
+    private boolean sneakingForHeadweb= false;
+    private float prevOpponentHealth= -1.0F;
 
     // WebBubble state
     private static final int WEBBUBBLE_COOLDOWN_TICKS = 200;
-    private static int webBubbleCooldownRemaining = 0;
-    private static int webBubblePhase = 0;
-    private static int webBubblePhaseTicks = 0;
-    private static BlockPos webBubbleTargetBlock = null;
+    private int webBubbleCooldownRemaining= 0;
+    private int webBubblePhase= 0;
+    private int webBubblePhaseTicks= 0;
+    private BlockPos webBubbleTargetBlock= null;
 
     // Eating sound illusion state
-    private static int foodEatSoundTicks = 0;
+    private int foodEatSoundTicks= 0;
 
     // WindCharge & Spear tech state
     private static final int WINDCHARGE_TECH_COOLDOWN_TICKS = 80;
     private static final int SPEAR_TECH_COOLDOWN_TICKS = 80;
-    private static int windChargeTechCooldownRemaining = 0;
-    private static int spearTechCooldownRemaining = 0;
-    private static int lowHpAutoFoodCooldown = 0;
-    private static int lowHpGappleCycleCooldownTicks = 0;
-    private static int lowHpGappleHoldTicksRemaining = 0;
-    private static boolean lowHpGappleHoldActive = false;
-    private static int lowHpGappleReturnHotbarIndex = -1;
-    private static int lowHpGappleMovedInventorySlot = -1;
-    private static int lowHpGappleStorageSlot = -1;
-    private static int lowHpGappleHotbarIndex = -1;
-    private static boolean spearAttackSpeedApplied = false;
+    private int windChargeTechCooldownRemaining= 0;
+    private int spearTechCooldownRemaining= 0;
+    private int lowHpAutoFoodCooldown= 0;
+    private int lowHpGappleCycleCooldownTicks= 0;
+    private int lowHpGappleHoldTicksRemaining= 0;
+    private boolean lowHpGappleHoldActive= false;
+    private int lowHpGappleReturnHotbarIndex= -1;
+    private int lowHpGappleMovedInventorySlot= -1;
+    private int lowHpGappleStorageSlot= -1;
+    private int lowHpGappleHotbarIndex= -1;
+    private boolean spearAttackSpeedApplied= false;
 
-    private static int windChargeTechStep = 0;
-    private static int windChargeHotbarSlot = -1;
-    private static int windChargeHoldGappleTicks = 0;
-    private static int windChargeStrafeTicks = 0;
-    private static String windChargeStrafeDir = null;
-    private static int pendingPostWindChargeSpearTicks = -1;
+    private int windChargeTechStep= 0;
+    private int windChargeHotbarSlot= -1;
+    private int windChargeHoldGappleTicks= 0;
+    private int windChargeStrafeTicks= 0;
+    private String windChargeStrafeDir= null;
+    private int pendingPostWindChargeSpearTicks= -1;
 
-    private static int spearTechStep = 0;
-    private static int spearHoldTicksElapsed = 0;
-    private static int spearActiveSlot = -1;
-    private static int spearReturnFoodSlot = -1;
+    private int spearTechStep= 0;
+    private int spearHoldTicksElapsed= 0;
+    private int spearActiveSlot= -1;
+    private int spearReturnFoodSlot= -1;
 
     // Elytra + wind-charge retreat sequence (only against an Elytra opponent).
-    private static int elytraRetreatStep = 0;
-    private static int elytraRetreatTicks = 0;
-    private static int elytraRetreatSlot = -1;
-    private static int elytraRetreatTempSlot = -1;
-    private static int elytraRetreatWindSlot = -1;
-    private static int elytraRetreatFoodSlot = -1;
+    private int elytraRetreatStep= 0;
+    private int elytraRetreatTicks= 0;
+    private int elytraRetreatSlot= -1;
+    private int elytraRetreatTempSlot= -1;
+    private int elytraRetreatWindSlot= -1;
+    private int elytraRetreatFoodSlot= -1;
 
 
     // Strafe & post-hit tap-back states
-    private static int strafeTicksRemaining = 0;
-    private static String strafeSideDir = null;
-    private static int postHitBackStep = 0;
+    private int strafeTicksRemaining= 0;
+    private String strafeSideDir= null;
+    private int postHitBackStep= 0;
 
     // Spin around opponent state (no jump continuous; uses move left)
-    private static int spinTicksRemaining = 0;
-    private static int spinCooldownTicks = 40;
+    private int spinTicksRemaining= 0;
+    private int spinCooldownTicks= 40;
 
     // Un-surround backward step state
-    private static int surroundEscapeTicks = 0;
-    private static int surroundEscapeCooldown = 0;
-    private static String surroundEscapeSideDir = null;
+    private int surroundEscapeTicks= 0;
+    private int surroundEscapeCooldown= 0;
+    private String surroundEscapeSideDir= null;
 
     // Aggro & spacing states
-    private static int aggroActiveTicks = 0;
-    private static int aggroCooldownTicks = 0;
-    private static int aggroJumpCooldownTicks = 0;
-    private static String aggroSideMoveDir = null;
-    private static String webCombatSideDir = "move left";
-    private static boolean wasBothWebbed = false;
-    private static int idleJumpCooldownTicks = 0;
-    private static boolean webJumpLeftActive = false;
-    private static boolean superSpacingMode = false;
-    private static boolean superSpacingBacking = false;
+    private int aggroActiveTicks= 0;
+    private int aggroCooldownTicks= 0;
+    private int aggroJumpCooldownTicks= 0;
+    private String aggroSideMoveDir= null;
+    private String webCombatSideDir= "move left";
+    private boolean wasBothWebbed= false;
+    private int idleJumpCooldownTicks= 0;
+    private boolean webJumpLeftActive= false;
+    private boolean superSpacingMode= false;
+    private boolean superSpacingBacking= false;
 
     // Dodgeweb state
-    private static int dodgeMoveTicksRemaining = 0;
-    private static boolean dodgeMovingLeft = false;
-    private static boolean dodgeMovingRight = false;
-    private static int dodgeCooldownTicks = 0;
+    private int dodgeMoveTicksRemaining= 0;
+    private boolean dodgeMovingLeft= false;
+    private boolean dodgeMovingRight= false;
+    private int dodgeCooldownTicks= 0;
 
     // Counter-web / windcharge state (no water escape)
     private static final int WEB_COUNTER_COOLDOWN_TICKS = 100;
-    private static int webCounterCooldownRemaining = 0;
-    private static int pendingCounterCobTicks = -1;
-    private static int pendingWindChargeStep = 0;
-    private static int pendingWindChargeSlot = -1;
+    private int webCounterCooldownRemaining= 0;
+    private int pendingCounterCobTicks= -1;
+    private int pendingWindChargeStep= 0;
+    private int pendingWindChargeSlot= -1;
 
     // Ankles breaker & random WASD juke state
-    private static int anklesTicksRemaining = 0;
-    private static int anklesCooldownTicks = 0;
-    private static String anklesMoveDir = null;
-    private static int randomWasdTicksRemaining = 0;
-    private static int randomWasdCooldownTicks = 25;
+    private int anklesTicksRemaining= 0;
+    private int anklesCooldownTicks= 0;
+    private String anklesMoveDir= null;
+    private int randomWasdTicksRemaining= 0;
+    private int randomWasdCooldownTicks= 25;
 
     // Spacing / low-HP cobweb + gapple retreat state
     private static final int SPACING_COOLDOWN_TICKS = 400;
-    private static int spacingCooldownRemaining = 0;
-    private static int cobwebDelayTicks = -1;
-    private static boolean spacingRetreatingWithGapple = false;
-    private static int gappleRetreatTicks = 0;
+    private int spacingCooldownRemaining= 0;
+    private int cobwebDelayTicks= -1;
+    private boolean spacingRetreatingWithGapple= false;
+    private int gappleRetreatTicks= 0;
 
     // Cobweb, hitweb & stunweb state
-    private static final Map<Integer, Integer> trackedCobwebSlots = new HashMap<>();
-    private static int estimatedOpponentCobwebs = 64;
-    private static int cobwebCooldownTicks = 0;
-    private static int closeCobwebCooldownTicks = 0;
-    private static int botHitCounter = 0;
-    private static int nextHitwebThreshold = 6;
-    private static int pendingHitwebTicks = -1;
-    private static boolean pendingHitwebBehindDown = false;
-    private static boolean pendingStunWeb = false;
-    private static boolean prevOpponentOnGround = true;
+    private final Map<Integer, Integer> trackedCobwebSlots= new HashMap<>();
+    private int estimatedOpponentCobwebs= 64;
+    private int cobwebCooldownTicks= 0;
+    private int closeCobwebCooldownTicks= 0;
+    private int botHitCounter= 0;
+    private int nextHitwebThreshold= 6;
+    private int pendingHitwebTicks= -1;
+    private boolean pendingHitwebBehindDown= false;
+    private boolean pendingStunWeb= false;
+    private boolean prevOpponentOnGround= true;
 
     // Bot shielding state
-    private static boolean botForcedShieldActive = false;
-    private static int botShieldHoldTicks = 0;
-    private static int botShieldCooldownTicks = 0;
-    private static int lastShieldJumpTick = -100;
-    private static boolean wasBotBlocking = false;
-    private static int pendingShieldReholdTicks = -1;
-    private static int shieldPunishCooldownTicks = 0;
-    private static int shieldFullChargeTapCooldownTicks = 0;
-    private static boolean wasOpponentShielding = false;
-    private static UUID shieldObservedOpponentUuid = null;
-    private static boolean wasOpponentSwingingAtShield = false;
-    private static int shieldBreakAttackDelay = -1;
-    private static int stunWebAttackDelay = -1;
-    private static int stunWebPlaceDelay = -1;
-    private static int pendingPunishWebTicks = -1;
-    private static boolean wasBotTouchingCobweb = false;
-    private static boolean healWebAttemptedThisJump = false;
-    private static boolean predictWebAttemptedThisJump = false;
-    private static int critJumpCooldownTicks = 0;
-    private static boolean pendingCritJumpAfterLanding = false;
-    private static boolean pendingCritJumpSawAirborne = false;
-    private static int blockClimbCooldownTicks = 0;
-    private static int blockClimbStep = 0;
-    private static int blockClimbDelay = -1;
-    private static int blockClimbSlot = -1;
-    private static int blockClimbReturnHotbarIndex = -1;
-    private static int blockClimbMovedInventorySlot = -1;
-    private static int blockClimbStorageSlot = -1;
-    private static int blockClimbHotbarIndex = -1;
+    private boolean botForcedShieldActive= false;
+    private int botShieldHoldTicks= 0;
+    private int botShieldCooldownTicks= 0;
+    private int lastShieldJumpTick= -100;
+    private boolean wasBotBlocking= false;
+    private int pendingShieldReholdTicks= -1;
+    private int shieldPunishCooldownTicks= 0;
+    private int shieldFullChargeTapCooldownTicks= 0;
+    private boolean wasOpponentShielding= false;
+    private UUID shieldObservedOpponentUuid= null;
+    private boolean wasOpponentSwingingAtShield= false;
+    private int shieldBreakAttackDelay= -1;
+    private int stunWebAttackDelay= -1;
+    private int stunWebPlaceDelay= -1;
+    private int pendingPunishWebTicks= -1;
+    private boolean wasBotTouchingCobweb= false;
+    private boolean healWebAttemptedThisJump= false;
+    private boolean predictWebAttemptedThisJump= false;
+    private int critJumpCooldownTicks= 0;
+    private boolean pendingCritJumpAfterLanding= false;
+    private boolean pendingCritJumpSawAirborne= false;
+    private int blockClimbCooldownTicks= 0;
+    private int blockClimbStep= 0;
+    private int blockClimbDelay= -1;
+    private int blockClimbSlot= -1;
+    private int blockClimbReturnHotbarIndex= -1;
+    private int blockClimbMovedInventorySlot= -1;
+    private int blockClimbStorageSlot= -1;
+    private int blockClimbHotbarIndex= -1;
 
     // Jumpreset state
-    private static int pendingJumpResetTicks = -1;
+    private int pendingJumpResetTicks= -1;
 
     // Food buff trigger tracking
-    private static boolean wasHoldingGapples = false;
-    private static boolean wasHoldingOtherFood = false;
-    private static int foodBuffCooldownTicks = 0;
+    private boolean wasHoldingGapples= false;
+    private boolean wasHoldingOtherFood= false;
+    private int foodBuffCooldownTicks= 0;
 
     // Swing & hit tracking
-    private static int lastBotSwingTick = -100;
-    private static UUID lastTrackedHitTargetUuid = null;
-    private static float lastTrackedHitTargetHealth = -1.0F;
-    private static int lastTrackedHitTargetHurtTime = 0;
-    private static float prevBotHealth = -1.0F;
-    private static int clientTicks = 0;
+    private int lastBotSwingTick= -100;
+    private UUID lastTrackedHitTargetUuid= null;
+    private float lastTrackedHitTargetHealth= -1.0F;
+    private int lastTrackedHitTargetHurtTime= 0;
+    private float prevBotHealth= -1.0F;
+    private int clientTicks= 0;
     private static final Random RANDOM = new Random();
 
     private enum CobwebType {
@@ -282,16 +278,41 @@ public class PvPBotLT4Client implements ClientModInitializer {
         WEBBUBBLE
     }
 
+    public PvPBotLT4Client() { }
+    private PvPBotLT4Client(String name) { this.botName = name; }
+
     @Override
     public void onInitializeClient() {
+        if (!CONTROLLERS.contains(this)) CONTROLLERS.add(this);
+        if (selectedController == null) selectedController = this;
         registerCommands();
         registerDisconnectCleanup();
         registerHitListener();
         registerTickLoop();
     }
 
+    private static PvPBotLT4Client findController(String name) {
+        for (PvPBotLT4Client controller : CONTROLLERS) {
+            if (controller.botName.equalsIgnoreCase(name)) return controller;
+        }
+        return null;
+    }
+
+    private static boolean isManagedBotName(String name) {
+        for (PvPBotLT4Client controller : CONTROLLERS) {
+            if (controller.botName.equalsIgnoreCase(name)) return true;
+        }
+        return false;
+    }
+
     private void registerDisconnectCleanup() {
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> resetAllState(client));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            for (PvPBotLT4Client controller : new ArrayList<>(CONTROLLERS)) controller.resetAllState(client);
+            CONTROLLERS.clear();
+            CONTROLLERS.add(this);
+            this.botName = "Bot";
+            selectedController = this;
+        });
     }
 
     private void resetAllState(Minecraft client) {
@@ -305,9 +326,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         stopBotMove(client);
         clearSpearAttackSpeed(client);
         timedCobwebs.clear();
-        controlledBotUuids.clear();
-        botControllerStates.clear();
-        defaultBotControllerState = null;
         pearlAggroCooldownTicks = 0;
         botPearlInFlight = false;
         botPearlFlightTicks = 0;
@@ -431,7 +449,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return map;
     }
 
-    private static void setSettingByName(String key, boolean val, Minecraft client) {
+    private void setSettingByName(String key, boolean val, Minecraft client) {
         switch (key) {
             case "strafe" -> {
                 strafeEnabled = val;
@@ -588,7 +606,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     .then(ClientCommandManager.literal("list")
                         .executes(ctx -> {
                             ctx.getSource().sendFeedback(Component.literal(
-                                "§8[§bBot§8] §7Settings for §f" + botName + "§7:"
+                                "§8[§bBot§8] §7Settings for §f" + (selectedController == null ? botName : selectedController.botName) + "§7:"
                             ));
                             for (Map.Entry<String, Boolean> entry : getSettingsSnapshot().entrySet()) {
                                 String status = entry.getValue() ? "§atrue" : "§cfalse";
@@ -609,48 +627,38 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     .then(ClientCommandManager.literal("name")
                         .then(ClientCommandManager.argument("botname", StringArgumentType.word())
                             .executes(ctx -> {
-                                botName = StringArgumentType.getString(ctx, "botname");
-                                lockedOpponentUuid = null;
-                                sneakingForHeadweb = false;
-                                webBubblePhase = 0;
-                                webBubblePhaseTicks = 0;
-                                webBubbleTargetBlock = null;
-                                foodEatSoundTicks = 0;
-                                windChargeTechStep = 0;
-                                windChargeHotbarSlot = -1;
-                                windChargeHoldGappleTicks = 0;
-                                windChargeStrafeTicks = 0;
-                                windChargeStrafeDir = null;
-                                pendingPostWindChargeSpearTicks = -1;
-                                spearTechStep = 0;
-                                spearHoldTicksElapsed = 0;
-                                spearActiveSlot = -1;
-                                spearAttackSpeedApplied = false;
-                                aggroActiveTicks = 0;
-                                aggroCooldownTicks = 0;
-                                aggroSideMoveDir = null;
-                                spinTicksRemaining = 0;
-                                surroundEscapeTicks = 0;
-                                surroundEscapeSideDir = null;
-                                postHitBackStep = 0;
-                                botPearlInFlight = false;
-                                botPearlFlightTicks = 0;
-                                botPearlJumpedOnLanding = false;
-                                activeMoveCommand = null;
-                                forwardSpeed7127Active = false;
-                                headWebbingCooldownRemaining = 0;
-                                pressurePlateTrapCooldown = 0;
-                                prevOpponentHealth = -1.0F;
-                                trackedCobwebSlots.clear();
-                                estimatedOpponentCobwebs = 64;
-                                botHitCounter = 0;
-                                prevBotHealth = -1.0F;
-                                ctx.getSource().sendFeedback(Component.literal(
-                                    "§8[§bBot§8] §7Bot target: §f" + botName
-                                ));
+                                String requested = StringArgumentType.getString(ctx, "botname");
+                                PvPBotLT4Client target = findController(requested);
+                                Minecraft mc = Minecraft.getInstance();
+                                if (target == null && CONTROLLERS.size() == 1
+                                    && this.botName.equalsIgnoreCase("Bot") && this.findBotEntity(mc) == null) {
+                                    this.botName = requested;
+                                    target = this;
+                                }
+                                if (target == null) {
+                                    if (CONTROLLERS.size() >= MAX_CONTROLLED_BOTS) {
+                                        ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cMaximum of 3 bots."));
+                                        return 0;
+                                    }
+                                    target = new PvPBotLT4Client(requested);
+                                    CONTROLLERS.add(target);
+                                    target.registerTickLoop();
+                                }
+                                selectedController = target;
+                                ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §aSelected §f" + target.botName
+                                    + " §8(" + CONTROLLERS.size() + "/3)"));
                                 return 1;
                             })
                         )
+                    )
+                    .then(ClientCommandManager.literal("bots")
+                        .executes(ctx -> {
+                            ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §7Managed bots:"));
+                            for (PvPBotLT4Client controller : CONTROLLERS) {
+                                ctx.getSource().sendFeedback(Component.literal((controller == selectedController ? "§a» " : "§7- ") + "§f" + controller.botName));
+                            }
+                            return 1;
+                        })
                     )
             );
         });
@@ -683,120 +691,35 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void registerHitListener() {
         AttackEntityCallback.EVENT.register((player, level, hand, target, hitResult) -> {
-            if (!level.isClientSide()) {
-                return InteractionResult.PASS;
+            if (!level.isClientSide() || !(target instanceof Player targetPlayer)
+                || isBotEntity(targetPlayer) || !isRealPlayer(targetPlayer)) return InteractionResult.PASS;
+            for (PvPBotLT4Client controller : CONTROLLERS) {
+                controller.lockedOpponentUuid = targetPlayer.getUUID();
+                if (strafeEnabled && controller.strafeTicksRemaining <= 0) {
+                    Player bot = controller.findBotEntity(Minecraft.getInstance());
+                    if (bot != null && bot.distanceTo(targetPlayer) <= 12.0) controller.triggerStrafe(targetPlayer);
+                }
             }
-
-            if (target instanceof Player targetPlayer && !isBotEntity(targetPlayer) && !isRealPlayer(targetPlayer)) {
-                lockedOpponentUuid = targetPlayer.getUUID();
-            }
-
-            if (!strafeEnabled || strafeTicksRemaining > 0) {
-                return InteractionResult.PASS;
-            }
-
-            if (isRealPlayer(target)) {
-                return InteractionResult.PASS;
-            }
-
-            triggerStrafe(target instanceof Player tp ? tp : null);
             return InteractionResult.PASS;
         });
     }
 
     private void registerTickLoop() {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (client.player == null || client.level == null) {
-                return;
-            }
-
-            if (defaultBotControllerState == null) {
-                defaultBotControllerState = BotControllerState.capture();
-            }
-
-            List<Player> bots = discoverManagedBots(client);
-            Set<UUID> nextManagedIds = new HashSet<>();
-            for (Player bot : bots) {
-                nextManagedIds.add(bot.getUUID());
-            }
-
-            // Stop any bot that was previously managed but is now offline or beyond the 3-bot cap.
-            for (UUID previousId : new HashSet<>(controlledBotUuids)) {
-                if (!nextManagedIds.contains(previousId)) {
-                    Player previousBot = findPlayerByUuid(client, previousId);
-                    if (previousBot != null) {
-                        sendCommand(client, "player " + previousBot.getName().getString() + " stop");
-                    }
-                    botControllerStates.remove(previousId);
-                }
-            }
-
-            controlledBotUuids.clear();
-            controlledBotUuids.addAll(nextManagedIds);
-
-            for (Player bot : bots) {
-                UUID botUuid = bot.getUUID();
-                BotControllerState state = botControllerStates.computeIfAbsent(
-                    botUuid, ignored -> BotControllerState.copyOf(defaultBotControllerState)
-                );
-
-                String previousActiveBotName = activeBotName;
-                try {
-                    state.restore();
-                    activeBotName = bot.getName().getString();
-                    processBotTick(client, bot);
-                } catch (RuntimeException exception) {
-                    System.err.println("[JerinexPvPAI] BotRinex tick failed for " + bot.getName().getString()
-                        + ": " + exception.getMessage());
-                } finally {
-                    state.captureCurrent();
-                    botControllerStates.put(botUuid, state);
-                    activeBotName = previousActiveBotName;
-                }
+            if (client.player == null || client.level == null) return;
+            Player bot = findBotEntity(client);
+            if (bot == null || !bot.isAlive()) return;
+            try {
+                processBotTick(client, bot);
+            } catch (RuntimeException exception) {
+                System.err.println("[JerinexPvPAI] BotRinex tick failed for " + botName + ": " + exception.getMessage());
             }
         });
     }
 
-    private List<Player> discoverManagedBots(Minecraft client) {
-        List<Player> candidates = new ArrayList<>();
-        if (client == null || client.level == null) {
-            return candidates;
-        }
 
-        for (Player player : client.level.players()) {
-            if (player == null || player == client.player || !player.isAlive() || isRealPlayer(player)) {
-                continue;
-            }
-            candidates.add(player);
-        }
 
-        // Keep the manually selected target first when it is present, then use a stable name order.
-        candidates.sort((first, second) -> {
-            boolean firstSelected = first.getName().getString().equalsIgnoreCase(botName);
-            boolean secondSelected = second.getName().getString().equalsIgnoreCase(botName);
-            if (firstSelected != secondSelected) {
-                return firstSelected ? -1 : 1;
-            }
-            return first.getName().getString().compareToIgnoreCase(second.getName().getString());
-        });
 
-        if (candidates.size() > MAX_CONTROLLED_BOTS) {
-            return new ArrayList<>(candidates.subList(0, MAX_CONTROLLED_BOTS));
-        }
-        return candidates;
-    }
-
-    private Player findPlayerByUuid(Minecraft client, UUID uuid) {
-        if (client == null || client.level == null || uuid == null) {
-            return null;
-        }
-        for (Player player : client.level.players()) {
-            if (player.getUUID().equals(uuid)) {
-                return player;
-            }
-        }
-        return null;
-    }
 
     private void processBotTick(Minecraft client, Player bot) {
             clientTicks++;
@@ -865,7 +788,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     int bestFoodSlot = findBestFoodHotbarSlot(bot);
                     if (bestFoodSlot != -1) {
                         lowHpAutoFoodCooldown = 12;
-                        sendCommand(client, "player " + activeBotName + " hotbar " + bestFoodSlot);
+                        sendCommand(client, "player " + botName + " hotbar " + bestFoodSlot);
                     }
                 }
             }
@@ -954,19 +877,19 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 double oppDist = bot.distanceTo(opponent);
                 if (oppDist <= 3.2) {
                     String oppName = opponent.getName().getString();
-                    sendCommand(client, "player " + activeBotName + " look upon " + oppName + " feet");
+                    sendCommand(client, "player " + botName + " look upon " + oppName + " feet");
                 }
                 if (oppDist <= 4.0) {
                     sneakingForHeadweb = true;
-                    sendCommand(client, "player " + activeBotName + " sneak");
+                    sendCommand(client, "player " + botName + " sneak");
                     tryHeadwebPressurePlateTrap(client, bot, opponent);
                 } else if (sneakingForHeadweb) {
                     sneakingForHeadweb = false;
-                    sendCommand(client, "player " + activeBotName + " unsneak");
+                    sendCommand(client, "player " + botName + " unsneak");
                 }
             } else if (sneakingForHeadweb) {
                 sneakingForHeadweb = false;
-                sendCommand(client, "player " + activeBotName + " unsneak");
+                sendCommand(client, "player " + botName + " unsneak");
             }
 
             if (botTookDamage && anklesTicksRemaining > 0) {
@@ -1009,7 +932,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             // Jumpcopy logic
             if (jumpCopyEnabled && opponent != null && opponent.isAlive()) {
                 if (!opponent.onGround() && bot.distanceTo(opponent) <= 2.3) {
-                    sendCommand(client, "player " + activeBotName + " jump once");
+                    sendCommand(client, "player " + botName + " jump once");
                 }
             }
 
@@ -1057,7 +980,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 if (pendingJumpResetTicks > 0) {
                     pendingJumpResetTicks--;
                     if (pendingJumpResetTicks == 0) {
-                        sendCommand(client, "player " + activeBotName + " jump once");
+                        sendCommand(client, "player " + botName + " jump once");
                     }
                 }
             } else {
@@ -1069,7 +992,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 && (oppTouchingCobweb || isHoldingFood(opponent) || isOpponentRunningAway(opponent, bot))) {
                 if (botForcedShieldActive || bot.isBlocking()) {
                     stopBotForcedShield(client);
-                    sendCommand(client, "player " + activeBotName + " stop");
+                    sendCommand(client, "player " + botName + " stop");
                 }
             } else {
                 handleBotShieldingLogic(client, bot, opponent, botTookDamage);
@@ -1137,116 +1060,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
      * each bot's tick gives every fake player an isolated state while keeping the existing combat routines.
      * Global feature toggles and exception/configuration data remain shared.
      */
-    private static final class BotControllerState {
-        private static final Set<String> SHARED_FIELDS = Set.of(
-            "botName", "activeBotName", "controlledBotUuids", "botControllerStates",
-            "defaultBotControllerState", "strafeEnabled", "critEnabled", "spacingEnabled",
-            "stunEnabled", "aggroEnabled", "cobwebEnabled", "jumpResetEnabled",
-            "dodgeWebEnabled", "anklesEnabled", "jumpCopyEnabled", "headWebbingEnabled",
-            "webBubbleEnabled", "windChargesEnabled", "spearEnabled", "pearlAggroEnabled"
-        );
-        private static final List<Field> FIELDS = buildStateFields();
 
-        private final Map<Field, Object> values;
-
-        private BotControllerState(Map<Field, Object> values) {
-            this.values = values;
-        }
-
-        private static List<Field> stateFields() {
-            return FIELDS;
-        }
-
-        private static List<Field> buildStateFields() {
-            List<Field> fields = new ArrayList<>();
-            for (Field field : PvPBotLT4Client.class.getDeclaredFields()) {
-                int modifiers = field.getModifiers();
-                if (!Modifier.isStatic(modifiers) || field.isSynthetic() || SHARED_FIELDS.contains(field.getName())) {
-                    continue;
-                }
-                if (Modifier.isFinal(modifiers)
-                    && !Collection.class.isAssignableFrom(field.getType())
-                    && !Map.class.isAssignableFrom(field.getType())) {
-                    continue;
-                }
-                try {
-                    field.setAccessible(true);
-                    fields.add(field);
-                } catch (RuntimeException ignored) {
-                    // Ignore fields that the runtime does not allow us to snapshot.
-                }
-            }
-            return fields;
-        }
-
-        private static Object copyValue(Object value) {
-            if (value instanceof Map<?, ?> map) {
-                return new LinkedHashMap<>(map);
-            }
-            if (value instanceof Set<?> set) {
-                return new HashSet<>(set);
-            }
-            if (value instanceof List<?> list) {
-                return new ArrayList<>(list);
-            }
-            return value;
-        }
-
-        private static BotControllerState capture() {
-            Map<Field, Object> snapshot = new LinkedHashMap<>();
-            for (Field field : stateFields()) {
-                try {
-                    snapshot.put(field, copyValue(field.get(null)));
-                } catch (IllegalAccessException exception) {
-                    throw new IllegalStateException("Unable to snapshot BotRinex state field " + field.getName(), exception);
-                }
-            }
-            return new BotControllerState(snapshot);
-        }
-
-        private void captureCurrent() {
-            for (Field field : stateFields()) {
-                try {
-                    values.put(field, copyValue(field.get(null)));
-                } catch (IllegalAccessException exception) {
-                    throw new IllegalStateException("Unable to snapshot BotRinex state field " + field.getName(), exception);
-                }
-            }
-        }
-
-        private static BotControllerState copyOf(BotControllerState source) {
-            Map<Field, Object> snapshot = new LinkedHashMap<>();
-            for (Map.Entry<Field, Object> entry : source.values.entrySet()) {
-                snapshot.put(entry.getKey(), copyValue(entry.getValue()));
-            }
-            return new BotControllerState(snapshot);
-        }
-
-        @SuppressWarnings({"rawtypes", "unchecked"})
-        private void restore() {
-            for (Map.Entry<Field, Object> entry : values.entrySet()) {
-                Field field = entry.getKey();
-                Object savedValue = copyValue(entry.getValue());
-                try {
-                    if (Modifier.isFinal(field.getModifiers())) {
-                        Object currentValue = field.get(null);
-                        if (currentValue instanceof Map currentMap && savedValue instanceof Map savedMap) {
-                            currentMap.clear();
-                            currentMap.putAll(savedMap);
-                        } else if (currentValue instanceof Collection currentCollection
-                            && savedValue instanceof Collection savedCollection) {
-                            currentCollection.clear();
-                            currentCollection.addAll(savedCollection);
-                        }
-                    } else {
-                        field.set(null, savedValue);
-                    }
-                } catch (IllegalAccessException exception) {
-                    throw new IllegalStateException("Unable to restore BotRinex state field " + field.getName(), exception);
-                }
-            }
-        }
-    }
 
     private void arbitrateMovementForTick(
         Minecraft client,
@@ -1281,8 +1095,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             dodgeMoveTicksRemaining = 0; dodgeMovingLeft = false; dodgeMovingRight = false;
             spinTicksRemaining = 0; anklesTicksRemaining = 0; anklesMoveDir = null;
             randomWasdTicksRemaining = 0; randomWasdDir = null;
-            sendCommand(client, "player " + activeBotName + " move forward");
-            sendCommand(client, "player " + activeBotName + " " + webCombatSideDir);
+            sendCommand(client, "player " + botName + " move forward");
+            sendCommand(client, "player " + botName + " " + webCombatSideDir);
             return;
         } else {
             webCombatSideDir = "move left";
@@ -1301,7 +1115,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (aggroDistance > 5.0) {
                 applyMoveCommand(client, "move forward", false);
                 if (bot.onGround() && aggroJumpCooldownTicks <= 0) {
-                    sendCommand(client, "player " + activeBotName + " jump once");
+                    sendCommand(client, "player " + botName + " jump once");
                     aggroJumpCooldownTicks = 6;
                 }
             } else {
@@ -1421,10 +1235,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
         applyMoveCommand(client, null, false);
     }
 
-    private static String webBubbleMoveCommand = null;
-    private static String randomWasdDir = null;
+    private String webBubbleMoveCommand= null;
+    private String randomWasdDir= null;
 
-    private static void applyMoveCommand(Minecraft client, String moveDirOrNull, boolean forwardSpeedCap7127) {
+    private void applyMoveCommand(Minecraft client, String moveDirOrNull, boolean forwardSpeedCap7127) {
         if (client == null || client.player == null) {
             return;
         }
@@ -1432,39 +1246,39 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean wantsForward = "move forward".equals(moveDirOrNull) && forwardSpeedCap7127;
         if (wantsForward && !forwardSpeed7127Active) {
             forwardSpeed7127Active = true;
-            sendCommand(client, "attribute " + activeBotName + " minecraft:movement_speed base set " + String.format(Locale.ROOT, "%.5f", FORWARD_SPEED_7127_BASE));
+            sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set " + String.format(Locale.ROOT, "%.5f", FORWARD_SPEED_7127_BASE));
         } else if (!wantsForward && forwardSpeed7127Active) {
             forwardSpeed7127Active = false;
-            sendCommand(client, "attribute " + activeBotName + " minecraft:movement_speed base set " + String.format(Locale.ROOT, "%.2f", DEFAULT_MOVEMENT_SPEED_BASE));
+            sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set " + String.format(Locale.ROOT, "%.2f", DEFAULT_MOVEMENT_SPEED_BASE));
         }
 
         if (moveDirOrNull == null) {
             if (activeMoveCommand != null) {
                 activeMoveCommand = null;
-                sendCommand(client, "player " + activeBotName + " move");
+                sendCommand(client, "player " + botName + " move");
             }
             return;
         }
 
         if (!moveDirOrNull.equals(activeMoveCommand)) {
             activeMoveCommand = moveDirOrNull;
-            sendCommand(client, "player " + activeBotName + " " + moveDirOrNull);
+            sendCommand(client, "player " + botName + " " + moveDirOrNull);
         }
     }
 
-    private static void stopBotMove(Minecraft client) {
+    private void stopBotMove(Minecraft client) {
         webBubbleMoveCommand = null;
         randomWasdDir = null;
         if (forwardSpeed7127Active) {
             forwardSpeed7127Active = false;
             if (client != null && client.player != null) {
-                sendCommand(client, "attribute " + activeBotName + " minecraft:movement_speed base set " + String.format(Locale.ROOT, "%.2f", DEFAULT_MOVEMENT_SPEED_BASE));
+                sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set " + String.format(Locale.ROOT, "%.2f", DEFAULT_MOVEMENT_SPEED_BASE));
             }
         }
         if (activeMoveCommand != null) {
             activeMoveCommand = null;
             if (client != null && client.player != null) {
-                sendCommand(client, "player " + activeBotName + " move");
+                sendCommand(client, "player " + botName + " move");
             }
         }
     }
@@ -1502,7 +1316,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 
-    private static void stopSpinAround(Minecraft client) {
+    private void stopSpinAround(Minecraft client) {
         spinTicksRemaining = 0;
     }
 
@@ -1529,7 +1343,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 
-    private static void stopSurroundEscape(Minecraft client) {
+    private void stopSurroundEscape(Minecraft client) {
         surroundEscapeTicks = 0;
         surroundEscapeSideDir = null;
     }
@@ -1642,7 +1456,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
             if (nearGround && !botPearlJumpedOnLanding) {
                 botPearlJumpedOnLanding = true;
-                sendCommand(client, "player " + activeBotName + " jump once");
+                sendCommand(client, "player " + botName + " jump once");
                 botPearlInFlight = false;
                 botPearlFlightTicks = 0;
             } else if (botPearlFlightTicks >= 35) {
@@ -1682,9 +1496,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         pearlAggroCooldownTicks = 45;
         consumeOnePearlFromInventory(bot);
-        sendCommand(client, "player " + activeBotName + " hotbar " + pearlSlot);
-        sendCommand(client, "execute as " + activeBotName + " at " + activeBotName + " run rotate @s " + String.format(Locale.ROOT, "%.1f %.1f", rot[0], rot[1]));
-        sendCommand(client, "player " + activeBotName + " use once");
+        sendCommand(client, "player " + botName + " hotbar " + pearlSlot);
+        sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s " + String.format(Locale.ROOT, "%.1f %.1f", rot[0], rot[1]));
+        sendCommand(client, "player " + botName + " use once");
 
         botPearlInFlight = true;
         botPearlFlightTicks = 0;
@@ -1814,7 +1628,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             aggroActiveTicks = Math.max(aggroActiveTicks, 2);
             aggroSideMoveDir = "move forward";
             if (bot.distanceTo(opponent) > 5.0 && bot.onGround() && aggroJumpCooldownTicks <= 0) {
-                sendCommand(client, "player " + activeBotName + " jump once");
+                sendCommand(client, "player " + botName + " jump once");
                 aggroJumpCooldownTicks = 6;
             }
         } else {
@@ -1822,7 +1636,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 
-    private static void stopAggroMovement(Minecraft client) {
+    private void stopAggroMovement(Minecraft client) {
         aggroActiveTicks = 0;
         aggroSideMoveDir = null;
         aggroJumpCooldownTicks = 0;
@@ -1837,10 +1651,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
         foodEatSoundTicks++;
         if (foodEatSoundTicks <= 35) {
             if ((foodEatSoundTicks - 1) % 5 == 0) {
-                sendCommand(client, "execute as " + activeBotName + " at " + activeBotName + " run playsound minecraft:entity.generic.eat master @a ~ ~ ~ 1 1");
+                sendCommand(client, "execute as " + botName + " at " + botName + " run playsound minecraft:entity.generic.eat master @a ~ ~ ~ 1 1");
             }
         } else if (foodEatSoundTicks == 36) {
-            sendCommand(client, "execute as " + activeBotName + " at " + activeBotName + " run playsound minecraft:entity.player.burp master @a ~ ~ ~ 1 1");
+            sendCommand(client, "execute as " + botName + " at " + botName + " run playsound minecraft:entity.player.burp master @a ~ ~ ~ 1 1");
             foodEatSoundTicks = 0;
         }
     }
@@ -1849,18 +1663,18 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean holdingSpear = isSpearItem(bot.getMainHandItem()) || spearTechStep >= 2;
         if (holdingSpear && !spearAttackSpeedApplied) {
             spearAttackSpeedApplied = true;
-            sendCommand(client, "attribute " + activeBotName + " minecraft:attack_speed base set 10");
+            sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 10");
         } else if (!holdingSpear && spearAttackSpeedApplied) {
             clearSpearAttackSpeed(client);
         }
     }
 
-    private static void clearSpearAttackSpeed(Minecraft client) {
+    private void clearSpearAttackSpeed(Minecraft client) {
         if (spearAttackSpeedApplied) {
             spearAttackSpeedApplied = false;
             if (client != null && client.player != null) {
-                sendCommand(client, "attribute " + activeBotName + " minecraft:attack_speed modifier remove pvpbot_spear_spd");
-                sendCommand(client, "attribute " + activeBotName + " minecraft:attack_speed base set 4");
+                sendCommand(client, "attribute " + botName + " minecraft:attack_speed modifier remove pvpbot_spear_spd");
+                sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 4");
             }
         }
     }
@@ -1937,13 +1751,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // Preserve the chest item before equipping an inventory Elytra. If already worn,
         // leave the armor slot untouched and only run the jump/boost sequence.
         if (!alreadyWearingElytra) {
-            sendCommand(client, "item replace entity " + activeBotName + " container." + tempSlot
-                + " from entity " + activeBotName + " armor.chest");
-            sendCommand(client, "item replace entity " + activeBotName + " armor.chest from entity "
-                + activeBotName + " container." + elytraSlot);
-            sendCommand(client, "item replace entity " + activeBotName + " container." + elytraSlot + " with air");
+            sendCommand(client, "item replace entity " + botName + " container." + tempSlot
+                + " from entity " + botName + " armor.chest");
+            sendCommand(client, "item replace entity " + botName + " armor.chest from entity "
+                + botName + " container." + elytraSlot);
+            sendCommand(client, "item replace entity " + botName + " container." + elytraSlot + " with air");
         }
-        sendCommand(client, "player " + activeBotName + " jump once");
+        sendCommand(client, "player " + botName + " jump once");
         elytraRetreatStep = 1;
         windChargeTechCooldownRemaining = WINDCHARGE_TECH_COOLDOWN_TICKS;
         spearTechCooldownRemaining = SPEAR_TECH_COOLDOWN_TICKS;
@@ -1954,7 +1768,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         elytraRetreatTicks++;
         if (elytraRetreatStep == 1) {
             // Second jump press helps initiate the Elytra takeoff sequence.
-            sendCommand(client, "player " + activeBotName + " jump once");
+            sendCommand(client, "player " + botName + " jump once");
             elytraRetreatStep = 2;
             return;
         }
@@ -1967,12 +1781,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 BlockPos groundFeet = resolveGroundWebPos(client.level, bot.blockPosition());
                 double groundGap = groundFeet == null ? Double.MAX_VALUE : bot.getY() - groundFeet.getY();
                 if (groundGap >= 0.0 && groundGap <= 0.5) {
-                    sendCommand(client, "player " + activeBotName + " look down");
-                    sendCommand(client, "player " + activeBotName + " hotbar " + elytraRetreatWindSlot);
-                    sendCommand(client, "player " + activeBotName + " use once");
-                    sendCommand(client, "player " + activeBotName + " look straight");
+                    sendCommand(client, "player " + botName + " look down");
+                    sendCommand(client, "player " + botName + " hotbar " + elytraRetreatWindSlot);
+                    sendCommand(client, "player " + botName + " use once");
+                    sendCommand(client, "player " + botName + " look straight");
                     if (elytraRetreatFoodSlot > 0) {
-                        sendCommand(client, "player " + activeBotName + " hotbar " + elytraRetreatFoodSlot);
+                        sendCommand(client, "player " + botName + " hotbar " + elytraRetreatFoodSlot);
                     }
                     elytraRetreatStep = 3;
                 }
@@ -1987,11 +1801,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void restoreElytraRetreatArmor(Minecraft client) {
         if (elytraRetreatSlot >= 0 && elytraRetreatTempSlot >= 0) {
             // Return Elytra to its original inventory slot and restore the saved chest item.
-            sendCommand(client, "item replace entity " + activeBotName + " container." + elytraRetreatSlot
-                + " from entity " + activeBotName + " armor.chest");
-            sendCommand(client, "item replace entity " + activeBotName + " armor.chest from entity "
-                + activeBotName + " container." + elytraRetreatTempSlot);
-            sendCommand(client, "item replace entity " + activeBotName + " container." + elytraRetreatTempSlot + " with air");
+            sendCommand(client, "item replace entity " + botName + " container." + elytraRetreatSlot
+                + " from entity " + botName + " armor.chest");
+            sendCommand(client, "item replace entity " + botName + " armor.chest from entity "
+                + botName + " container." + elytraRetreatTempSlot);
+            sendCommand(client, "item replace entity " + botName + " container." + elytraRetreatTempSlot + " with air");
         }
         elytraRetreatStep = 0;
         elytraRetreatTicks = 0;
@@ -2014,8 +1828,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void startWindChargeSequence(Minecraft client, Player bot, int wcSlot, boolean allowSpearCombo) {
         windChargeTechCooldownRemaining = WINDCHARGE_TECH_COOLDOWN_TICKS;
         windChargeHotbarSlot = wcSlot;
-        sendCommand(client, "player " + activeBotName + " hotbar " + wcSlot);
-        sendCommand(client, "execute as " + activeBotName + " at " + activeBotName + " run rotate @s ~ 90");
+        sendCommand(client, "player " + botName + " hotbar " + wcSlot);
+        sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s ~ 90");
         windChargeTechStep = 2;
 
         if (allowSpearCombo && spearEnabled && spearTechCooldownRemaining <= 0 && RANDOM.nextFloat() < 0.10F) {
@@ -2032,10 +1846,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
         spearActiveSlot = spearHotbar;
         spearHoldTicksElapsed = 0;
 
-        sendCommand(client, "attribute " + activeBotName + " minecraft:attack_speed base set 10");
+        sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 10");
         spearAttackSpeedApplied = true;
-        sendCommand(client, "player " + activeBotName + " hotbar " + spearHotbar);
-        sendCommand(client, "player " + activeBotName + " jump once");
+        sendCommand(client, "player " + botName + " hotbar " + spearHotbar);
+        sendCommand(client, "player " + botName + " jump once");
         spearTechStep = 2;
     }
 
@@ -2048,7 +1862,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             windChargeHoldGappleTicks--;
             int gapSlot = findBestFoodHotbarSlot(bot);
             if (gapSlot != -1 && spearTechStep == 0) {
-                sendCommand(client, "player " + activeBotName + " hotbar " + gapSlot);
+                sendCommand(client, "player " + botName + " hotbar " + gapSlot);
             }
         }
 
@@ -2058,9 +1872,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 : findHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE));
             if (slot != -1) {
                 windChargeHotbarSlot = slot;
-                sendCommand(client, "player " + activeBotName + " hotbar " + slot);
+                sendCommand(client, "player " + botName + " hotbar " + slot);
                 if (!botTouchingCobweb) {
-                    sendCommand(client, "player " + activeBotName + " jump once");
+                    sendCommand(client, "player " + botName + " jump once");
                 }
                 windChargeTechStep = 3;
             } else {
@@ -2068,7 +1882,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 windChargeHotbarSlot = -1;
             }
         } else if (windChargeTechStep == 3) {
-            sendCommand(client, "player " + activeBotName + " use once");
+            sendCommand(client, "player " + botName + " use once");
 
             String[] dirs = {"move left", "move right"};
             windChargeStrafeDir = dirs[RANDOM.nextInt(dirs.length)];
@@ -2076,7 +1890,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
             int gapSlot = findBestFoodHotbarSlot(bot);
             if (gapSlot != -1) {
-                sendCommand(client, "player " + activeBotName + " hotbar " + gapSlot);
+                sendCommand(client, "player " + botName + " hotbar " + gapSlot);
             }
             windChargeHoldGappleTicks = 36;
             windChargeTechStep = 0;
@@ -2095,9 +1909,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             int slot = spearActiveSlot != -1 ? spearActiveSlot : findSpearHotbarSlot(bot);
             if (slot != -1) {
                 spearActiveSlot = slot;
-                sendCommand(client, "player " + activeBotName + " hotbar " + slot);
+                sendCommand(client, "player " + botName + " hotbar " + slot);
                 if (!botTouchingCobweb) {
-                    sendCommand(client, "player " + activeBotName + " use once");
+                    sendCommand(client, "player " + botName + " use once");
                 }
                 spearHoldTicksElapsed = 1;
                 spearTechStep = 3;
@@ -2107,10 +1921,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
         } else if (spearTechStep == 3) {
             if (spearHoldTicksElapsed >= 1) {
                 // One committed spear attack, then immediately return to food.
-                sendCommand(client, "player " + activeBotName + " attack once");
+                sendCommand(client, "player " + botName + " attack once");
                 int foodSlot = spearReturnFoodSlot != -1 ? spearReturnFoodSlot : findBestFoodHotbarSlot(bot);
                 if (foodSlot != -1) {
-                    sendCommand(client, "player " + activeBotName + " hotbar " + foodSlot);
+                    sendCommand(client, "player " + botName + " hotbar " + foodSlot);
                 }
                 spearTechStep = 0;
                 spearHoldTicksElapsed = 0;
@@ -2257,7 +2071,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                         // Do not place webs on the bot or surrounding players.
                         int foodSlot = findBestFoodHotbarSlot(bot);
                         if (foodSlot != -1) {
-                            sendCommand(client, "player " + activeBotName + " hotbar " + foodSlot);
+                            sendCommand(client, "player " + botName + " hotbar " + foodSlot);
                         }
                         webBubblePhase = 4;
                         webBubblePhaseTicks = 36;
@@ -2267,7 +2081,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 case 4 -> {
                     int foodSlot = findBestFoodHotbarSlot(bot);
                     if (foodSlot != -1) {
-                        sendCommand(client, "player " + activeBotName + " hotbar " + foodSlot);
+                        sendCommand(client, "player " + botName + " hotbar " + foodSlot);
                     }
 
                     webBubblePhaseTicks--;
@@ -2402,7 +2216,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         plateStack.shrink(1);
 
         if (plateInvSlot >= 0 && plateInvSlot < 9) {
-            sendCommand(client, "player " + activeBotName + " hotbar " + (plateInvSlot + 1));
+            sendCommand(client, "player " + botName + " hotbar " + (plateInvSlot + 1));
         }
 
         if (!existingState.isAir()) {
@@ -2527,7 +2341,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         if (dist <= 12.0 && !opponentEngaging && idleJumpCooldownTicks <= 0 && bot.onGround()) {
             idleJumpCooldownTicks = randomRange(18, 30);
-            sendCommand(client, "player " + activeBotName + " jump once");
+            sendCommand(client, "player " + botName + " jump once");
         }
     }
 
@@ -2552,7 +2366,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             anklesTicksRemaining = randomRange(2, 5);
             anklesCooldownTicks = randomRange(6, 12);
             if (RANDOM.nextInt(3) == 0) {
-                sendCommand(client, "player " + activeBotName + " jump once");
+                sendCommand(client, "player " + botName + " jump once");
             }
         }
     }
@@ -2609,7 +2423,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 } else if (hasWindCharge) {
                     webCounterCooldownRemaining = WEB_COUNTER_COOLDOWN_TICKS;
                     pendingWindChargeSlot = wcSlot != -1 ? wcSlot : 2;
-                    sendCommand(client, "execute as " + activeBotName + " at " + activeBotName + " run rotate @s ~ 90");
+                    sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s ~ 90");
                     pendingWindChargeStep = 2;
                 }
             }
@@ -2636,9 +2450,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 ? pendingWindChargeSlot
                 : findHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE));
             if (slot != -1) {
-                sendCommand(client, "player " + activeBotName + " hotbar " + slot);
+                sendCommand(client, "player " + botName + " hotbar " + slot);
                 if (!botTouchingCobweb) {
-                    sendCommand(client, "player " + activeBotName + " jump once");
+                    sendCommand(client, "player " + botName + " jump once");
                 }
                 pendingWindChargeStep = 3;
             } else {
@@ -2646,7 +2460,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 pendingWindChargeSlot = -1;
             }
         } else if (pendingWindChargeStep == 3) {
-            sendCommand(client, "player " + activeBotName + " use once");
+            sendCommand(client, "player " + botName + " use once");
             pendingWindChargeStep = 0;
             pendingWindChargeSlot = -1;
         }
@@ -2690,7 +2504,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             dodgeMovingRight = true;
             dodgeMovingLeft = false;
             dodgeMoveTicksRemaining = randomRange(2, 5);
-            sendCommand(client, "player " + activeBotName + " jump once");
+            sendCommand(client, "player " + botName + " jump once");
         }
 
         if (webRight && !dodgeMovingLeft && dodgeCooldownTicks <= 0) {
@@ -2698,16 +2512,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
             dodgeMovingLeft = true;
             dodgeMovingRight = false;
             dodgeMoveTicksRemaining = randomRange(2, 5);
-            sendCommand(client, "player " + activeBotName + " jump once");
+            sendCommand(client, "player " + botName + " jump once");
         }
 
         if (webFront && dodgeCooldownTicks <= 0) {
             dodgeCooldownTicks = 8;
-            sendCommand(client, "player " + activeBotName + " jump once");
+            sendCommand(client, "player " + botName + " jump once");
         }
 
         if (webBehind && botTookDamage) {
-            sendCommand(client, "player " + activeBotName + " jump once");
+            sendCommand(client, "player " + botName + " jump once");
         }
     }
 
@@ -2739,7 +2553,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 || isHoldingFood(opponent) || isOpponentRunningAway(opponent, bot))) {
             if (botForcedShieldActive || bot.isBlocking()) {
                 stopBotForcedShield(client);
-                sendCommand(client, "player " + activeBotName + " stop");
+                sendCommand(client, "player " + botName + " stop");
             }
             return;
         }
@@ -2758,7 +2572,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             botForcedShieldActive = false;
             botShieldHoldTicks = 0;
             pendingShieldReholdTicks = -1;
-            sendCommand(client, "player " + activeBotName + " use once");
+            sendCommand(client, "player " + botName + " use once");
             return;
         }
 
@@ -2775,7 +2589,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 botForcedShieldActive = false;
                 botShieldHoldTicks = 0;
             }
-            sendCommand(client, "player " + activeBotName + " use");
+            sendCommand(client, "player " + botName + " use");
             return;
         }
 
@@ -2792,7 +2606,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (botForcedShieldActive) {
             botShieldHoldTicks--;
             if (pendingShieldReholdTicks <= 0) {
-                sendCommand(client, "player " + activeBotName + " use continuous");
+                sendCommand(client, "player " + botName + " use continuous");
             }
 
             // While actively shielding, occasionally release the shield for one use-tap
@@ -2803,14 +2617,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 && shieldFullChargeTapCooldownTicks <= 0) {
                 shieldFullChargeTapCooldownTicks = 12;
                 if (RANDOM.nextFloat() < 0.85F) {
-                    sendCommand(client, "player " + activeBotName + " use once");
+                    sendCommand(client, "player " + botName + " use once");
                     pendingShieldReholdTicks = 1;
                 }
             }
 
             if ((clientTicks - lastShieldJumpTick) >= 12 && RANDOM.nextFloat() < 0.40F) {
                 lastShieldJumpTick = clientTicks;
-                sendCommand(client, "player " + activeBotName + " jump once");
+                sendCommand(client, "player " + botName + " jump once");
             }
 
             if (botShieldHoldTicks <= 0) {
@@ -2831,14 +2645,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
         equipPreferredShieldWeapon(client, bot);
         botForcedShieldActive = true;
         botShieldHoldTicks = Math.max(botShieldHoldTicks, holdTicks);
-        sendCommand(client, "player " + activeBotName + " use continuous");
+        sendCommand(client, "player " + botName + " use continuous");
     }
 
     private void stopBotForcedShield(Minecraft client) {
         if (botForcedShieldActive) {
             botForcedShieldActive = false;
             botShieldHoldTicks = 0;
-            sendCommand(client, "player " + activeBotName + " use");
+            sendCommand(client, "player " + botName + " use");
         }
     }
 
@@ -2846,7 +2660,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         for (int i = 0; i < 9; i++) {
             ItemStack stack = bot.getInventory().getItem(i);
             if (!stack.isEmpty() && stack.is(ItemTags.SWORDS)) {
-                sendCommand(client, "player " + activeBotName + " hotbar " + (i + 1));
+                sendCommand(client, "player " + botName + " hotbar " + (i + 1));
                 return;
             }
         }
@@ -2854,7 +2668,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // No sword available: select an empty slot so the shield is used with a fist.
         for (int i = 0; i < 9; i++) {
             if (bot.getInventory().getItem(i).isEmpty()) {
-                sendCommand(client, "player " + activeBotName + " hotbar " + (i + 1));
+                sendCommand(client, "player " + botName + " hotbar " + (i + 1));
                 return;
             }
         }
@@ -2914,23 +2728,23 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void restoreLowHealthGappleSlot(Minecraft client, Player bot) {
         if (lowHpGappleMovedInventorySlot >= 0 && lowHpGappleHotbarIndex >= 0) {
-            sendCommand(client, "item replace entity " + activeBotName + " container."
-                + lowHpGappleMovedInventorySlot + " from entity " + activeBotName + " container."
+            sendCommand(client, "item replace entity " + botName + " container."
+                + lowHpGappleMovedInventorySlot + " from entity " + botName + " container."
                 + lowHpGappleHotbarIndex);
             if (lowHpGappleStorageSlot >= 0) {
-                sendCommand(client, "item replace entity " + activeBotName + " container."
-                    + lowHpGappleHotbarIndex + " from entity " + activeBotName + " container."
+                sendCommand(client, "item replace entity " + botName + " container."
+                    + lowHpGappleHotbarIndex + " from entity " + botName + " container."
                     + lowHpGappleStorageSlot);
-                sendCommand(client, "item replace entity " + activeBotName + " container."
+                sendCommand(client, "item replace entity " + botName + " container."
                     + lowHpGappleStorageSlot + " with air");
             } else {
-                sendCommand(client, "item replace entity " + activeBotName + " container."
+                sendCommand(client, "item replace entity " + botName + " container."
                     + lowHpGappleHotbarIndex + " with air");
             }
         }
 
         if (lowHpGappleReturnHotbarIndex >= 0) {
-            sendCommand(client, "player " + activeBotName + " hotbar " + (lowHpGappleReturnHotbarIndex + 1));
+            sendCommand(client, "player " + botName + " hotbar " + (lowHpGappleReturnHotbarIndex + 1));
         }
 
         lowHpGappleHoldActive = false;
@@ -2979,17 +2793,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     return;
                 }
                 int replacementHotbarIndex = returnSlot == 8 ? 7 : 8;
-                sendCommand(client, "item replace entity " + activeBotName + " container." + storageSlot
-                    + " from entity " + activeBotName + " container." + replacementHotbarIndex);
-                sendCommand(client, "item replace entity " + activeBotName + " container."
+                sendCommand(client, "item replace entity " + botName + " container." + storageSlot
+                    + " from entity " + botName + " container." + replacementHotbarIndex);
+                sendCommand(client, "item replace entity " + botName + " container."
                     + replacementHotbarIndex + " with air");
                 gappleHotbarSlot = replacementHotbarIndex + 1;
             }
 
             int destinationIndex = gappleHotbarSlot - 1;
-            sendCommand(client, "item replace entity " + activeBotName + " container." + destinationIndex
-                + " from entity " + activeBotName + " container." + sourceInventorySlot);
-            sendCommand(client, "item replace entity " + activeBotName + " container."
+            sendCommand(client, "item replace entity " + botName + " container." + destinationIndex
+                + " from entity " + botName + " container." + sourceInventorySlot);
+            sendCommand(client, "item replace entity " + botName + " container."
                 + sourceInventorySlot + " with air");
         }
 
@@ -2997,7 +2811,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         lowHpGappleMovedInventorySlot = sourceInventorySlot;
         lowHpGappleStorageSlot = storageSlot;
         lowHpGappleHotbarIndex = sourceInventorySlot >= 0 ? gappleHotbarSlot - 1 : -1;
-        sendCommand(client, "player " + activeBotName + " hotbar " + gappleHotbarSlot);
+        sendCommand(client, "player " + botName + " hotbar " + gappleHotbarSlot);
         lowHpGappleHoldActive = true;
         lowHpGappleHoldTicksRemaining = 12;
         lowHpGappleCycleCooldownTicks = 40;
@@ -3018,9 +2832,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (!wasHoldingGapples) {
                 wasHoldingGapples = true;
                 wasHoldingOtherFood = false;
-                sendCommand(client, "effect give " + activeBotName + " minecraft:resistance 2 1 true");
-                sendCommand(client, "effect give " + activeBotName + " minecraft:regeneration 1 3 true");
-                sendCommand(client, "effect give " + activeBotName + " minecraft:saturation 1 254 true");
+                sendCommand(client, "effect give " + botName + " minecraft:resistance 2 1 true");
+                sendCommand(client, "effect give " + botName + " minecraft:regeneration 1 3 true");
+                sendCommand(client, "effect give " + botName + " minecraft:saturation 1 254 true");
             }
         } else {
             wasHoldingGapples = false;
@@ -3029,7 +2843,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (eatingOtherFood) {
             if (!wasHoldingOtherFood) {
                 wasHoldingOtherFood = true;
-                sendCommand(client, "effect give " + activeBotName + " minecraft:saturation 1 254 true");
+                sendCommand(client, "effect give " + botName + " minecraft:saturation 1 254 true");
             }
         } else {
             wasHoldingOtherFood = false;
@@ -3157,7 +2971,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Carpet's look argument order is pitch then yaw; positive pitch looks slightly down.
         float cobPitch = Math.max(8.0F, Math.min(20.0F, bot.getXRot() + 8.0F));
-        sendCommand(client, "player " + activeBotName + " look "
+        sendCommand(client, "player " + botName + " look "
             + String.format(Locale.ROOT, "%.1f %.1f", cobPitch, bot.getYRot()));
         // "keep" only places into air; it cannot overwrite a block at the target.
         sendCommand(client, "setblock " + pos.getX() + " " + pos.getY() + " " + pos.getZ()
@@ -3216,7 +3030,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         int gappleSlot = findHotbarSlot(bot, this::isGoldenApple);
         if (gappleSlot != -1) {
-            sendCommand(client, "player " + activeBotName + " hotbar " + gappleSlot);
+            sendCommand(client, "player " + botName + " hotbar " + gappleSlot);
             spacingRetreatingWithGapple = true;
             gappleRetreatTicks = 36;
         }
@@ -3258,7 +3072,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
      * Reads Stepan's existing PvP Bot setting without linking this addon against its classes at compile time.
      * The setting is exposed by /pvpbot settings criticals true|false.
      */
-    private static boolean isStepanCriticalsEnabled() {
+    private boolean isStepanCriticalsEnabled() {
         try {
             Class<?> settingsClass = Class.forName("org.stepan1411.pvp_bot.bot.BotSettings");
             Object settings = settingsClass.getMethod("get").invoke(null);
@@ -3289,7 +3103,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (pendingCritJumpSawAirborne) {
             pendingCritJumpAfterLanding = false;
             pendingCritJumpSawAirborne = false;
-            sendCommand(client, "player " + activeBotName + " jump once");
+            sendCommand(client, "player " + botName + " jump once");
         }
     }
 
@@ -3484,29 +3298,19 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private Player findBotEntity(Minecraft client) {
-        if (client.level == null) return null;
-        for (Player p : client.level.players()) {
-            if (isBotEntity(p)) {
-                return p;
-            }
+        if (client == null || client.level == null) return null;
+        for (Player player : client.level.players()) {
+            if (player != client.player && player.getName().getString().equalsIgnoreCase(botName)) return player;
         }
         return null;
     }
 
     private boolean isBotEntity(Player player) {
-        if (player == null) {
-            return false;
-        }
+        if (player == null) return false;
         Minecraft client = Minecraft.getInstance();
-        if (player == client.player) {
-            return false;
-        }
-        if (controlledBotUuids.contains(player.getUUID())) {
-            return true;
-        }
-        // Carpet fake players have no real network player-info entry.
-        return client.getConnection() != null
-            && client.getConnection().getPlayerInfo(player.getUUID()) == null;
+        if (player == client.player) return false;
+        if (isManagedBotName(player.getName().getString())) return true;
+        return client.getConnection() != null && client.getConnection().getPlayerInfo(player.getUUID()) == null;
     }
 
     private boolean isRealPlayer(Entity entity) {
@@ -3533,7 +3337,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         boolean oppShieldDisabled = targetPlayer != null && !isEntityShielding(targetPlayer);
         if (oppShieldDisabled && RANDOM.nextFloat() < 0.35F && RANDOM.nextBoolean()) {
-            sendCommand(client, "player " + activeBotName + " jump once");
+            sendCommand(client, "player " + botName + " jump once");
             strafeSideDir = null;
             strafeTicksRemaining = 0;
             return;
@@ -3544,17 +3348,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
         applyMoveCommand(client, strafeSideDir, false);
     }
 
-    private static void stopAnklesBreaker(Minecraft client) {
+    private void stopAnklesBreaker(Minecraft client) {
         anklesTicksRemaining = 0;
         anklesMoveDir = null;
     }
 
-    private static void stopRandomWasd(Minecraft client) {
+    private void stopRandomWasd(Minecraft client) {
         randomWasdTicksRemaining = 0;
         randomWasdDir = null;
     }
 
-    private static void clearWebCombatStates(Minecraft client) {
+    private void clearWebCombatStates(Minecraft client) {
         webJumpLeftActive = false;
         superSpacingMode = false;
         superSpacingBacking = false;
@@ -3563,7 +3367,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         pendingCounterCobTicks = -1;
     }
 
-    private static void cancelStrafe(Minecraft client) {
+    private void cancelStrafe(Minecraft client) {
         strafeSideDir = null;
         strafeTicksRemaining = 0;
         stopBotMove(client);
@@ -3578,13 +3382,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 if (blockClimbDelay > 0) return;
             }
             if (blockClimbStep == 1) {
-                sendCommand(client, "player " + activeBotName + " use once");
+                sendCommand(client, "player " + botName + " use once");
                 blockClimbStep = 2; blockClimbDelay = 1;
             } else if (blockClimbStep == 2) {
-                sendCommand(client, "player " + activeBotName + " look down");
+                sendCommand(client, "player " + botName + " look down");
                 blockClimbStep = 3; blockClimbDelay = 1;
             } else {
-                sendCommand(client, "player " + activeBotName + " jump once");
+                sendCommand(client, "player " + botName + " jump once");
                 restoreBlockClimbInventory(client);
                 blockClimbStep = 0;
                 blockClimbDelay = -1;
@@ -3613,7 +3417,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         int usableBlockSlot = prepareBlockForClimb(client, bot);
         if (usableBlockSlot != -1) {
             blockClimbSlot = usableBlockSlot;
-            sendCommand(client, "player " + activeBotName + " hotbar " + blockClimbSlot);
+            sendCommand(client, "player " + botName + " hotbar " + blockClimbSlot);
             blockClimbStep = 1;
             blockClimbDelay = 1;
         }
@@ -3643,15 +3447,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 storageSlot = findEmptyMainInventorySlot(bot);
                 if (storageSlot < 0) return -1;
                 destinationSlot = blockClimbReturnHotbarIndex;
-                sendCommand(client, "item replace entity " + activeBotName + " container." + storageSlot
-                    + " from entity " + activeBotName + " container." + destinationSlot);
-                sendCommand(client, "item replace entity " + activeBotName + " container."
+                sendCommand(client, "item replace entity " + botName + " container." + storageSlot
+                    + " from entity " + botName + " container." + destinationSlot);
+                sendCommand(client, "item replace entity " + botName + " container."
                     + destinationSlot + " with air");
             }
 
-            sendCommand(client, "item replace entity " + activeBotName + " container." + destinationSlot
-                + " from entity " + activeBotName + " container." + sourceSlot);
-            sendCommand(client, "item replace entity " + activeBotName + " container." + sourceSlot + " with air");
+            sendCommand(client, "item replace entity " + botName + " container." + destinationSlot
+                + " from entity " + botName + " container." + sourceSlot);
+            sendCommand(client, "item replace entity " + botName + " container." + sourceSlot + " with air");
 
             blockClimbMovedInventorySlot = sourceSlot;
             blockClimbStorageSlot = storageSlot;
@@ -3665,24 +3469,24 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void restoreBlockClimbInventory(Minecraft client) {
         if (blockClimbMovedInventorySlot >= 0 && blockClimbHotbarIndex >= 0) {
-            sendCommand(client, "item replace entity " + activeBotName + " container."
-                + blockClimbMovedInventorySlot + " from entity " + activeBotName + " container."
+            sendCommand(client, "item replace entity " + botName + " container."
+                + blockClimbMovedInventorySlot + " from entity " + botName + " container."
                 + blockClimbHotbarIndex);
 
             if (blockClimbStorageSlot >= 0) {
-                sendCommand(client, "item replace entity " + activeBotName + " container."
-                    + blockClimbHotbarIndex + " from entity " + activeBotName + " container."
+                sendCommand(client, "item replace entity " + botName + " container."
+                    + blockClimbHotbarIndex + " from entity " + botName + " container."
                     + blockClimbStorageSlot);
-                sendCommand(client, "item replace entity " + activeBotName + " container."
+                sendCommand(client, "item replace entity " + botName + " container."
                     + blockClimbStorageSlot + " with air");
             } else {
-                sendCommand(client, "item replace entity " + activeBotName + " container."
+                sendCommand(client, "item replace entity " + botName + " container."
                     + blockClimbHotbarIndex + " with air");
             }
         }
 
         if (blockClimbReturnHotbarIndex >= 0) {
-            sendCommand(client, "player " + activeBotName + " hotbar " + (blockClimbReturnHotbarIndex + 1));
+            sendCommand(client, "player " + botName + " hotbar " + (blockClimbReturnHotbarIndex + 1));
         }
 
         blockClimbReturnHotbarIndex = -1;
@@ -3702,7 +3506,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (pendingShieldReholdTicks == 0 && botHasShield(bot) && !isHoldingFood(bot)) {
                 botForcedShieldActive = true;
                 botShieldHoldTicks = Math.max(botShieldHoldTicks, 8);
-                sendCommand(client, "player " + activeBotName + " use continuous");
+                sendCommand(client, "player " + botName + " use continuous");
             }
         }
 
@@ -3723,7 +3527,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && (botTookDamage || freshSwingAtShield) && shieldPunishCooldownTicks <= 0) {
             // One right-click releases the continuously raised shield for a tick.
             // Stepan's existing auto-hit gets that opening; the shield is then raised again.
-            sendCommand(client, "player " + activeBotName + " use once");
+            sendCommand(client, "player " + botName + " use once");
             pendingShieldReholdTicks = 1;
             shieldPunishCooldownTicks = 8;
         }
@@ -3768,7 +3572,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (shieldBreakAttackDelay > 0) {
             shieldBreakAttackDelay--;
             if (shieldBreakAttackDelay == 0) {
-                sendCommand(client, "player " + activeBotName + " attack once");
+                sendCommand(client, "player " + botName + " attack once");
                 shieldBreakAttackDelay = -1;
                 stunWebPlaceDelay = randomRange(2, 5);
             }
@@ -3792,7 +3596,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             || !bot.onGround() || critJumpCooldownTicks > 0) return;
         double distance = bot.distanceTo(opponent);
         if (distance >= 5.0 && distance <= 6.0 && RANDOM.nextFloat() < 0.20F) {
-            sendCommand(client, "player " + activeBotName + " jump once");
+            sendCommand(client, "player " + botName + " jump once");
             critJumpCooldownTicks = 16;
         }
     }
@@ -3835,7 +3639,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return RANDOM.nextInt((max - min) + 1) + min;
     }
 
-    private static class BotSettingsScreen extends Screen {
+    private class BotSettingsScreen extends Screen {
 
         protected BotSettingsScreen() {
             super(Component.literal("Bot Combat Settings"));
@@ -3866,7 +3670,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
             this.renderBackground(guiGraphics, mouseX, mouseY, partialTick);
             guiGraphics.drawCenteredString(this.font, this.title, this.width / 2, 12, 0xFFFFFF);
-            guiGraphics.drawCenteredString(this.font, Component.literal("Target Bot: " + activeBotName), this.width / 2, 22, 0xAAAAAA);
+            guiGraphics.drawCenteredString(this.font, Component.literal("Target Bot: " + (selectedController == null ? botName : selectedController.botName)), this.width / 2, 22, 0xAAAAAA);
             super.render(guiGraphics, mouseX, mouseY, partialTick);
         }
 
