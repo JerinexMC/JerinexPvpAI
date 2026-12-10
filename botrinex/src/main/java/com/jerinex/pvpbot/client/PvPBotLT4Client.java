@@ -2067,14 +2067,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Experimental spear-lunge counter: only react to the locked target while it is
         // holding a spear and its horizontal speed has a clear sudden increase.
-        if (!opponent.getUUID().equals(spearCounterOpponentUuid)) {
+        boolean newSpearCounterTarget = !opponent.getUUID().equals(spearCounterOpponentUuid);
+        if (newSpearCounterTarget) {
             spearCounterOpponentUuid = opponent.getUUID();
-            previousOpponentHorizontalSpeed = 0.0;
         }
         double opponentHorizontalSpeed = opponent.getDeltaMovement().horizontalDistance();
         boolean opponentHoldingSpear = isSpearItem(opponent.getMainHandItem())
             || isSpearItem(opponent.getOffhandItem());
-        boolean opponentLungeSpike = opponentHorizontalSpeed >= 0.8
+        boolean opponentLungeSpike = !newSpearCounterTarget && opponentHorizontalSpeed >= 0.8
             && opponentHorizontalSpeed - previousOpponentHorizontalSpeed >= 0.30;
         previousOpponentHorizontalSpeed = opponentHorizontalSpeed;
         if (canSpear && opponentHoldingSpear && opponentLungeSpike) {
