@@ -1922,9 +1922,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (elytraRetreatStep > 0) { tickElytraWindChargeRetreat(client, bot); return; }
         // Wind charge: equip -> next tick jump -> next tick use.
         if (windChargeTechStep == 2) {
-            if (!botTouchingCobweb) sendCommand(client, "player " + botName + " jump once");
-            windChargeTechStep = 3;
-        } else if (windChargeTechStep == 3) {
             sendCommand(client, "player " + botName + " use once");
             windChargeTechStep = 0; windChargeHotbarSlot = -1;
         }
@@ -2233,6 +2230,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         ).toString();
 
         pressurePlateTrapCooldown = 80;
+        sendCommand(client, "clear " + botName + " " + plateId + " 1");
         plateStack.shrink(1);
 
         if (plateInvSlot >= 0 && plateInvSlot < 9) {
@@ -2470,12 +2468,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (pendingWindChargeStep == 2) {
             int slot = pendingWindChargeSlot != -1
                 ? pendingWindChargeSlot
-                : findHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE));
+                : findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
             if (slot != -1) {
                 sendCommand(client, "player " + botName + " hotbar " + slot);
-                if (!botTouchingCobweb) {
-                    sendCommand(client, "player " + botName + " jump once");
-                }
                 pendingWindChargeStep = 3;
             } else {
                 pendingWindChargeStep = 0;
@@ -3579,7 +3574,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         wasOpponentShielding = shieldingNow;
 
-        if (shieldJustDisabled && shieldBreakAttackDelay < 0 && stunWebPlaceDelay < 0) {
+        if (wasOpponentShielding && !shieldingNow && bot.distanceTo(opponent) <= 4.0
+            && shieldBreakAttackDelay < 0 && stunWebPlaceDelay < 0) {
             shieldBreakAttackDelay = randomRange(1, 3);
             stunWebAttackDelay = -1;
             return;
