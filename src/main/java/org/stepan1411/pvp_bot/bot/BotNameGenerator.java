@@ -29,69 +29,195 @@ public class BotNameGenerator {
     private static final Pattern CAMEL_CASE = Pattern.compile("([A-Z][a-z0-9]+)");
 
     private static final String[] BASE_NAMES = {
-        "LevaroJG", "Louvrt", "Lunanian", "mrgamingggg", "PizzaIssGreat",
-        "Purplegerple", "retiredlowtier5", "soldierOwlui", "Swift_y_", "TenisnTheGreat2",
-        "Turtiled", "YunaTheTsundere", "23Astro", "brhh", "Cavoryn",
-        "CrisperZoo", "dj_trainx", "Gybee_", "mandycutter", "QXZIFY",
-        "Sealzzzzzz", "Tashyy7x", "Tazarr", "Xltimate", "Bxziq",
-        "CuriousNick", "Delusion1234", "derpyszn", "frdeluxe", "ftamelia",
-        "Gladrin", "Grableiter", "Herucles", "Lxmine10", "MIYUKIII95",
-        "Paxyxo", "PingCarry", "Progisek", "roken2", "SenseiStxr",
-        "Sneapky", "testmasters67", "tmaruuu", "ykDavid", "Astricaly",
-        "CatMenMert", "certier", "Code_Artouro", "DiatomicMars", "Garroe",
-        "gp0z", "intellc", "Lt3Abuser", "smoepe1", "TheAncientBird",
-        "TsunderePG", "unludag", "WoodsyZ", "WrinklyWrist", "31kk",
-        "Do1fin", "DuckTheElf", "GrapeTech", "ihatemetoo", "Jamy1111",
-        "KvrsdOnTheHUB", "plagq", "qelv", "BIRD0L", "Deivi_17",
-        "DingDongDivy", "Ficah", "jetdoo", "JollyDyro", "Komarururu",
-        "LovesDumb", "maxpvp1", "MoggedByPupik", "mrdarkbob2", "Nizyi",
-        "prounced", "Regulus_Corrneas", "Rinayy", "Ry3dr", "StaryKocur_",
-        "Tokyuo", "Vireh", "darylav", "DinoBoyBrody", "Encali",
-        "evonv4", "ImSpezy", "Ispanya", "RyZezsz", "Samplist",
-        "Sonicfy", "VoidS1ar", "Dexterical", "Dictator_Burger", "fraudt2",
-        "K4nyeW3st", "L0stare", "loshiecutefemboy", "meakzy_fr", "Pikachu809",
-        "prayls", "Reboww", "Srian", "synthesisthirtyy", "Triphon",
-        "vooti2", "_abyxs", "Ameliieee", "BlurMcc", "BlvckWlf",
-        "Conruptus", "dandan567567", "FlashySmashy", "fuzionxd", "Ggc69",
-        "Starvingg", "Sularra", "Tihim", "Vexorae", "VROHY87",
-        "vtnoo", "Yesmone", "YotiTML", "_NetherKnight_", "483_",
-        "A5AH1", "BabaSlayerr", "Campatle", "FestiveSaturnn", "geremy0611",
-        "Jkplayzminecraft", "Kelengg", "Lyvone", "n0tArL", "OhOhOhGotagaa",
-        "Peachif", "PlutoMonkey_", "slarion", "Sqxshyy", "Xorbitol",
-        "_murplz", "2xrl", "4holding", "DamStan", "FlameTails",
-        "forgotteninhell", "hi_hihi", "ImYarvionLovsMao", "jzkxy", "keepingsecretz",
-        "KoskataBG_11", "L0vzy", "Mystery_Assassin", "qocj", "REG_MI",
-        "reverslzzz", "syxlst1c", "V2le", "Wertyyyyyy", "YoTangos",
-        "Zauqer", "Zukkoz", "__tmk", "_Hydraa_", "EibmozNPC",
-        "Falk_o", "GorylBary", "ImNotPistonss", "ItsChimo", "ItzEggmanFan",
-        "Julien_259", "k7ei", "kuqx_", "LaUHCGoat", "Leathium_",
-        "milooqp", "nicolacabra", "Nirvona", "notJJ1", "PhoenixDuo",
-        "Pingvino_", "sharklounge", "somapp", "staxVT_", "Styzee",
-        "Trickeryy", "WoodenTable_", "Yahkhez", "Ypinkyz", "_4r1s",
-        "_loaff", "1srap", "7okzl", "AlwaysAM", "becurst",
-        "breaker_mc", "BudyThundaStruck", "dumbflux", "Fadence_", "frezhie",
-        "fwnethpot", "Hopesita", "ht1minecraft", "IkeTM", "JackIsAJack",
-        "KhaoticW", "Krisinator", "l2ner", "limefruit", "mestredoppg",
-        "OndraMax", "PANCAKES00001", "qfol", "twlio", "vikIsJustaBebe",
-        "wfosTinkyWinky", "Xwqz", "Zyndon", "2Doggo", "6Vfd",
-        "Aim_Mango", "AlexOinks", "aydden_", "BABYFIUFIUSMILK", "cheaterlists",
-        "DsmpOwner", "Grableiter123", "Gravy58", "HabachiHarry692", "Hissaelion",
-        "Lucky_Vynnel", "matboo23", "mqnhunt", "Nesill", "Normu",
-        "MaXiCbUnNY", "MommyMioHaimiya", "MrGweens", "Pchess", "PMU__",
-        "qxwk", "Qxy_fv", "razorstab", "Reddogz", "RigelKen",
-        "S4lmonT", "Scolls", "ShafyX", "Sigma_Momme", "Skywolf420",
-        "SpookyYelekc1", "spprnova", "Stiggy70", "Thunderraptor972", "tyler_durden14",
-        "y2kmariaalt", "ZaMeister_", "24diaw", "3frxn3", "404Ghxst",
-        "Burgerboi234", "Craft1er", "DeadFlames_", "DoomedBread", "FrwostXD",
-        "GekkeFanboy", "iFranSw", "ImmortalBunny", "Jaddy27", "Jak_Black96",
-        "kiyotaka_12", "LeaderCrowner", "LegalManx5891", "matupaput", "MrDragon1499",
-        "Noam0606", "Origami62", "overpax1", "paradoxwithin", "q68u",
-        "reconexxion", "spllxxsh", "SuchFerocity", "swordsgo", "TheBasaltDelta",
-        "TheSaral", "Thorstormbraker", "tuffername", "Turkigeneral", "ViroveX_",
-        "WafflingHD", "Zenith1207", "_gLovo", "21FHD", "ARicI0",
-        "b9mbb", "BabaAmin", "BackupLane95", "Bayleis20_09", "bellen",
-        "Elyas15", "Esquentar", "EyeOfPah", "Flxwlezzz", "Fri3ndOfJilin",
-        "gaidukass"
+        "h1shm",
+        "Igorsoon",
+        "isvaria",
+        "ItsJustPickles",
+        "ItzDarG",
+        "JfegTheFish",
+        "Kokiller400",
+        "Krasyto",
+        "L0YqL",
+        "LoonyDood",
+        "Maaaxxe",
+        "Minionity",
+        "Netwax",
+        "obvSimon",
+        "owolol",
+        "Protecticn",
+        "rnxlw",
+        "Skielito",
+        "Sooopa",
+        "Spartac",
+        "TinosFN",
+        "Txvosi",
+        "Wasoko",
+        "wHolding",
+        "XmasRene",
+        "yQew",
+        "zeqossHQ",
+        "zeuxi",
+        "zJrue1",
+        "aizuwkmts",
+        "AndraprapFan",
+        "aotumn",
+        "cheeseburger556",
+        "cindorex",
+        "djthreeyearcoma",
+        "dremys",
+        "fG0D",
+        "g3nk",
+        "H2Ocean",
+        "Ht1Elytra",
+        "Ice_Mellow",
+        "ignStormz",
+        "Jaszim",
+        "JsMijo",
+        "Kansas2g",
+        "Kqthup",
+        "Lmsmen",
+        "Niblox",
+        "pbukle",
+        "phixal",
+        "RustyTomaToe",
+        "sigmamogohiorizz",
+        "StormDysonB",
+        "ThyBlessedMaiden",
+        "EU",
+        "VetolzHQ",
+        "_Psl",
+        "AvoidMyKB",
+        "b0b4o",
+        "Baboo_BapBaboo",
+        "Baltiyata",
+        "belossom",
+        "BlobFish65",
+        "bondski",
+        "ccsds",
+        "CustomSkin",
+        "DjCannibal",
+        "doosZ",
+        "Ducickion",
+        "emirreaser",
+        "Freel00k",
+        "gnmi",
+        "grailll",
+        "Ichlka",
+        "Ipotforfun",
+        "ItsWildy",
+        "JsPutter",
+        "JsSumo",
+        "Kes__",
+        "KittyTheTsundere",
+        "legitye",
+        "Leistungsdruck",
+        "lowpsl",
+        "MrJ1mm",
+        "nicfreeze22",
+        "Nxow",
+        "Rmaithi",
+        "rwzst",
+        "Ry0xxx",
+        "ryan_pendek",
+        "skxllie_",
+        "SnappysquireHQ",
+        "Stummpss",
+        "TugMaster21",
+        "WoodieMC",
+        "ZoidLOL",
+        "_Chrislee",
+        "_Comfyy",
+        "_Dr4co",
+        "_icyblock_",
+        "_Woodle",
+        "_Zariah",
+        "CoreyCarp",
+        "Frqenzy",
+        "gurbz_",
+        "HalloItzM3",
+        "HighTierM0rtal",
+        "itvMoon",
+        "LSG69",
+        "ny0xx_",
+        "ogstrx",
+        "resauxe",
+        "restoringss",
+        "ThatByzantium",
+        "Unroles",
+        "uwugamergirl26",
+        "vajico901",
+        "Wokezlol",
+        "zFuse",
+        "_2by",
+        "9ady",
+        "poop76",
+        "pwipe",
+        "raywae",
+        "RealGoodCoder",
+        "rexielpasha",
+        "Skanderbeng",
+        "Soumynona",
+        "Storzm",
+        "Struxel",
+        "sunawave",
+        "swaggyypoo",
+        "Swinz_",
+        "Thashanth",
+        "TheBlueScreen",
+        "ticklemyfeetpls",
+        "tokarka123",
+        "triplesixhearts",
+        "U3_0",
+        "Unernannter",
+        "WawIsMyMommy",
+        "Wxmn",
+        "xAdson",
+        "XeonQ1",
+        "xroyl",
+        "YVLbliss",
+        "z1vex",
+        "ZaSponge",
+        "zBatman_",
+        "zeatt",
+        "ZennMajor",
+        "_Ecl1psed",
+        "_Melted",
+        "2advance",
+        "3thernal",
+        "AccurateFW",
+        "ApuaAffinity",
+        "beanzel",
+        "BM738_",
+        "BobbyRoughman",
+        "Chad2Pro_",
+        "chargexx_",
+        "chireoxylem_",
+        "Cloqcks",
+        "ClownCleave",
+        "CobbleStoneJeff",
+        "CookedWaffel",
+        "Cxrtifiedx",
+        "d8rk_",
+        "demonlcal",
+        "Electr1c_X",
+        "Empiriix",
+        "EntiiTX",
+        "Faysbook",
+        "FedLuxZ",
+        "Freebbc",
+        "fwsore",
+        "G1lded_",
+        "GlacierDragon",
+        "GreenRanger066",
+        "h8ko",
+        "Havoidz",
+        "idontusethisapp",
+        "Inwashed",
+        "JulioRrr",
+        "karpion32",
+        "Kazuki_Bw",
+        "LeoTheBigBird",
+        "NA", "KamQd", "astivez", "zivahlol", "JsK3", "_rax", "DogTM", "MeowMeowJavaIV", "qLimited", "josps"
     };
 
     static {
@@ -100,55 +226,29 @@ public class BotNameGenerator {
     }
 
     private static void loadSpecialNames() {
-        long currentTime = System.currentTimeMillis();
-        if (specialNamesLoaded && (currentTime - lastLoadTime) < RELOAD_INTERVAL) {
-            return;
-        }
+        if (specialNamesLoaded) return;
+        specialNames.clear();
+        specialNames.addAll(Arrays.asList(SPECIAL_EFFECT_NAMES));
+        spawnChance = 10;
+        specialNamesLoaded = true;
+        lastLoadTime = System.currentTimeMillis();
+    }
 
-        try {
-            System.out.println("[PVP Bot] Trying to load special names from URL: " + SPECIAL_NAMES_URL);
-            String json = downloadJson(SPECIAL_NAMES_URL);
-            if (json != null && parseSpecialNames(json)) {
-                System.out.println("[PVP Bot] Successfully loaded special names from URL");
-                specialNamesLoaded = true;
-                lastLoadTime = currentTime;
-                return;
-            }
-        } catch (Exception e) {
-            System.out.println("[PVP Bot] Failed to load from URL: " + e.getMessage());
-        }
+    private static final String[] SPECIAL_EFFECT_NAMES = {
+        "NA",
+        "KamQd",
+        "astivez",
+        "zivahlol",
+        "JsK3",
+        "_rax",
+        "DogTM",
+        "MeowMeowJavaIV",
+        "qLimited",
+        "josps"
+    };
 
-        if (!specialNamesLoaded) {
-            try {
-                System.out.println("[PVP Bot] Loading special names from local resources");
-                InputStream stream = BotNameGenerator.class.getResourceAsStream("/special_names.json");
-                if (stream != null) {
-                    BufferedReader reader = new BufferedReader(new InputStreamReader(stream));
-                    StringBuilder json = new StringBuilder();
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        json.append(line);
-                    }
-                    reader.close();
-
-                    if (parseSpecialNames(json.toString())) {
-                        System.out.println("[PVP Bot] Successfully loaded special names from resources");
-                        specialNamesLoaded = true;
-                        lastLoadTime = currentTime;
-                        return;
-                    }
-                }
-            } catch (Exception e) {
-                System.out.println("[PVP Bot] Failed to load from resources: " + e.getMessage());
-            }
-
-            System.out.println("[PVP Bot] Using default special names");
-            specialNames.add("nantag");
-            specialNames.add("Stepan1411");
-            spawnChance = 10;
-            specialNamesLoaded = true;
-            lastLoadTime = currentTime;
-        }
+    public static boolean isSpecialEffectName(String name) {
+        return name != null && Arrays.asList(SPECIAL_EFFECT_NAMES).contains(name);
     }
 
     private static String downloadJson(String urlString) {
@@ -273,13 +373,8 @@ public class BotNameGenerator {
             return baseCandidate;
         }
 
-        for (int attempt = 0; attempt < 100; attempt++) {
-            String name = generateName();
-            if (name.length() <= 16 && !existingBots.contains(name)) {
-                return name;
-            }
-        }
-
+        // Do not fall back to synthesized combinations: generated usernames must come
+        // from the exact supplied name list. Use Bot<number> only after it is exhausted.
         for (int num = 1; num < 1000; num++) {
             String name = "Bot" + num;
             if (!existingBots.contains(name)) {

@@ -30,6 +30,7 @@ public class BotManager {
     private static final Map<String, BotData> botDataMap = new HashMap<>();
     private static final Map<String, Integer> nullTickCount = new HashMap<>();
     private static final Map<String, Integer> pendingSkinApplications = new HashMap<>();
+    private static final Map<String, Integer> pendingSpecialSpawnEffects = new HashMap<>();
     private static final int MAX_NULL_TICKS = 5;
     private static Path savePath;
     private static boolean initialized = false;
@@ -382,10 +383,45 @@ public class BotManager {
         if (name != null && name.matches("[A-Za-z0-9_]{1,16}")) {
             // 20 server ticks = approximately one second after the join/spawn.
             pendingSkinApplications.putIfAbsent(name, 20);
+            if (BotNameGenerator.isSpecialEffectName(name)) {
+                pendingSpecialSpawnEffects.putIfAbsent(name, 1);
+            }
+        }
+    }
+
+    private static void applySpecialSpawnEffects(MinecraftServer server, String name) {
+        try {
+            var dispatcher = server.getCommandManager().getDispatcher();
+            // Effect amplifier 1 = Resistance II; amplifier 0 = Regeneration I.
+            // Infinite duration is still removable with the normal /effect clear command.
+            dispatcher.execute("effect give " + name + " minecraft:resistance infinite 1 true", server.getCommandSource());
+            dispatcher.execute("effect give " + name + " minecraft:regeneration infinite 0 true", server.getCommandSource());
+            System.out.println("[PVP_BOT] Applied special spawn effects to " + name);
+        } catch (Exception effectError) {
+            System.out.println("[PVP_BOT] Could not apply special spawn effects to " + name + ": " + effectError.getMessage());
         }
     }
 
     public static void tickSkinApplications(MinecraftServer server) {
+        // Apply the special effects once, shortly after the bot entity is created.
+        // They are not refreshed every tick, so /effect clear can remove them permanently.
+        for (Map.Entry<String, Integer> entry : new HashMap<>(pendingSpecialSpawnEffects).entrySet()) {
+            String name = entry.getKey();
+            ServerPlayerEntity spawnedBot = server.getPlayerManager().getPlayer(name);
+            if (spawnedBot == null || !spawnedBot.isAlive()) continue;
+
+            int remaining = entry.getValue() - 1;
+            if (remaining > 0) {
+                pendingSpecialSpawnEffects.put(name, remaining);
+                continue;
+            }
+
+            pendingSpecialSpawnEffects.remove(name);
+            if (bots.contains(name) && BotNameGenerator.isSpecialEffectName(name)) {
+                applySpecialSpawnEffects(server, name);
+            }
+        }
+
         for (Map.Entry<String, Integer> entry : new HashMap<>(pendingSkinApplications).entrySet()) {
             String name = entry.getKey();
             ServerPlayerEntity joinedPlayer = server.getPlayerManager().getPlayer(name);
@@ -417,6 +453,7 @@ public class BotManager {
     public static boolean removeBot(MinecraftServer server, String name, ServerCommandSource source) {
 
         boolean wasInList = bots.remove(name);
+        pendingSpecialSpawnEffects.remove(name);
         botDataMap.remove(name);
         saveBots();
         if (wasInList) StatsReporter.sendKill();
