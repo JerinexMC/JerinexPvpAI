@@ -363,6 +363,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
         stopRandomWasd(client);
         stopBotMove(client);
         clearSpearAttackSpeed(client);
+        if (manualSpearHoldActive && client != null && client.player != null) {
+            sendCommand(client, "player " + botName + " stop");
+            sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 4");
+        }
+        manualActionCommands.clear();
+        manualActionIndex = 0;
+        manualSpearHoldActive = false;
+        manualSpearHoldTicks = 0;
+        manualSpearTargetHealth = -1.0F;
+        manualSpearTargetUuid = null;
         timedCobwebs.clear();
         pearlAggroCooldownTicks = 0;
         pearlReactionTicks = -1;
