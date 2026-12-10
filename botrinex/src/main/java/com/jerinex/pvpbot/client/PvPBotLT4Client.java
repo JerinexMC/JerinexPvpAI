@@ -4176,7 +4176,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
             int col = (int) ((mouseX - gridLeft) / SLOT_SIZE);
             int row = (int) ((mouseY - gridTop) / SLOT_SIZE);
-            if (col < 0 || col >= 9 || row < 0 || row >= 4) return super.mouseClicked(mouseX, mouseY, button);
+            if (col < 0 || col >= 9 || row < 0 || row >= 4) return super.mouseClicked(event, doubleClick);
             int slot = row * 9 + col;
             Minecraft mc = Minecraft.getInstance();
             if (slot >= 0 && slot < settingKeys.length) {
