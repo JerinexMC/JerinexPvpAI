@@ -3021,6 +3021,25 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 
+    private boolean isBotHeadWebbed(Level level, Player bot) {
+        if (level == null || bot == null) return false;
+        AABB box = bot.getBoundingBox();
+        // Check the upper part of the player's hitbox, not the feet/body. This
+        // distinguishes a true head-web from merely touching a floor web.
+        double headY = Math.max(box.minY, box.maxY - 0.20);
+        int minX = (int) Math.floor(box.minX + 0.02);
+        int maxX = (int) Math.floor(box.maxX - 0.02);
+        int minZ = (int) Math.floor(box.minZ + 0.02);
+        int maxZ = (int) Math.floor(box.maxZ - 0.02);
+        int y = (int) Math.floor(headY);
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                if (level.getBlockState(new BlockPos(x, y, z)).is(Blocks.COBWEB)) return true;
+            }
+        }
+        return false;
+    }
+
     private boolean isEntityTouchingAnyCobweb(Level level, Player entity) {
         if (level == null || entity == null) return false;
         AABB box = entity.getBoundingBox().inflate(0.15);
@@ -3427,6 +3446,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean inRange = isInCobwebRange(bot, opponent);
         if (client == null || client.level == null || bot == null || opponent == null
             || !opponent.isAlive() || pos == null || !inRange || !isSafeCobwebPos(bot, pos)
+            || isHoldingFood(bot) || isBotHeadWebbed(client.level, bot)
+            || !bot.hasLineOfSight(opponent)
             || getEffectiveCobwebCount(bot) <= 0 || (!bypassCooldown && cobwebCooldownTicks > 0)) return false;
         if (lockedOpponentUuid != null && !lockedOpponentUuid.equals(opponent.getUUID())) return false;
 
@@ -3446,8 +3467,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         cobwebCooldownTicks = 40;
-        // setblock does not use the fake player's crosshair. Keeping the bot's
-        // current rotation avoids breaking combat aim and works while head-webbed.
+        // The bot must have a clear view and not be eating/head-webbed before this
+        // server-side placement is issued, just like a real player attempting the web.
         String x = Integer.toString(pos.getX()), y = Integer.toString(pos.getY()), z = Integer.toString(pos.getZ());
         sendCommand(client, "execute if items entity " + botName
             + " container.* minecraft:cobweb run setblock " + x + " " + y + " " + z
@@ -3466,40 +3487,28 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void executeCob(Minecraft client, Player bot, Player opponent, BlockPos targetPos, CobwebType type) {
         boolean stunWeb = type == CobwebType.STUNWEB;
-        if (!cobwebEnabled || (!stunWeb && cobwebCooldownTicks > 0)
-            || client == null || client.level == null || bot == null
-            || opponent == null || !opponent.isAlive()
-            || getEffectiveCobwebCount(bot) <= 0 || !isInCobwebRange(bot, opponent)
-            || targetPos == null || (!stunWeb && !canUseCobwebByConservation(bot, type))) {
+        if (!cobwebEnabled || (!stunWeb && cobwebCooldownTicks > 0)) {
+            return;
+        }
+        if (getEffectiveCobwebCount(bot) <= 0 || opponent == null || !opponent.isAlive()) {
+            return;
+        }
+        if (!isInCobwebRange(bot, opponent) || client.level == null || targetPos == null) {
+            return;
+        }
+        if (!stunWeb && !canUseCobwebByConservation(bot, type)) {
             return;
         }
 
-        // Placement is a server-side setblock operation, not a right-click. Do not
-        // require the bot to hold the web, face the target, or have line of sight.
-        // Try the requested cell first, then nearby cells around the target. This
-        // also gives the bot a valid placement when its own head is inside a web.
-        List<BlockPos> candidates = new ArrayList<>();
-        candidates.add(targetPos);
-        for (int yOffset : new int[]{0, -1, 1}) {
-            for (int radius = 0; radius <= 1; radius++) {
-                for (int dx = -radius; dx <= radius; dx++) {
-                    for (int dz = -radius; dz <= radius; dz++) {
-                        if (Math.abs(dx) != radius && Math.abs(dz) != radius) continue;
-                        candidates.add(targetPos.offset(dx, yOffset, dz));
-                    }
-                }
-            }
+        BlockPos groundPos = resolveGroundWebPos(client.level, targetPos);
+        if (groundPos == null || !isSafeCobwebPos(bot, groundPos)
+            || !isGroundWebReplaceable(client.level.getBlockState(groundPos))
+            || !isGroundWebReplaceable(client.level.getBlockState(groundPos.above()))) {
+            return;
         }
 
-        for (BlockPos candidate : candidates) {
-            BlockPos groundPos = resolveGroundWebPos(client.level, candidate);
-            if (groundPos == null || !isSafeCobwebPos(bot, groundPos)
-                || !isGroundWebReplaceable(client.level.getBlockState(groundPos))
-                || !isGroundWebReplaceable(client.level.getBlockState(groundPos.above()))) continue;
-
-            // STUNWEB may bypass the ordinary cooldown, but not inventory or safety checks.
-            if (placeOpponentCobweb(client, bot, opponent, groundPos, false, stunWeb, false)) return;
-        }
+        // STUNWEB may bypass the ordinary 40-tick COB cooldown, but never range/support checks.
+        placeOpponentCobweb(client, bot, opponent, groundPos, false, stunWeb, false);
     }
 
     private void trackOpponentCobwebPlacements(Minecraft client, Player opponent) {
