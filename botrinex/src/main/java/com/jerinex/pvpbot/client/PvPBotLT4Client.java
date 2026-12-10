@@ -1879,7 +1879,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             || (bot.hurtTime > 0 && bot.distanceTo(opponent) <= 8.0);
     }
 
-        private void handleUpgradedAggro(
+    private void handleUpgradedAggro(
         Minecraft client,
         Player bot,
         Player opponent,
@@ -2658,6 +2658,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void trackAggressivePlayers(Minecraft client, Player bot) {
         if (client.level == null) return;
+        // Keep aggression live rather than permanently pinning a bot to someone who sprinted once.
+        aggressiveOpponents.clear();
         for (Player player : client.level.getEntitiesOfClass(
             Player.class,
             bot.getBoundingBox().inflate(14.0),
@@ -2670,7 +2672,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 
-        private void tickCobwebCounterWithoutWater(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
+    private void tickCobwebCounterWithoutWater(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
         if (botTouchingCobweb && webBubblePhase == 0) {
             if (webCounterCooldownRemaining <= 0 && pendingCounterCobTicks < 0 && pendingWindChargeStep == 0
                 && opponent != null && opponent.isAlive() && isInCobwebRange(bot, opponent)) {
@@ -2957,13 +2959,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int getSelectedHotbarIndex(Player bot) {
         if (bot == null) return 0;
         Object inventory = bot.getInventory();
-        for (String fieldName : new String[] {"selected", "selectedSlot", "field_7545"}) {
-            try {
-                Field field = inventory.getClass().getDeclaredField(fieldName);
-                field.setAccessible(true);
-                return Math.max(0, Math.min(8, field.getInt(inventory)));
-            } catch (ReflectiveOperationException | RuntimeException ignored) {
-                // Try the next known field name for the active mappings.
+        for (Class<?> type = inventory.getClass(); type != null; type = type.getSuperclass()) {
+            for (String fieldName : new String[] {"selected", "selectedSlot", "field_7545"}) {
+                try {
+                    Field field = type.getDeclaredField(fieldName);
+                    field.setAccessible(true);
+                    return Math.max(0, Math.min(8, field.getInt(inventory)));
+                } catch (ReflectiveOperationException | RuntimeException ignored) {
+                    // Continue through the inventory class hierarchy.
+                }
             }
         }
         return 0;
@@ -2992,6 +2996,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 sendCommand(client, "item replace entity " + botName + " container."
                     + lowHpGappleHotbarIndex + " from entity " + botName + " container."
                     + lowHpGappleStorageSlot);
+                sendCommand(client, "item replace entity " + botName + " container."
+                    + lowHpGappleStorageSlot + " with air");
             } else {
                 sendCommand(client, "item replace entity " + botName + " container."
                     + lowHpGappleHotbarIndex + " with air");
@@ -3257,7 +3263,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         placeOpponentCobweb(client, bot, opponent, groundPos, !stunWeb, stunWeb, stunWeb);
     }
 
-        private boolean isEntityShielding(Player p) {
+    private boolean isEntityShielding(Player p) {
         if (p == null || !p.isAlive()) return false;
         if (p.isBlocking()) return true;
         return p.isUsingItem() && p.getUseItem().getItem() instanceof ShieldItem;
@@ -3347,7 +3353,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 
-        private void onBotHitOpponent(
+    private void onBotHitOpponent(
         Minecraft client,
         Player bot,
         Player opponent,
@@ -3723,7 +3729,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 
-        private void tickCritOpening(Minecraft client, Player bot, Player opponent) {
+    private void tickCritOpening(Minecraft client, Player bot, Player opponent) {
         if (!critEnabled || opponent == null || !opponent.isAlive() || !bot.onGround()
             || critJumpCooldownTicks > 0) return;
         double distance = bot.distanceTo(opponent);
