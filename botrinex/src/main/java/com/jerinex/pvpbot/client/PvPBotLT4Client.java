@@ -11,6 +11,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
@@ -76,6 +77,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static boolean windChargesEnabled = true;
     private static boolean spearEnabled = true;
     private static boolean pearlAggroEnabled = true;
+    private static boolean cobwebConservationEnabled = true;
+    private static int cobwebExtraAllowance = 4;
+    private static int actionDelayMinTicks = 1;
+    private static int actionDelayMaxTicks = 1;
 
     private static final int MAX_CONTROLLED_BOTS = 3;
     // The command-selected name is stable; botName is only the bot whose tick is running.
@@ -140,6 +145,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean spearAttackSpeedApplied= false;
 
     private int windChargeTechStep= 0;
+    private int actionDelayTicksRemaining= 0;
     private int windChargeMode= 0;
     private int windChargeHotbarSlot= -1;
     private int offensiveWindChargeCooldownTicks= 420;
@@ -225,7 +231,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     // Cobweb, hitweb & stunweb state
     private final Map<Integer, Integer> trackedCobwebSlots= new HashMap<>();
-    private int estimatedOpponentCobwebs= 64;
+    private int estimatedOpponentCobwebs= 0;
+    private UUID trackedCobwebOpponentUuid= null;
+    private boolean opponentCobwebSnapshotInitialized= false;
+    private int botCobwebsPlacedAgainstOpponent= 0;
+    private final Set<BlockPos> observedOpponentCobwebBlocks= new HashSet<>();
+    private final Set<BlockPos> botPlacedCobwebBlocks= new HashSet<>();
     private int cobwebCooldownTicks= 0;
     private int closeCobwebCooldownTicks= 0;
     private int botHitCounter= 0;
@@ -447,7 +458,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         cobwebCooldownTicks = 0;
         lockedOpponentUuid = null;
         trackedCobwebSlots.clear();
-        estimatedOpponentCobwebs = 64;
+        estimatedOpponentCobwebs = 0;
+        trackedCobwebOpponentUuid = null;
+        opponentCobwebSnapshotInitialized = false;
+        botCobwebsPlacedAgainstOpponent = 0;
+        observedOpponentCobwebBlocks.clear();
+        botPlacedCobwebBlocks.clear();
+        actionDelayTicksRemaining = 0;
         botHitCounter = 0;
         nextHitwebThreshold = randomRange(3, 10);
         prevOpponentOnGround = true;
@@ -477,6 +494,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         map.put("windcharges", windChargesEnabled);
         map.put("spear", spearEnabled);
         map.put("pearlaggro", pearlAggroEnabled);
+        map.put("webconservation", cobwebConservationEnabled);
         return map;
     }
 
@@ -566,6 +584,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     clearSpearAttackSpeed(client);
                 }
             }
+            case "webconservation" -> cobwebConservationEnabled = val;
             case "pearlaggro" -> {
                 pearlAggroEnabled = val;
                 if (!val) {
@@ -583,6 +602,54 @@ public class PvPBotLT4Client implements ClientModInitializer {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
             dispatcher.register(
                 ClientCommandManager.literal("botrinex")
+                    .then(ClientCommandManager.literal("gui")
+                        .executes(ctx -> {
+                            Minecraft mc = Minecraft.getInstance();
+                            mc.execute(() -> mc.setScreen(new BotSettingsScreen()));
+                            return 1;
+                        })
+                    )
+                    .then(ClientCommandManager.literal("actiondelay")
+                        .then(ClientCommandManager.argument("ticks", StringArgumentType.word())
+                            .executes(ctx -> {
+                                String value = StringArgumentType.getString(ctx, "ticks");
+                                if (!configureActionDelay(value)) {
+                                    ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cUse a fixed delay (2) or a range (1-4). Values must be 1-20."));
+                                    return 0;
+                                }
+                                ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §aAction delay: §f" + getActionDelayLabel()));
+                                return 1;
+                            })
+                        )
+                    )
+                    .then(ClientCommandManager.literal("cobwebconservation")
+                        .then(ClientCommandManager.literal("true").executes(ctx -> {
+                            setSettingByName("webconservation", true, Minecraft.getInstance());
+                            ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §aCobweb conservation enabled."));
+                            return 1;
+                        }))
+                        .then(ClientCommandManager.literal("false").executes(ctx -> {
+                            setSettingByName("webconservation", false, Minecraft.getInstance());
+                            ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cCobweb conservation disabled."));
+                            return 1;
+                        }))
+                    )
+                    .then(ClientCommandManager.literal("cobwebextra")
+                        .then(ClientCommandManager.argument("amount", StringArgumentType.word())
+                            .executes(ctx -> {
+                                try {
+                                    int amount = Integer.parseInt(StringArgumentType.getString(ctx, "amount"));
+                                    if (amount < 0 || amount > 20) throw new NumberFormatException();
+                                    cobwebExtraAllowance = amount;
+                                    ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §aOpponent web allowance: §f+" + amount));
+                                    return 1;
+                                } catch (NumberFormatException exception) {
+                                    ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cUse a number from 0 to 20."));
+                                    return 0;
+                                }
+                            })
+                        )
+                    )
                     .then(ClientCommandManager.literal("pearlaggro")
                         .then(ClientCommandManager.literal("true")
                             .executes(ctx -> {
@@ -848,12 +915,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
             handleAutomaticFoodBuffs(client, bot);
             scanBotInventoryCobwebs(bot);
-            if (opponent != null && opponent.getMainHandItem().is(Items.COBWEB)) {
-                estimatedOpponentCobwebs = Math.max(opponent.getMainHandItem().getCount(), estimatedOpponentCobwebs);
-            }
-
             trackAggressivePlayers(client, bot);
             trackOpponentWindCharges(client, bot, opponent);
+            trackOpponentCobwebPlacements(client, opponent);
 
             boolean oppTookDamage = false;
             if (opponent != null && opponent.isAlive()) {
@@ -2123,15 +2187,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
         windChargeMode = mode;
         windChargeHotbarSlot = wcSlot;
         windChargeTechCooldownRemaining = mode == 1 ? 80 : 30;
+        sendCommand(client, "player " + botName + " hotbar " + wcSlot);
         if (mode == 1 || mode == 3) {
-            // Retreat/counter boost: jump -> look down -> hotbar -> use, one tick per step.
-            sendCommand(client, "player " + botName + " jump once");
-            windChargeTechStep = 1;
+            // Equip first, then jump, look down, and use. Every step uses the configured delay.
+            windChargeTechStep = 6;
         } else {
-            // Offensive push: equip, then aim/use once on the next tick.
-            sendCommand(client, "player " + botName + " hotbar " + wcSlot);
+            // Offensive push: equip, then aim/use after the configured delay.
             windChargeTechStep = 5;
         }
+        actionDelayTicksRemaining = nextActionDelayTicks();
     }
 
     private void startSpearSequence(Minecraft client, Player bot, int spearHotbar) {
@@ -2139,11 +2203,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
         spearTechCooldownRemaining = SPEAR_TECH_COOLDOWN_TICKS;
         spearReturnFoodSlot = findBestFoodHotbarSlot(bot);
         spearActiveSlot = spearHotbar;
+        sendCommand(client, "player " + botName + " hotbar " + spearHotbar);
         sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 10");
         spearAttackSpeedApplied = true;
-        // Exact sequence: jump once -> one tick -> equip spear -> one tick -> attack once.
-        sendCommand(client, "player " + botName + " jump once");
+        // Equip first, then jump, then attack once.
         spearTechStep = 1;
+        actionDelayTicksRemaining = nextActionDelayTicks();
     }
 
     private void tickWindChargeAndSpearTechs(Minecraft client, Player bot, boolean botTouchingCobweb) {
@@ -2159,26 +2224,31 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (food > 0) sendCommand(client, "player " + botName + " hotbar " + food);
         }
 
-        if (windChargeTechStep == 1) {
-            sendCommand(client, "player " + botName + " look down");
-            windChargeTechStep = 2;
-            return;
-        }
-        if (windChargeTechStep == 2) {
-            int slot = windChargeHotbarSlot;
-            if (slot < 1) slot = findOrMoveHotbarSlot(bot, st -> !st.isEmpty() && st.is(Items.WIND_CHARGE), 1);
-            if (slot > 0) {
-                windChargeHotbarSlot = slot;
-                sendCommand(client, "player " + botName + " hotbar " + slot);
-                windChargeTechStep = 3;
+        if (windChargeTechStep >= 6 && windChargeTechStep <= 9) {
+            if (waitForActionDelay()) return;
+            if (windChargeTechStep == 6) {
+                sendCommand(client, "player " + botName + " jump once");
+                windChargeTechStep = 7;
+                actionDelayTicksRemaining = nextActionDelayTicks();
+            } else if (windChargeTechStep == 7) {
+                sendCommand(client, "player " + botName + " look down");
+                windChargeTechStep = 8;
+                actionDelayTicksRemaining = nextActionDelayTicks();
+            } else if (windChargeTechStep == 8) {
+                sendCommand(client, "player " + botName + " use once");
+                windChargeTechStep = 9;
+                actionDelayTicksRemaining = nextActionDelayTicks();
             } else {
+                if (windChargeMode == 1) {
+                    int food = findBestFoodHotbarSlot(bot);
+                    if (food > 0) {
+                        sendCommand(client, "player " + botName + " hotbar " + food);
+                        windChargeHoldGappleTicks = 36;
+                    }
+                }
                 windChargeTechStep = 0; windChargeMode = 0; windChargeHotbarSlot = -1;
+                actionDelayTicksRemaining = 0;
             }
-            return;
-        }
-        if (windChargeTechStep == 3) {
-            sendCommand(client, "player " + botName + " use once");
-            windChargeTechStep = 4;
             return;
         }
         if (windChargeTechStep == 4) {
@@ -2193,6 +2263,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
         if (windChargeTechStep == 5) {
+            if (waitForActionDelay()) return;
             Player opponent = findLockedOpponent(client, bot);
             if (opponent != null && opponent.isAlive()) {
                 float[] rot = computeLookYawPitch(bot.getEyePosition(1.0F), opponent.getEyePosition(0.65F));
@@ -2202,27 +2273,57 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 botOffensiveWindChargeUses++;
             }
             windChargeTechStep = 0; windChargeMode = 0; windChargeHotbarSlot = -1;
+            actionDelayTicksRemaining = 0;
             return;
         }
 
         if (spearTechStep == 1) {
-            int slot = spearActiveSlot;
-            if (slot < 1) slot = findOrMoveHotbarSlot(bot, this::isSpearItem, 2);
-            if (slot > 0) {
-                spearActiveSlot = slot;
-                sendCommand(client, "player " + botName + " hotbar " + slot);
-                spearTechStep = 2;
-            } else {
-                spearTechStep = 0; spearActiveSlot = -1; clearSpearAttackSpeed(client);
-            }
+            if (waitForActionDelay()) return;
+            sendCommand(client, "player " + botName + " jump once");
+            spearTechStep = 2;
+            actionDelayTicksRemaining = nextActionDelayTicks();
             return;
         }
         if (spearTechStep == 2) {
+            if (waitForActionDelay()) return;
             sendCommand(client, "player " + botName + " attack once");
             if (spearReturnFoodSlot > 0) sendCommand(client, "player " + botName + " hotbar " + spearReturnFoodSlot);
             spearTechStep = 0; spearActiveSlot = -1; spearReturnFoodSlot = -1;
+            actionDelayTicksRemaining = 0;
             clearSpearAttackSpeed(client);
         }
+    }
+
+    private int nextActionDelayTicks() {
+        return actionDelayMinTicks == actionDelayMaxTicks
+            ? actionDelayMinTicks
+            : randomRange(actionDelayMinTicks, actionDelayMaxTicks);
+    }
+
+    private boolean waitForActionDelay() {
+        if (actionDelayTicksRemaining <= 0) return false;
+        actionDelayTicksRemaining--;
+        return actionDelayTicksRemaining > 0;
+    }
+
+    private boolean configureActionDelay(String value) {
+        try {
+            String[] parts = value.split("-", 2);
+            int min = Integer.parseInt(parts[0]);
+            int max = parts.length == 1 ? min : Integer.parseInt(parts[1]);
+            if (min < 1 || max > 20 || min > max) return false;
+            actionDelayMinTicks = min;
+            actionDelayMaxTicks = max;
+            return true;
+        } catch (NumberFormatException exception) {
+            return false;
+        }
+    }
+
+    private String getActionDelayLabel() {
+        return actionDelayMinTicks == actionDelayMaxTicks
+            ? actionDelayMinTicks + " tick(s)"
+            : actionDelayMinTicks + "-" + actionDelayMaxTicks + " ticks (random)";
     }
 
     private boolean hasRoofWithin7Blocks(Level level, Player bot) {
@@ -2572,6 +2673,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean hasWallOrCeilingSupport(Level level, BlockPos pos) {
         if (level == null || pos == null) return false;
         for (Direction direction : Direction.values()) {
+            if (direction == Direction.DOWN) continue;
             BlockState support = level.getBlockState(pos.relative(direction));
             if (!support.isAir() && !support.canBeReplaced() && support.getFluidState().isEmpty()) {
                 return true;
@@ -2633,12 +2735,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private BlockPos resolveGroundWebPos(Level level, BlockPos requested) {
         if (level == null || requested == null) return null;
-        // setblock can place a cobweb in the opponent's feet/landing cell without a side wall.
-        for (int drop = 0; drop <= 3; drop++) {
+        // A web must be supported by a solid floor, side wall, or roof. If the requested
+        // cell floats, try exactly one block lower and validate support again.
+        for (int drop = 0; drop <= 1; drop++) {
             BlockPos candidate = requested.below(drop);
             if (candidate.getY() < level.getMinY() || candidate.getY() >= level.getMaxY() - 1) continue;
-            if (isGroundWebReplaceable(level.getBlockState(candidate))
-                && isGroundWebReplaceable(level.getBlockState(candidate.above()))) return candidate;
+            if (!isGroundWebReplaceable(level.getBlockState(candidate))
+                || !isGroundWebReplaceable(level.getBlockState(candidate.above()))) continue;
+            boolean floorSupport = level.getBlockState(candidate.below()).isSolidRender();
+            boolean wallOrRoofSupport = hasWallOrCeilingSupport(level, candidate);
+            if (floorSupport || wallOrRoofSupport) return candidate;
         }
         return null;
     }
@@ -3217,18 +3323,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private boolean canUseCobwebByConservation(Player bot, CobwebType type) {
         int botWebs = getEffectiveCobwebCount(bot);
-        if (botWebs <= 0) {
-            return false;
-        }
+        if (botWebs <= 0) return false;
+        if (!cobwebConservationEnabled) return true;
+        if (botCobwebsPlacedAgainstOpponent >= estimatedOpponentCobwebs + cobwebExtraAllowance) return false;
 
         if (botWebs <= 15) {
-            return type == CobwebType.STUNWEB || type == CobwebType.HITWEB || type == CobwebType.HEALWEB || type == CobwebType.PUNISHWEB || type == CobwebType.HEADWEBBING || type == CobwebType.WEBBUBBLE;
+            return type == CobwebType.STUNWEB || type == CobwebType.HITWEB || type == CobwebType.HEALWEB
+                || type == CobwebType.PUNISHWEB || type == CobwebType.HEADWEBBING || type == CobwebType.WEBBUBBLE;
         }
-
-        if (botWebs <= 30) {
-            return estimatedOpponentCobwebs <= botWebs + 4;
-        }
-
         return true;
     }
 
@@ -3282,6 +3384,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             + " minecraft:cobweb run playsound minecraft:block.cobweb.place block @a "
             + x + " " + y + " " + z + " 1.0 1.0");
         consumeOneCobweb(bot);
+        botPlacedCobwebBlocks.add(pos.immutable());
+        botCobwebsPlacedAgainstOpponent++;
         return true;
     }
 
@@ -3309,6 +3413,42 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // STUNWEB may bypass the ordinary 40-tick COB cooldown, but never range/support checks.
         placeOpponentCobweb(client, bot, opponent, groundPos, false, stunWeb, false);
+    }
+
+    private void trackOpponentCobwebPlacements(Minecraft client, Player opponent) {
+        if (client.level == null || opponent == null || !opponent.isAlive()) {
+            trackedCobwebOpponentUuid = null;
+            observedOpponentCobwebBlocks.clear();
+            estimatedOpponentCobwebs = 0;
+            return;
+        }
+        if (!opponent.getUUID().equals(trackedCobwebOpponentUuid)) {
+            trackedCobwebOpponentUuid = opponent.getUUID();
+            observedOpponentCobwebBlocks.clear();
+            estimatedOpponentCobwebs = 0;
+            botCobwebsPlacedAgainstOpponent = 0;
+            opponentCobwebSnapshotInitialized = false;
+        }
+        botPlacedCobwebBlocks.removeIf(pos -> !client.level.getBlockState(pos).is(Blocks.COBWEB));
+        Set<BlockPos> currentlyVisibleOpponentWebs = new HashSet<>();
+        BlockPos center = opponent.blockPosition();
+        for (int x = -4; x <= 4; x++) {
+            for (int y = -2; y <= 3; y++) {
+                for (int z = -4; z <= 4; z++) {
+                    BlockPos pos = center.offset(x, y, z);
+                    if (!client.level.getBlockState(pos).is(Blocks.COBWEB) || botPlacedCobwebBlocks.contains(pos)) continue;
+                    BlockPos immutablePos = pos.immutable();
+                    currentlyVisibleOpponentWebs.add(immutablePos);
+                    if (opponentCobwebSnapshotInitialized && observedOpponentCobwebBlocks.add(immutablePos)) {
+                        estimatedOpponentCobwebs++;
+                    } else if (!opponentCobwebSnapshotInitialized) {
+                        observedOpponentCobwebBlocks.add(immutablePos);
+                    }
+                }
+            }
+        }
+        observedOpponentCobwebBlocks.retainAll(currentlyVisibleOpponentWebs);
+        opponentCobwebSnapshotInitialized = true;
     }
 
     private boolean isEntityShielding(Player p) {
@@ -3931,38 +4071,142 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private class BotSettingsScreen extends Screen {
+        private static final int SLOT_SIZE = 18;
+        private int panelLeft;
+        private int panelTop;
+        private final String[] settingKeys = {
+            "strafe", "crit", "spacing", "stun", "aggro", "cobweb", "headwebbing", "webubble", "dodgeweb",
+            "jumpreset", "ankles", "jumpcopy", "windcharges", "spear", "pearlaggro"
+        };
+        private final ItemStack[] icons = {
+            new ItemStack(Items.IRON_SWORD), new ItemStack(Items.DIAMOND_AXE), new ItemStack(Items.SHIELD),
+            new ItemStack(Items.COBWEB), new ItemStack(Items.ENDER_PEARL), new ItemStack(Items.COBWEB),
+            new ItemStack(Items.STRING), new ItemStack(Items.COBWEB), new ItemStack(Items.SLIME_BALL),
+            new ItemStack(Items.FEATHER), new ItemStack(Items.IRON_BOOTS), new ItemStack(Items.RABBIT_FOOT),
+            new ItemStack(Items.WIND_CHARGE), new ItemStack(Items.TRIDENT), new ItemStack(Items.ENDER_EYE)
+        };
 
         protected BotSettingsScreen() {
-            super(Component.literal("Bot Combat Settings"));
+            super(Component.literal("BotRinex Settings"));
         }
 
         @Override
         protected void init() {
-            Map<String, Boolean> snapshot = getSettingsSnapshot();
-            int y = 34;
-            for (Map.Entry<String, Boolean> entry : snapshot.entrySet()) {
-                String key = entry.getKey();
-                boolean state = entry.getValue();
-                Component label = Component.literal(key + " : " + (state ? "§atrue" : "§cfalse"));
-                this.addRenderableWidget(
-                    Button.builder(label, btn -> {
-                        boolean next = !getSettingsSnapshot().getOrDefault(key, false);
-                        setSettingByName(key, next, Minecraft.getInstance());
-                        btn.setMessage(Component.literal(key + " : " + (next ? "§atrue" : "§cfalse")));
-                    })
-                    .bounds(this.width / 2 - 100, y, 200, 18)
-                    .build()
-                );
-                y += 20;
+            panelLeft = (this.width - 9 * SLOT_SIZE - 20) / 2;
+            panelTop = (this.height - 6 * SLOT_SIZE - 54) / 2;
+        }
+
+        private String labelForSlot(int slot) {
+            if (slot >= 0 && slot < settingKeys.length) {
+                String key = settingKeys[slot];
+                return key + ": " + (getSettingsSnapshot().getOrDefault(key, false) ? "ON" : "OFF");
             }
+            return switch (slot) {
+                case 15 -> "Action delay -1";
+                case 16 -> "Action delay +1";
+                case 17 -> "Toggle random delay";
+                case 24 -> "Cobweb conservation: " + (cobwebConservationEnabled ? "ON" : "OFF");
+                case 25 -> "Opponent web allowance -1";
+                case 26 -> "Opponent web allowance +1";
+                default -> "";
+            };
+        }
+
+        private ItemStack iconForSlot(int slot) {
+            if (slot >= 0 && slot < icons.length) return icons[slot];
+            return switch (slot) {
+                case 15 -> new ItemStack(Items.REDSTONE);
+                case 16 -> new ItemStack(Items.GLOWSTONE_DUST);
+                case 17 -> new ItemStack(Items.CLOCK);
+                case 24 -> new ItemStack(Items.COBWEB);
+                case 25 -> new ItemStack(Items.RED_DYE);
+                case 26 -> new ItemStack(Items.LIME_DYE);
+                default -> ItemStack.EMPTY;
+            };
         }
 
         @Override
         public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
             this.renderBackground(guiGraphics, mouseX, mouseY, partialTick);
-            guiGraphics.drawCenteredString(this.font, this.title, this.width / 2, 12, 0xFFFFFF);
-            guiGraphics.drawCenteredString(this.font, Component.literal("Target Bot: " + (selectedController == null ? botName : selectedController.botName)), this.width / 2, 22, 0xAAAAAA);
+            int panelWidth = 9 * SLOT_SIZE + 20;
+            int panelHeight = 6 * SLOT_SIZE + 48;
+            guiGraphics.fill(panelLeft, panelTop, panelLeft + panelWidth, panelTop + panelHeight, 0xFF29201A);
+            guiGraphics.fill(panelLeft + 3, panelTop + 3, panelLeft + panelWidth - 3, panelTop + panelHeight - 3, 0xFF8B8B8B);
+            guiGraphics.drawCenteredString(this.font, "BotRinex Settings", this.width / 2, panelTop + 8, 0xFFFFFF);
+            guiGraphics.drawCenteredString(this.font, "Action delay: " + getActionDelayLabel(), this.width / 2, panelTop + 21, 0xFFF0B0);
+            guiGraphics.drawCenteredString(this.font, "Cobweb extra allowance: +" + cobwebExtraAllowance, this.width / 2, panelTop + 32, 0xFFFFFF);
+
+            int gridLeft = panelLeft + 10;
+            int gridTop = panelTop + 44;
+            for (int slot = 0; slot < 36; slot++) {
+                int col = slot % 9;
+                int row = slot / 9;
+                int x = gridLeft + col * SLOT_SIZE;
+                int y = gridTop + row * SLOT_SIZE;
+                guiGraphics.fill(x, y, x + 17, y + 17, 0xFF373737);
+                guiGraphics.fill(x + 1, y + 1, x + 16, y + 16, 0xFF8B8B8B);
+                ItemStack icon = iconForSlot(slot);
+                if (!icon.isEmpty()) {
+                    guiGraphics.renderItem(icon, x + 1, y + 1);
+                    if (slot < settingKeys.length && !getSettingsSnapshot().getOrDefault(settingKeys[slot], false)) {
+                        guiGraphics.fill(x + 1, y + 1, x + 16, y + 16, 0x77000000);
+                    }
+                    if (slot == 24 && !cobwebConservationEnabled) guiGraphics.fill(x + 1, y + 1, x + 16, y + 16, 0x77000000);
+                }
+                if (mouseX >= x && mouseX < x + 18 && mouseY >= y && mouseY < y + 18) {
+                    guiGraphics.drawCenteredString(this.font, labelForSlot(slot), this.width / 2,
+                        gridTop + 4 * SLOT_SIZE + 16, 0xFFFF55);
+                }
+            }
+            guiGraphics.drawCenteredString(this.font, "Click an item to toggle or adjust a setting", this.width / 2,
+                gridTop + 4 * SLOT_SIZE + 5, 0xFFFFFF);
             super.render(guiGraphics, mouseX, mouseY, partialTick);
+        }
+
+        @Override
+        public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+            double mouseX = event.x();
+            double mouseY = event.y();
+            if (event.button() != 0) return super.mouseClicked(event, doubleClick);
+            int gridLeft = panelLeft + 10;
+            int gridTop = panelTop + 44;
+            if (mouseX < gridLeft || mouseX >= gridLeft + 9 * SLOT_SIZE
+                || mouseY < gridTop || mouseY >= gridTop + 4 * SLOT_SIZE) {
+                return super.mouseClicked(event, doubleClick);
+            }
+            int col = (int) ((mouseX - gridLeft) / SLOT_SIZE);
+            int row = (int) ((mouseY - gridTop) / SLOT_SIZE);
+            if (col < 0 || col >= 9 || row < 0 || row >= 4) return super.mouseClicked(mouseX, mouseY, button);
+            int slot = row * 9 + col;
+            Minecraft mc = Minecraft.getInstance();
+            if (slot >= 0 && slot < settingKeys.length) {
+                String key = settingKeys[slot];
+                setSettingByName(key, !getSettingsSnapshot().getOrDefault(key, false), mc);
+                return true;
+            }
+            if (slot == 15 && actionDelayMinTicks > 1) {
+                actionDelayMinTicks--;
+                actionDelayMaxTicks = Math.max(actionDelayMinTicks, actionDelayMaxTicks - 1);
+            } else if (slot == 16 && actionDelayMaxTicks < 20) {
+                actionDelayMaxTicks++;
+                if (actionDelayMinTicks == actionDelayMaxTicks - 1 && actionDelayMinTicks > 1) actionDelayMinTicks++;
+            } else if (slot == 17) {
+                if (actionDelayMinTicks == actionDelayMaxTicks) {
+                    actionDelayMinTicks = 1;
+                    actionDelayMaxTicks = 4;
+                } else {
+                    actionDelayMaxTicks = actionDelayMinTicks;
+                }
+            } else if (slot == 24) {
+                cobwebConservationEnabled = !cobwebConservationEnabled;
+            } else if (slot == 25) {
+                cobwebExtraAllowance = Math.max(0, cobwebExtraAllowance - 1);
+            } else if (slot == 26) {
+                cobwebExtraAllowance = Math.min(20, cobwebExtraAllowance + 1);
+            } else {
+                return super.mouseClicked(mouseX, mouseY, button);
+            }
+            return true;
         }
 
         @Override
