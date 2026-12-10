@@ -127,6 +127,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static final int SPEAR_TECH_COOLDOWN_TICKS = 80;
     private int windChargeTechCooldownRemaining= 0;
     private int offensiveWindChargeCooldownTicks = 0;
+    private int offensiveWindChargeStep = 0;
+    private int retreatWindChargeCooldownTicks = 0;
     private int retreatWindChargeStep = 0;
     private int retreatWindChargeSlot = -1;
     private int opponentWindChargeEstimate = 8;
@@ -746,6 +748,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (windChargeTechCooldownRemaining > 0) windChargeTechCooldownRemaining--;
             if (spearTechCooldownRemaining > 0) spearTechCooldownRemaining--;
             if (offensiveWindChargeCooldownTicks > 0) offensiveWindChargeCooldownTicks--;
+            if (retreatWindChargeCooldownTicks > 0) retreatWindChargeCooldownTicks--;
             if (pearlAggroCooldownTicks > 0) pearlAggroCooldownTicks--;
             if (lowHpAutoFoodCooldown > 0) lowHpAutoFoodCooldown--;
             if (aggroCooldownTicks > 0) aggroCooldownTicks--;
@@ -1710,15 +1713,72 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         if (canWindCharge && canSpear) {
-            if (RANDOM.nextBoolean()) {
-                startWindChargeSequence(client, bot, wcSlot != -1 ? wcSlot : 2, true);
+            if (RANDOM.nextFloat() < 0.85F) {
+                startSpearSequence(client, bot, spearHotbar);
             } else {
-                startSpearSequence(client, bot, spearHotbar != -1 ? spearHotbar : 3);
+                startWindChargeSequence(client, bot, wcSlot, false);
             }
         } else if (canWindCharge) {
             startWindChargeSequence(client, bot, wcSlot != -1 ? wcSlot : 2, false);
         } else {
             startSpearSequence(client, bot, spearHotbar != -1 ? spearHotbar : 3);
+        }
+    }
+
+    
+    private void tickCombatWindChargeAndRetreat(Minecraft client, Player bot, Player opponent) {
+        if (client == null || client.level == null || opponent == null || !opponent.isAlive()) return;
+        if (retreatWindChargeStep > 0) {
+            if (retreatWindChargeStep == 1) {
+                sendCommand(client, "player " + botName + " look down");
+                retreatWindChargeStep = 2;
+            } else if (retreatWindChargeStep == 2) {
+                sendCommand(client, "player " + botName + " hotbar " + retreatWindChargeSlot);
+                retreatWindChargeStep = 3;
+            } else {
+                sendCommand(client, "player " + botName + " use once");
+                int food = findBestFoodHotbarSlot(bot);
+                if (food > 0) sendCommand(client, "player " + botName + " hotbar " + food);
+                retreatWindChargeStep = 0;
+                retreatWindChargeSlot = -1;
+                retreatWindChargeCooldownTicks = 100;
+            }
+            return;
+        }
+        int windSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+        if (!windChargesEnabled || windSlot < 1 || windChargeTechStep > 0 || pendingWindChargeStep > 0) return;
+        double distance = bot.distanceTo(opponent);
+        boolean losingLowHp = bot.getHealth() <= 8.0F && opponent.getHealth() > bot.getHealth()
+            && distance <= 7.0 && retreatWindChargeCooldownTicks <= 0;
+        if (losingLowHp) {
+            sendCommand(client, "player " + botName + " jump once");
+            retreatWindChargeSlot = windSlot;
+            retreatWindChargeStep = 1;
+            stopAggroMovement(client);
+            return;
+        }
+        if (offensiveWindChargeStep == 1) {
+            sendCommand(client, "player " + botName + " use once");
+            offensiveWindChargeStep = 0;
+            offensiveWindChargeCooldownTicks = randomRange(360, 600);
+            return;
+        }
+        if (offensiveWindChargeCooldownTicks <= 0 && distance >= 2.6 && distance <= 5.0
+            && RANDOM.nextFloat() < 0.45F) {
+            sendCommand(client, "player " + botName + " hotbar " + windSlot);
+            offensiveWindChargeStep = 1;
+            return;
+        }
+        boolean opponentInWeb = isEntityTouchingAnyCobweb(client.level, opponent);
+        if ((opponentInWeb || distance <= 2.0) && RANDOM.nextFloat() < 0.25F
+            && offensiveWindChargeStep == 0 && windChargeTechStep == 0) {
+            sendCommand(client, "player " + botName + " hotbar " + windSlot);
+            offensiveWindChargeStep = 1;
+        }
+        for (Entity entity : client.level.getEntitiesOfClass(Entity.class, opponent.getBoundingBox().inflate(5.0),
+            e -> e.isAlive() && BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath().contains("wind_charge"))) {
+            if (RANDOM.nextFloat() < 0.50F && bot.onGround()) sendCommand(client, "player " + botName + " jump once");
+            break;
         }
     }
 
