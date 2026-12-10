@@ -76,7 +76,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static boolean anklesEnabled = true;
     private static boolean jumpCopyEnabled = true;
     private static boolean headWebbingEnabled = true;
-    private static boolean webBubbleEnabled = true;
+    private static final boolean webBubbleEnabled = false;
     private static boolean windChargesEnabled = true;
     private static boolean spearEnabled = true;
     private static boolean pearlAggroEnabled = true;
@@ -326,7 +326,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         PUNISHWEB,
         SPACING_LOW_HP,
         HEADWEBBING,
-        WEBBUBBLE
     }
 
     public PvPBotLT4Client() { }
@@ -537,7 +536,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         map.put("ankles", anklesEnabled);
         map.put("jumpcopy", jumpCopyEnabled);
         map.put("headwebbing", headWebbingEnabled);
-        map.put("webubble", webBubbleEnabled);
         map.put("windcharges", windChargesEnabled);
         map.put("spear", spearEnabled);
         map.put("pearlaggro", pearlAggroEnabled);
@@ -600,14 +598,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 headWebbingEnabled = val;
                 if (!val) {
                     headWebbingCooldownRemaining = 0;
-                }
-            }
-            case "webubble" -> {
-                webBubbleEnabled = val;
-                if (!val) {
-                    webBubblePhase = 0;
-                    webBubblePhaseTicks = 0;
-                    webBubbleTargetBlock = null;
                 }
             }
             case "windcharges" -> {
@@ -742,7 +732,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                         .then(toggleBranch("ankles", val -> setSettingByName("ankles", val, Minecraft.getInstance())))
                         .then(toggleBranch("jumpcopy", val -> setSettingByName("jumpcopy", val, Minecraft.getInstance())))
                         .then(toggleBranch("headwebbing", val -> setSettingByName("headwebbing", val, Minecraft.getInstance())))
-                        .then(toggleBranch("webubble", val -> setSettingByName("webubble", val, Minecraft.getInstance())))
                         .then(toggleBranch("windcharges", val -> setSettingByName("windcharges", val, Minecraft.getInstance())))
                         .then(toggleBranch("spear", val -> setSettingByName("spear", val, Minecraft.getInstance())))
                         .then(toggleBranch("pearlaggro", val -> setSettingByName("pearlaggro", val, Minecraft.getInstance())))
@@ -1137,7 +1126,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (webCounterCooldownRemaining > 0) webCounterCooldownRemaining--;
             if (headWebbingCooldownRemaining > 0) headWebbingCooldownRemaining--;
             if (pressurePlateTrapCooldown > 0) pressurePlateTrapCooldown--;
-            if (webBubbleCooldownRemaining > 0) webBubbleCooldownRemaining--;
             if (windChargeTechCooldownRemaining > 0) windChargeTechCooldownRemaining--;
             if (spearTechCooldownRemaining > 0) spearTechCooldownRemaining--;
             if (freshFoodWindCooldownTicks > 0) freshFoodWindCooldownTicks--;
@@ -1220,7 +1208,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             tickWindChargeAndSpearTechs(client, bot, botTouchingCobweb);
 
             if (windChargeTechStep == 0 && spearTechStep == 0
-                && webBubblePhase == 0 && elytraRetreatStep == 0) {
+                && true && elytraRetreatStep == 0) {
                 handleHoldingGappleTechs(client, bot);
             }
             tickQueuedSpearChases(client, bot, opponent, botTouchingCobweb);
@@ -1273,7 +1261,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 pendingHitwebTicks--;
                 if (pendingHitwebTicks == 0) {
                     pendingHitwebTicks = -1;
-                    if (webBubblePhase == 0 && cobwebEnabled && getEffectiveCobwebCount(bot) > 0
+                    if (true && cobwebEnabled && getEffectiveCobwebCount(bot) > 0
                         && opponent != null && opponent.isAlive() && isInCobwebRange(bot, opponent)) {
                         BlockPos targetPos = getBehindOpponentLandingPos(opponent, pendingHitwebBehindDown);
                         executeCob(client, bot, opponent, targetPos, CobwebType.HITWEB);
@@ -1299,32 +1287,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 }
             }
 
-            // WebBubble logic
             boolean webBubbleActiveThisTick = false;
-            if (webBubbleEnabled || webBubblePhase > 0) {
-                webBubbleActiveThisTick = handleWebBubbleLogic(client, bot, opponent, botTookDamage);
-            }
 
-            // Headwebbed opponent interactions
-            if (oppHeadWebbed && opponent != null && opponent.isAlive()) {
-                double oppDist = bot.distanceTo(opponent);
-                if (oppDist <= 3.2) {
-                    String oppName = opponent.getName().getString();
-                    sendCommand(client, "player " + botName + " look upon " + oppName + " feet");
-                }
-                sneakingForHeadweb = true;
-                sendCommand(client, "player " + botName + " sneak");
-                if (!webBubbleActiveThisTick && oppDist <= 4.0) tryHeadwebPressurePlateTrap(client, bot, opponent);
-            } else if (sneakingForHeadweb) {
-                sneakingForHeadweb = false;
-                sendCommand(client, "player " + botName + " unsneak");
-            }
-
-            if (botTookDamage && anklesTicksRemaining > 0) {
-                stopAnklesBreaker(client);
-            }
-
-            // Headwebbing
             if (!webBubbleActiveThisTick && headWebbingEnabled && oppTookDamage
                 && headWebbingCooldownRemaining <= 0 && cobwebCooldownTicks <= 0
                 && opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 4.0
@@ -2262,7 +2226,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (!windChargesEnabled || opponent == null || !opponent.isAlive()
             || windChargeTechStep != 0 || spearTechStep != 0 || pendingWindChargeStep != 0
             || pearlSequenceStep > 0 || pearlReactionTicks >= 0 || botPearlInFlight
-            || helmetAxeAttackDelayTicks > 0 || webBubblePhase > 0) return;
+            || helmetAxeAttackDelayTicks > 0 || false) return;
         double distance = bot.distanceTo(opponent);
 
         // Keep the close-range emergency counter, but don't use this branch as the
@@ -3745,7 +3709,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         if (botWebs <= 15) {
             return type == CobwebType.STUNWEB || type == CobwebType.HITWEB || type == CobwebType.HEALWEB
-                || type == CobwebType.PUNISHWEB || type == CobwebType.HEADWEBBING || type == CobwebType.WEBBUBBLE;
+                || type == CobwebType.PUNISHWEB || type == CobwebType.HEADWEBBING;
         }
         return true;
     }
@@ -4530,7 +4494,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         private int panelLeft;
         private int panelTop;
         private final String[] settingKeys = {
-            "strafe", "crit", "spacing", "stun", "aggro", "cobweb", "headwebbing", "webubble", "dodgeweb",
+            "strafe", "crit", "spacing", "stun", "aggro", "cobweb", "headwebbing", "dodgeweb",
             "jumpreset", "ankles", "jumpcopy", "windcharges", "spear", "pearlaggro"
         };
         private final ItemStack[] icons = {
