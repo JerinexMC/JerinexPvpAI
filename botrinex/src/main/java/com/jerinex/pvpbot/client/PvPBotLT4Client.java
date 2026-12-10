@@ -618,7 +618,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
                         )
                     )
                     .then(ClientCommandManager.literal("cobwebconservation")
-                        .then(toggleBranch("webconservation", val -> setSettingByName("webconservation", val, Minecraft.getInstance())))
+                        .then(ClientCommandManager.literal("true").executes(ctx -> {
+                            setSettingByName("webconservation", true, Minecraft.getInstance());
+                            ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §aCobweb conservation enabled."));
+                            return 1;
+                        }))
+                        .then(ClientCommandManager.literal("false").executes(ctx -> {
+                            setSettingByName("webconservation", false, Minecraft.getInstance());
+                            ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cCobweb conservation disabled."));
+                            return 1;
+                        }))
                     )
                     .then(ClientCommandManager.literal("cobwebextra")
                         .then(ClientCommandManager.argument("amount", StringArgumentType.word())
@@ -3411,17 +3420,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
             observedOpponentCobwebBlocks.clear();
             estimatedOpponentCobwebs = 0;
         }
+        botPlacedCobwebBlocks.removeIf(pos -> !client.level.getBlockState(pos).is(Blocks.COBWEB));
+        Set<BlockPos> currentlyVisibleOpponentWebs = new HashSet<>();
         BlockPos center = opponent.blockPosition();
         for (int x = -4; x <= 4; x++) {
             for (int y = -2; y <= 3; y++) {
                 for (int z = -4; z <= 4; z++) {
                     BlockPos pos = center.offset(x, y, z);
-                    if (!client.level.getBlockState(pos).is(Blocks.COBWEB)) continue;
-                    if (botPlacedCobwebBlocks.contains(pos)) continue;
-                    if (observedOpponentCobwebBlocks.add(pos.immutable())) estimatedOpponentCobwebs++;
+                    if (!client.level.getBlockState(pos).is(Blocks.COBWEB) || botPlacedCobwebBlocks.contains(pos)) continue;
+                    BlockPos immutablePos = pos.immutable();
+                    currentlyVisibleOpponentWebs.add(immutablePos);
+                    if (observedOpponentCobwebBlocks.add(immutablePos)) estimatedOpponentCobwebs++;
                 }
             }
         }
+        observedOpponentCobwebBlocks.retainAll(currentlyVisibleOpponentWebs);
     }
 
     private boolean isEntityShielding(Player p) {
@@ -4140,6 +4153,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (button != 0) return super.mouseClicked(mouseX, mouseY, button);
             int gridLeft = panelLeft + 10;
             int gridTop = panelTop + 44;
+            if (mouseX < gridLeft || mouseX >= gridLeft + 9 * SLOT_SIZE
+                || mouseY < gridTop || mouseY >= gridTop + 4 * SLOT_SIZE) {
+                return super.mouseClicked(mouseX, mouseY, button);
+            }
             int col = (int) ((mouseX - gridLeft) / SLOT_SIZE);
             int row = (int) ((mouseY - gridTop) / SLOT_SIZE);
             if (col < 0 || col >= 9 || row < 0 || row >= 4) return super.mouseClicked(mouseX, mouseY, button);
