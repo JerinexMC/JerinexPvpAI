@@ -1718,43 +1718,37 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void handleHoldingGappleTechs(Minecraft client, Player bot) {
         Player opponent = findLockedOpponent(client, bot);
+        if (opponent == null || !opponent.isAlive() || client.level == null) return;
+        if (windChargeTechStep != 0 || spearTechStep != 0 || elytraRetreatStep != 0
+            || pearlSequenceStep != 0 || pearlReactionTicks >= 0) return;
+
+        // Preserve the existing Elytra-vs-Elytra counter.
         int elytraSlot = findInventorySlot(bot, stack -> !stack.isEmpty() && stack.is(Items.ELYTRA));
-        boolean alreadyWearingElytra = bot.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
-        int windSlotForElytra = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
-        int spearSlotForElytra = findOrMoveHotbarSlot(bot, this::isSpearWithLunge, 2);
-        boolean opponentHasElytra = opponent != null && opponent.isAlive()
-            && opponent.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
-        if (opponentHasElytra && (alreadyWearingElytra || elytraSlot >= 0)
-            && windSlotForElytra >= 0 && spearSlotForElytra >= 0
-            && elytraRetreatStep == 0 && startElytraWindChargeRetreat(client, bot, elytraSlot, windSlotForElytra)) {
+        boolean wearingElytra = bot.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
+        int windSlot = findOrMoveHotbarSlot(bot, st -> !st.isEmpty() && st.is(Items.WIND_CHARGE), 1);
+        int spearSlot = findOrMoveHotbarSlot(bot, this::isSpearItem, 2);
+        boolean opponentElytra = opponent.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
+        if (opponentElytra && (wearingElytra || elytraSlot >= 0) && windSlot > 0 && spearSlot > 0
+            && elytraRetreatStep == 0
+            && startElytraWindChargeRetreat(client, bot, elytraSlot, windSlot)) return;
+
+        boolean canWind = windChargesEnabled && windSlot > 0 && !hasRoofWithin7Blocks(client.level, bot);
+        boolean canSpear = spearEnabled && spearSlot > 0;
+
+        // Low-health escape: if both items exist, make a genuine 50/50 choice.
+        if (bot.getHealth() <= 8.0F && bot.distanceTo(opponent) <= 7.0 && (canWind || canSpear)) {
+            if (canWind && canSpear) {
+                if (RANDOM.nextBoolean()) startWindChargeSequence(client, bot, windSlot, 1);
+                else startSpearSequence(client, bot, spearSlot);
+            } else if (canWind) startWindChargeSequence(client, bot, windSlot, 1);
+            else startSpearSequence(client, bot, spearSlot);
             return;
         }
 
-        int wcSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
-        boolean canWindCharge = windChargesEnabled
-            && windChargeTechCooldownRemaining <= 0
-            && (wcSlot != -1 || hasAnyInInventory(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE)))
-            && !hasRoofWithin7Blocks(client.level, bot);
-
-        int spearHotbar = findOrMoveHotbarSlot(bot, this::isSpearWithLunge, 2);
-        boolean canSpear = spearEnabled
-            && spearTechCooldownRemaining <= 0
-            && (spearHotbar != -1 || hasAnyInInventory(bot, this::isSpearWithLunge));
-
-        if (!canWindCharge && !canSpear) {
-            return;
-        }
-
-        if (canWindCharge && canSpear) {
-            if (RANDOM.nextBoolean()) {
-                startWindChargeSequence(client, bot, wcSlot != -1 ? wcSlot : 2, true);
-            } else {
-                startSpearSequence(client, bot, spearHotbar != -1 ? spearHotbar : 3);
-            }
-        } else if (canWindCharge) {
-            startWindChargeSequence(client, bot, wcSlot != -1 ? wcSlot : 2, false);
-        } else {
-            startSpearSequence(client, bot, spearHotbar != -1 ? spearHotbar : 3);
+        // Commit to a lunge spear when the opponent is low and within six blocks.
+        if (canSpear && opponent.getHealth() <= 10.0F && bot.distanceTo(opponent) <= 6.0
+            && spearTechCooldownRemaining <= 0 && RANDOM.nextFloat() < 0.85F) {
+            startSpearSequence(client, bot, spearSlot);
         }
     }
 
@@ -1862,32 +1856,32 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return false;
     }
 
-    private void startWindChargeSequence(Minecraft client, Player bot, int wcSlot, boolean allowSpearCombo) {
-        windChargeTechCooldownRemaining = WINDCHARGE_TECH_COOLDOWN_TICKS;
+    private void startWindChargeSequence(Minecraft client, Player bot, int wcSlot, int mode) {
+        if (wcSlot < 1 || windChargeTechStep != 0) return;
+        windChargeMode = mode;
         windChargeHotbarSlot = wcSlot;
-        sendCommand(client, "player " + botName + " hotbar " + wcSlot);
-        sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s ~ 90");
-        windChargeTechStep = 2;
-
-        if (allowSpearCombo && spearEnabled && spearTechCooldownRemaining <= 0 && RANDOM.nextFloat() < 0.10F) {
-            pendingPostWindChargeSpearTicks = 8;
+        windChargeTechCooldownRemaining = mode == 1 ? 80 : 30;
+        if (mode == 1 || mode == 3) {
+            // Retreat/counter boost: jump -> look down -> hotbar -> use, one tick per step.
+            sendCommand(client, "player " + botName + " jump once");
+            windChargeTechStep = 1;
         } else {
-            pendingPostWindChargeSpearTicks = -1;
+            // Offensive push: equip, then aim/use once on the next tick.
+            sendCommand(client, "player " + botName + " hotbar " + wcSlot);
+            windChargeTechStep = 5;
         }
     }
 
     private void startSpearSequence(Minecraft client, Player bot, int spearHotbar) {
+        if (spearHotbar < 1 || spearTechStep != 0) return;
         spearTechCooldownRemaining = SPEAR_TECH_COOLDOWN_TICKS;
-        int gapSlot = findBestFoodHotbarSlot(bot);
-        spearReturnFoodSlot = gapSlot != -1 ? gapSlot : 1;
+        spearReturnFoodSlot = findBestFoodHotbarSlot(bot);
         spearActiveSlot = spearHotbar;
-        spearHoldTicksElapsed = 0;
-
         sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 10");
         spearAttackSpeedApplied = true;
-        sendCommand(client, "player " + botName + " hotbar " + spearHotbar);
+        // Exact sequence: jump once -> one tick -> equip spear -> one tick -> attack once.
         sendCommand(client, "player " + botName + " jump once");
-        spearTechStep = 2;
+        spearTechStep = 1;
     }
 
     private void tickWindChargeAndSpearTechs(Minecraft client, Player bot, boolean botTouchingCobweb) {
@@ -1895,82 +1889,76 @@ public class PvPBotLT4Client implements ClientModInitializer {
             tickElytraWindChargeRetreat(client, bot);
             return;
         }
-        if (windChargeHoldGappleTicks > 0) {
+
+        if (windChargeHoldGappleTicks > 0 && windChargeTechStep == 0 && spearTechStep == 0) {
             windChargeHoldGappleTicks--;
-            int gapSlot = findBestFoodHotbarSlot(bot);
-            if (gapSlot != -1 && spearTechStep == 0) {
-                sendCommand(client, "player " + botName + " hotbar " + gapSlot);
-            }
+            int food = findBestFoodHotbarSlot(bot);
+            if (food > 0) sendCommand(client, "player " + botName + " hotbar " + food);
         }
 
+        if (windChargeTechStep == 1) {
+            sendCommand(client, "player " + botName + " look down");
+            windChargeTechStep = 2;
+            return;
+        }
         if (windChargeTechStep == 2) {
-            int slot = windChargeHotbarSlot != -1
-                ? windChargeHotbarSlot
-                : findHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE));
-            if (slot != -1) {
+            int slot = windChargeHotbarSlot;
+            if (slot < 1) slot = findOrMoveHotbarSlot(bot, st -> !st.isEmpty() && st.is(Items.WIND_CHARGE), 1);
+            if (slot > 0) {
                 windChargeHotbarSlot = slot;
                 sendCommand(client, "player " + botName + " hotbar " + slot);
-                if (!botTouchingCobweb) {
-                    sendCommand(client, "player " + botName + " jump once");
-                }
                 windChargeTechStep = 3;
             } else {
-                windChargeTechStep = 0;
-                windChargeHotbarSlot = -1;
+                windChargeTechStep = 0; windChargeMode = 0; windChargeHotbarSlot = -1;
             }
-        } else if (windChargeTechStep == 3) {
+            return;
+        }
+        if (windChargeTechStep == 3) {
             sendCommand(client, "player " + botName + " use once");
-
-            String[] dirs = {"move left", "move right"};
-            windChargeStrafeDir = dirs[RANDOM.nextInt(dirs.length)];
-            windChargeStrafeTicks = 20;
-
-            int gapSlot = findBestFoodHotbarSlot(bot);
-            if (gapSlot != -1) {
-                sendCommand(client, "player " + botName + " hotbar " + gapSlot);
+            windChargeTechStep = 4;
+            return;
+        }
+        if (windChargeTechStep == 4) {
+            if (windChargeMode == 1) {
+                int food = findBestFoodHotbarSlot(bot);
+                if (food > 0) {
+                    sendCommand(client, "player " + botName + " hotbar " + food);
+                    windChargeHoldGappleTicks = 36;
+                }
             }
-            windChargeHoldGappleTicks = 36;
-            windChargeTechStep = 0;
-            windChargeHotbarSlot = -1;
+            windChargeTechStep = 0; windChargeMode = 0; windChargeHotbarSlot = -1;
+            return;
+        }
+        if (windChargeTechStep == 5) {
+            Player opponent = findLockedOpponent(client, bot);
+            if (opponent != null && opponent.isAlive()) {
+                float[] rot = computeLookYawPitch(bot.getEyePosition(1.0F), opponent.getEyePosition(0.65F));
+                sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s "
+                    + String.format(Locale.ROOT, "%.1f %.1f", rot[0], rot[1]));
+                sendCommand(client, "player " + botName + " use once");
+                botOffensiveWindChargeUses++;
+            }
+            windChargeTechStep = 0; windChargeMode = 0; windChargeHotbarSlot = -1;
+            return;
         }
 
-        if (pendingPostWindChargeSpearTicks > 0) {
-            pendingPostWindChargeSpearTicks--;
-            if (pendingPostWindChargeSpearTicks == 0 && spearEnabled && spearTechCooldownRemaining <= 0) {
-                int spearHotbar = findSpearHotbarSlot(bot);
-                startSpearSequence(client, bot, spearHotbar != -1 ? spearHotbar : 3);
-            }
-        }
-
-        if (spearTechStep == 2) {
-            int slot = spearActiveSlot != -1 ? spearActiveSlot : findSpearHotbarSlot(bot);
-            if (slot != -1) {
+        if (spearTechStep == 1) {
+            int slot = spearActiveSlot;
+            if (slot < 1) slot = findOrMoveHotbarSlot(bot, this::isSpearItem, 2);
+            if (slot > 0) {
                 spearActiveSlot = slot;
                 sendCommand(client, "player " + botName + " hotbar " + slot);
-                if (!botTouchingCobweb) {
-                    sendCommand(client, "player " + botName + " use once");
-                }
-                spearHoldTicksElapsed = 1;
-                spearTechStep = 3;
+                spearTechStep = 2;
             } else {
-                spearTechStep = 0;
+                spearTechStep = 0; spearActiveSlot = -1; clearSpearAttackSpeed(client);
             }
-        } else if (spearTechStep == 3) {
-            if (spearHoldTicksElapsed >= 1) {
-                // One committed spear attack, then immediately return to food.
-                sendCommand(client, "player " + botName + " attack once");
-                int foodSlot = spearReturnFoodSlot != -1 ? spearReturnFoodSlot : findBestFoodHotbarSlot(bot);
-                if (foodSlot != -1) {
-                    sendCommand(client, "player " + botName + " hotbar " + foodSlot);
-                }
-                spearTechStep = 0;
-                spearHoldTicksElapsed = 0;
-                spearActiveSlot = -1;
-                spearReturnFoodSlot = -1;
-                clearSpearAttackSpeed(client);
-            } else {
-                spearHoldTicksElapsed++;
-            }
+            return;
+        }
+        if (spearTechStep == 2) {
+            sendCommand(client, "player " + botName + " attack once");
+            if (spearReturnFoodSlot > 0) sendCommand(client, "player " + botName + " hotbar " + spearReturnFoodSlot);
+            spearTechStep = 0; spearActiveSlot = -1; spearReturnFoodSlot = -1;
+            clearSpearAttackSpeed(client);
         }
     }
 
