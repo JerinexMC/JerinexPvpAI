@@ -1139,7 +1139,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
      */
     private static final class BotControllerState {
         private static final Set<String> SHARED_FIELDS = Set.of(
-            "activeBotName", "activeBotName", "controlledBotUuids", "botControllerStates",
+            "botName", "activeBotName", "controlledBotUuids", "botControllerStates",
             "defaultBotControllerState", "strafeEnabled", "critEnabled", "spacingEnabled",
             "stunEnabled", "aggroEnabled", "cobwebEnabled", "jumpResetEnabled",
             "dodgeWebEnabled", "anklesEnabled", "jumpCopyEnabled", "headWebbingEnabled",
