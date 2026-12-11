@@ -32,6 +32,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.MaceItem;
 import net.minecraft.world.item.ShieldItem;
+import net.minecraft.world.item.SwordItem;
 import net.minecraft.world.item.TridentItem;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
@@ -170,6 +171,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private Vec3 windChargeBumpAimPoint = null;
     private int boredWindRunCooldownTicks = 0;
     private boolean lungeChaseActive = false;
+    private enum CustomHealMode { NONE, NORMAL, BAIT, SHIELD_BAIT, WEB_BAIT, GAMBLE, KNOCKBACK }
+    private CustomHealMode customHealMode = CustomHealMode.NONE;
+    private int customHealTicks = 0;
+    private int customHealCooldownTicks = 0;
+    private int opponentFoodHoldTicks = 0;
+    private int knockbackWebDelayTicks = -1;
+    private UUID customHealOpponentUuid = null;
+    private boolean customHealStartedUse = false;
+
     private int preGapActiveTicks = 0;
     private int preGapCooldownTicks = 0;
     private int webGappleRetreatTicks = 0;
@@ -1257,6 +1267,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
             boolean manualActionRunning = tickManualAction(client, bot, opponent);
             syncActionPriorityTag(client);
             if (manualActionRunning) return;
+
+            if (customHealCooldownTicks > 0) customHealCooldownTicks--;
+            if (opponent != null && opponent.isAlive() && isHoldingFood(opponent)) {
+                opponentFoodHoldTicks = Math.min(200, opponentFoodHoldTicks + 1);
+            } else {
+                opponentFoodHoldTicks = 0;
+            }
+            if (tickCustomHealing(client, bot, opponent, botTouchingCobweb)) return;
 
             // A running special sequence owns the bot for this entire tick. Only advance
             // that sequence; do not run any automatic combat utility/equipment behavior.
@@ -4117,6 +4135,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
+        // Knockback heal: sprint-hit, then immediately eat when critically low and behind in health.
+        if (opponent != null && opponent.isAlive() && bot.getHealth() <= bot.getMaxHealth() * 0.35F
+            && opponent.getHealth() > bot.getHealth() && customHealMode == CustomHealMode.NONE) {
+            startCustomHeal(client, bot, opponent, CustomHealMode.KNOCKBACK, false);
+        }
+
         // Briefly break strafing rhythm after a grounded hit against a healthy opponent
         // who is eating or trying to disengage. This is rolled independently per hit.
         if (bot.onGround() && opponent != null && opponent.isAlive()
@@ -4821,6 +4845,136 @@ public class PvPBotLT4Client implements ClientModInitializer {
             windChargeBumpStep = 0;
             windChargeBumpFoodReturnTicks = 32;
             windChargeBumpDelayTicks = 0;
+        }
+    }
+
+    private boolean tickCustomHealing(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
+        if (knockbackWebDelayTicks > 0) {
+            knockbackWebDelayTicks--;
+            if (knockbackWebDelayTicks == 0 && opponent != null && opponent.isAlive()
+                && getEffectiveCobwebCount(bot) > 0) {
+                executeCob(client, bot, opponent, opponent.blockPosition(), CobwebType.HEALWEB);
+                startCustomHeal(client, bot, opponent, CustomHealMode.KNOCKBACK, true);
+            }
+        }
+
+        if (customHealMode != CustomHealMode.NONE) {
+            if (opponent == null || !opponent.isAlive()
+                || (customHealOpponentUuid != null && !customHealOpponentUuid.equals(opponent.getUUID()))) {
+                stopCustomHeal(client);
+                return false;
+            }
+            double distance = bot.distanceTo(opponent);
+            if (customHealMode == CustomHealMode.BAIT || customHealMode == CustomHealMode.SHIELD_BAIT
+                || customHealMode == CustomHealMode.WEB_BAIT) {
+                if (customHealMode == CustomHealMode.WEB_BAIT && distance <= 3.5
+                    && getEffectiveCobwebCount(bot) > 0) {
+                    executeCob(client, bot, opponent, opponent.blockPosition(), CobwebType.HEALWEB);
+                    stopCustomHeal(client);
+                    return false;
+                }
+                if (customHealMode == CustomHealMode.SHIELD_BAIT && distance <= 3.2) {
+                    sendCommand(client, "player " + botName + " stop");
+                    int swordSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
+                        && stack.getItem() instanceof SwordItem, 0);
+                    if (swordSlot > 0) sendCommand(client, "player " + botName + " hotbar " + swordSlot);
+                    sendCommand(client, "player " + botName + " use continuous");
+                    customHealTicks = 20;
+                    customHealMode = CustomHealMode.NORMAL;
+                    customHealStartedUse = false;
+                    return true;
+                }
+                if (customHealMode == CustomHealMode.BAIT && distance <= 3.2) {
+                    stopCustomHeal(client);
+                    return false;
+                }
+            }
+            if (customHealMode == CustomHealMode.NORMAL && customHealTicks <= 0) {
+                stopCustomHeal(client);
+                return false;
+            }
+            if (customHealMode == CustomHealMode.NORMAL && !customHealStartedUse) {
+                sendCommand(client, "player " + botName + " use continuous");
+                customHealStartedUse = true;
+            }
+            if (customHealMode == CustomHealMode.SHIELD_BAIT) {
+                if (opponent.hurtTime > 0 || customHealTicks <= 0) {
+                    sendCommand(client, "player " + botName + " stop");
+                    stopCustomHeal(client);
+                    return false;
+                }
+            } else if (customHealTicks > 0) {
+                customHealTicks--;
+            }
+            // Healing/bait owns this bot's tick: no automatic weapon swap, utilities, or combat aim changes.
+            return true;
+        }
+
+        if (customHealCooldownTicks > 0 || opponent == null || !opponent.isAlive()
+            || isSpecialActionLocked() || actionPriorityTagActive) return false;
+
+        float botHealth = bot.getHealth();
+        float opponentHealth = opponent.getHealth();
+        float botMax = bot.getMaxHealth();
+        float opponentMax = opponent.getMaxHealth();
+        double distance = bot.distanceTo(opponent);
+        boolean opponentAlsoCritical = botHealth <= botMax * 0.30F && opponentHealth <= opponentMax * 0.30F;
+
+        // Normal heal: only when hungry and critically low, and only if the opponent leads.
+        if (!opponentAlsoCritical && bot.getFoodData().getFoodLevel() <= 6
+            && botHealth <= botMax * 0.25F && opponentHealth > botHealth) {
+            return startCustomHeal(client, bot, opponent, CustomHealMode.NORMAL, true);
+        }
+
+        // Gamble heal: a 30% chance in a close trade, but do not gamble against a long food hold.
+        if (opponentAlsoCritical && distance <= 6.0 && opponentFoodHoldTicks <= 20
+            && RANDOM.nextFloat() < 0.30F) {
+            return startCustomHeal(client, bot, opponent, CustomHealMode.GAMBLE, false);
+        }
+
+        // Bait: hold the gapple at range, or when the opponent is at least five HP lower.
+        if (botHealth >= 7.0F && (distance >= 3.0 && distance <= 6.0
+            || opponentHealth <= botHealth - 5.0F)) {
+            if (getEffectiveCobwebCount(bot) > 0) {
+                return startCustomHeal(client, bot, opponent, CustomHealMode.WEB_BAIT, false);
+            }
+            if (bot.getOffhandItem().is(Items.SHIELD) || bot.getMainHandItem().is(Items.SHIELD)) {
+                return startCustomHeal(client, bot, opponent, CustomHealMode.SHIELD_BAIT, false);
+            }
+            return startCustomHeal(client, bot, opponent, CustomHealMode.BAIT, false);
+        }
+        return false;
+    }
+
+    private boolean startCustomHeal(Minecraft client, Player bot, Player opponent,
+                                    CustomHealMode mode, boolean moveBackward) {
+        if (customHealMode != CustomHealMode.NONE || opponent == null || !opponent.isAlive()) return false;
+        int foodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
+        if (foodSlot <= 0) return false;
+        customHealMode = mode;
+        customHealOpponentUuid = opponent.getUUID();
+        customHealTicks = 32;
+        customHealStartedUse = false;
+        requestActionPriority(client);
+        sendCommand(client, "player " + botName + " stop");
+        sendCommand(client, "player " + botName + " hotbar " + foodSlot);
+        sendCommand(client, "player " + botName + " use continuous");
+        customHealStartedUse = true;
+        if (moveBackward) sendCommand(client, "player " + botName + " move backward");
+        return true;
+    }
+
+    private void stopCustomHeal(Minecraft client) {
+        sendCommand(client, "player " + botName + " stop");
+        customHealMode = CustomHealMode.NONE;
+        customHealTicks = 0;
+        customHealOpponentUuid = null;
+        customHealStartedUse = false;
+        customHealCooldownTicks = 60;
+        if (actionPriorityTagActive && manualActionCommands.isEmpty() && pendingManualAction == null
+            && !isSpecialActionLocked()) {
+            sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
+            actionPriorityTagActive = false;
         }
     }
 
