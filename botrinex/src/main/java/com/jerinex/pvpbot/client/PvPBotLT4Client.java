@@ -181,6 +181,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private Vec3 lowHealthEscapeAimPoint = null;
     private boolean wasOpponentFoodChaseEligible = false;
     private boolean wasOpponentLunging = false;
+    private int lungeChaseTriggerCooldownTicks = 0;
     private int pendingFoodChaseTicks = -1;
     private int pendingLungeChaseTicks = -1;
     private int spearUsesRemaining = 1;
@@ -1170,6 +1171,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (freshFoodWindCooldownTicks > 0) freshFoodWindCooldownTicks--;
             if (freshFoodSpearCooldownTicks > 0) freshFoodSpearCooldownTicks--;
             if (windChargeBumpCooldownTicks > 0) windChargeBumpCooldownTicks--;
+            if (lungeChaseTriggerCooldownTicks > 0) lungeChaseTriggerCooldownTicks--;
             if (windChargeBumpHitCooldownTicks > 0) windChargeBumpHitCooldownTicks--;
             if (boredWindRunCooldownTicks > 0) boredWindRunCooldownTicks--;
             if (preGapCooldownTicks > 0) preGapCooldownTicks--;
@@ -2516,9 +2518,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
             freshFoodWindCooldownTicks = 40;
             freshFoodSpearCooldownTicks = 40;
             freshFoodActionCooldownTicks = 40;
-            pendingPostWindChargeSpearTicks = 8;
-            pendingPostWindChargeSpearUses = 1;
+            // The pending timer is part of isSpecialActionLocked(), so start WCRUN first.
             startWindChargeSequence(client, bot, windSlot, 1);
+            if (windChargeTechStep > 0) {
+                pendingPostWindChargeSpearTicks = 8;
+                pendingPostWindChargeSpearUses = 1;
+            }
             return;
         }
 
@@ -2586,8 +2591,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 && motion.normalize().dot(new Vec3(towardBot.x, 0.0, towardBot.z).normalize()) > 0.35;
             opponentLunging = spearUse || (opponent.isSprinting() && movingTowardBot);
         }
-        if (opponentLunging && !wasOpponentLunging && !botTouchingCobweb) {
+        // Rising-edge-only detection misses lunges already in progress when tracking begins.
+        if (opponentLunging && !botTouchingCobweb && pendingLungeChaseTicks < 0
+            && !lungeChaseActive && lungeChaseTriggerCooldownTicks <= 0) {
             pendingLungeChaseTicks = randomRange(1, 3);
+            lungeChaseTriggerCooldownTicks = 40;
         }
         wasOpponentLunging = opponentLunging;
     }
@@ -2616,10 +2624,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
             int windSlot = findOrMoveHotbarSlot(bot,
                 stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
             if (windSlot > 0 && !bot.isInWater()) {
-                lungeChaseActive = true;
-                pendingPostWindChargeSpearTicks = 8;
-                pendingPostWindChargeSpearUses = uses;
                 startWindChargeSequence(client, bot, windSlot, 1);
+                if (windChargeTechStep > 0) {
+                    lungeChaseActive = true;
+                    pendingPostWindChargeSpearTicks = 8;
+                    pendingPostWindChargeSpearUses = uses;
+                }
                 return;
             }
         }
@@ -2665,7 +2675,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 best = direction;
             }
         }
-        if (best == null) return null;
+        // A blocked three-block probe must not silently disable every spear action.
+        if (best == null) {
+            return opponent != null && opponent.isAlive()
+                ? opponent.getEyePosition(0.65F)
+                : bot.position().add(bot.getLookAngle().scale(4.0));
+        }
         return new Vec3(bot.getX() + best.x * 4.0, bot.getY() + 1.0, bot.getZ() + best.z * 4.0);
     }
 
@@ -4707,7 +4722,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // Pre-gap when the opponent is likely to heal or has high food, but only in a close health trade.
         if (preGapActiveTicks == 0 && preGapCooldownTicks <= 0 && distance >= 5.0 && distance <= 15.0
             && Math.abs(bot.getHealth() - opponent.getHealth()) <= 4.0F
-            && (isHoldingFood(opponent) || opponent.getFoodData().getFoodLevel() >= 10)) {
+            && (isHoldingFood(opponent) || opponent.getFoodData().getSaturationLevel() >= 10.0F)) {
             float chance = botTouchingCobweb ? 1.0F : 0.86F;
             int gappleSlot = findOrMoveHotbarSlot(bot, this::isGoldenApple, 3);
             if (gappleSlot > 0 && RANDOM.nextFloat() < chance) {
@@ -4754,11 +4769,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
             int spearSlot = findOrMoveHotbarSlot(bot, this::isSpearWithLunge, 2);
             boredWindRunCooldownTicks = randomRange(200, 1200);
             if (windSlot > 0) {
-                if (spearSlot > 0) {
+                startWindChargeSequence(client, bot, windSlot, 1);
+                if (spearSlot > 0 && windChargeTechStep > 0) {
                     pendingPostWindChargeSpearTicks = 8;
                     pendingPostWindChargeSpearUses = 1;
                 }
-                startWindChargeSequence(client, bot, windSlot, 1);
             }
         }
     }
