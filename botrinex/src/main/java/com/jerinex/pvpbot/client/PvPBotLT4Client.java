@@ -1228,6 +1228,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             scanBotInventoryCobwebs(bot);
             trackAggressivePlayers(client, bot);
             trackOpponentWindCharges(client, bot, opponent);
+            if (actionPriorityTagActive) return;
             trackOpponentCobwebPlacements(client, opponent);
 
             boolean oppTookDamage = false;
