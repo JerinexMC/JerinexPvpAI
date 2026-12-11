@@ -2591,7 +2591,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         int uses = pendingPostWindChargeSpearUses;
         pendingPostWindChargeSpearTicks = -1;
         pendingPostWindChargeSpearUses = 1;
-        if (spearSlot > 0) startSpearSequence(client, bot, spearSlot, uses);
+        if (spearSlot > 0 && queueManualAction(client, bot, opponent, "slunge", spearSlot)) {
+            requestActionPriority(client);
+            List<String> oneLunge = new ArrayList<>(manualActionCommands);
+            for (int use = 1; use < uses; use++) manualActionCommands.addAll(oneLunge);
+        } else if (lungeChaseActive) {
+            lungeChaseActive = false;
+        }
     }
 
     private void updateOpponentChaseTriggers(Player bot, Player opponent, boolean botTouchingCobweb) {
