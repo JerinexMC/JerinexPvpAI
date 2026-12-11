@@ -4138,7 +4138,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // Knockback heal: sprint-hit, then immediately eat when critically low and behind in health.
         if (opponent != null && opponent.isAlive() && bot.getHealth() <= bot.getMaxHealth() * 0.35F
             && opponent.getHealth() > bot.getHealth() && customHealMode == CustomHealMode.NONE) {
-            startCustomHeal(client, bot, opponent, CustomHealMode.KNOCKBACK, false);
+            if (getEffectiveCobwebCount(bot) > 0) {
+                knockbackWebDelayTicks = 8;
+            } else {
+                startCustomHeal(client, bot, opponent, CustomHealMode.KNOCKBACK, false);
+            }
         }
 
         // Briefly break strafing rhythm after a grounded hit against a healthy opponent
@@ -4889,7 +4893,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     return false;
                 }
             }
-            if (customHealMode == CustomHealMode.NORMAL && customHealTicks <= 0) {
+            if (customHealTicks > 0 && customHealMode != CustomHealMode.SHIELD_BAIT) customHealTicks--;
+            if (customHealTicks <= 0 && customHealMode != CustomHealMode.SHIELD_BAIT) {
                 stopCustomHeal(client);
                 return false;
             }
@@ -4949,7 +4954,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean startCustomHeal(Minecraft client, Player bot, Player opponent,
                                     CustomHealMode mode, boolean moveBackward) {
         if (customHealMode != CustomHealMode.NONE || opponent == null || !opponent.isAlive()) return false;
-        int foodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
+        boolean baiting = mode == CustomHealMode.BAIT || mode == CustomHealMode.SHIELD_BAIT
+            || mode == CustomHealMode.WEB_BAIT;
+        int foodSlot = findOrMoveHotbarSlot(bot,
+            baiting ? this::isGoldenApple : this::isAnyFoodStack, 3);
         if (foodSlot <= 0) return false;
         customHealMode = mode;
         customHealOpponentUuid = opponent.getUUID();
@@ -5124,19 +5132,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private class BotSettingsScreen extends Screen {
-        private static final int SLOT_SIZE = 18;
+        private static final int ROW_HEIGHT = 20;
+        private static final int COLUMN_WIDTH = 154;
         private int panelLeft;
         private int panelTop;
         private final String[] settingKeys = {
-            "strafe", "crit", "spacing", "stun", "aggro", "cobweb", "headwebbing", "dodgeweb",
-            "jumpreset", "ankles", "jumpcopy", "windcharges", "spear", "pearlaggro"
-        };
-        private final ItemStack[] icons = {
-            new ItemStack(Items.IRON_SWORD), new ItemStack(Items.DIAMOND_AXE), new ItemStack(Items.SHIELD),
-            new ItemStack(Items.COBWEB), new ItemStack(Items.ENDER_PEARL), new ItemStack(Items.COBWEB),
-            new ItemStack(Items.STRING), new ItemStack(Items.COBWEB), new ItemStack(Items.SLIME_BALL),
-            new ItemStack(Items.FEATHER), new ItemStack(Items.IRON_BOOTS), new ItemStack(Items.RABBIT_FOOT),
-            new ItemStack(Items.WIND_CHARGE), new ItemStack(Items.TRIDENT), new ItemStack(Items.ENDER_EYE)
+            "strafe", "crit", "spacing", "stun", "aggro", "cobweb", "headwebbing",
+            "dodgeweb", "jumpreset", "ankles", "jumpcopy", "windcharges", "spear",
+            "pearlaggro", "webconservation"
         };
 
         protected BotSettingsScreen() {
@@ -5145,121 +5148,89 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         @Override
         protected void init() {
-            panelLeft = (this.width - 9 * SLOT_SIZE - 20) / 2;
-            panelTop = (this.height - 6 * SLOT_SIZE - 54) / 2;
-        }
-
-        private String labelForSlot(int slot) {
-            if (slot >= 0 && slot < settingKeys.length) {
-                String key = settingKeys[slot];
-                return key + ": " + (getSettingsSnapshot().getOrDefault(key, false) ? "ON" : "OFF");
-            }
-            return switch (slot) {
-                case 15 -> "Action delay -1";
-                case 16 -> "Action delay +1";
-                case 17 -> "Toggle random delay";
-                case 24 -> "Cobweb conservation: " + (cobwebConservationEnabled ? "ON" : "OFF");
-                case 25 -> "Opponent web allowance -1";
-                case 26 -> "Opponent web allowance +1";
-                default -> "";
-            };
-        }
-
-        private ItemStack iconForSlot(int slot) {
-            if (slot >= 0 && slot < icons.length) return icons[slot];
-            return switch (slot) {
-                case 15 -> new ItemStack(Items.REDSTONE);
-                case 16 -> new ItemStack(Items.GLOWSTONE_DUST);
-                case 17 -> new ItemStack(Items.CLOCK);
-                case 24 -> new ItemStack(Items.COBWEB);
-                case 25 -> new ItemStack(Items.RED_DYE);
-                case 26 -> new ItemStack(Items.LIME_DYE);
-                default -> ItemStack.EMPTY;
-            };
+            panelLeft = (this.width - 2 * COLUMN_WIDTH - 24) / 2;
+            panelTop = Math.max(8, (this.height - 270) / 2);
         }
 
         @Override
         public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
             this.renderBackground(guiGraphics, mouseX, mouseY, partialTick);
-            int panelWidth = 9 * SLOT_SIZE + 20;
-            int panelHeight = 6 * SLOT_SIZE + 48;
-            guiGraphics.fill(panelLeft, panelTop, panelLeft + panelWidth, panelTop + panelHeight, 0xFF29201A);
-            guiGraphics.fill(panelLeft + 3, panelTop + 3, panelLeft + panelWidth - 3, panelTop + panelHeight - 3, 0xFF8B8B8B);
+            int panelWidth = 2 * COLUMN_WIDTH + 24;
+            int panelHeight = 264;
+            guiGraphics.fill(panelLeft, panelTop, panelLeft + panelWidth, panelTop + panelHeight, 0xFF202020);
+            guiGraphics.fill(panelLeft + 2, panelTop + 2, panelLeft + panelWidth - 2, panelTop + panelHeight - 2, 0xFF454545);
             guiGraphics.drawCenteredString(this.font, "BotRinex Settings", this.width / 2, panelTop + 8, 0xFFFFFF);
-            guiGraphics.drawCenteredString(this.font, "Action delay: " + getActionDelayLabel(), this.width / 2, panelTop + 21, 0xFFF0B0);
-            guiGraphics.drawCenteredString(this.font, "Cobweb extra allowance: +" + cobwebExtraAllowance, this.width / 2, panelTop + 32, 0xFFFFFF);
+            guiGraphics.drawCenteredString(this.font, "Click a setting to toggle it", this.width / 2, panelTop + 22, 0xFFCCCCCC);
 
-            int gridLeft = panelLeft + 10;
-            int gridTop = panelTop + 44;
-            for (int slot = 0; slot < 36; slot++) {
-                int col = slot % 9;
-                int row = slot / 9;
-                int x = gridLeft + col * SLOT_SIZE;
-                int y = gridTop + row * SLOT_SIZE;
-                guiGraphics.fill(x, y, x + 17, y + 17, 0xFF373737);
-                guiGraphics.fill(x + 1, y + 1, x + 16, y + 16, 0xFF8B8B8B);
-                ItemStack icon = iconForSlot(slot);
-                if (!icon.isEmpty()) {
-                    guiGraphics.renderItem(icon, x + 1, y + 1);
-                    if (slot < settingKeys.length && !getSettingsSnapshot().getOrDefault(settingKeys[slot], false)) {
-                        guiGraphics.fill(x + 1, y + 1, x + 16, y + 16, 0x77000000);
-                    }
-                    if (slot == 24 && !cobwebConservationEnabled) guiGraphics.fill(x + 1, y + 1, x + 16, y + 16, 0x77000000);
-                }
-                if (mouseX >= x && mouseX < x + 18 && mouseY >= y && mouseY < y + 18) {
-                    guiGraphics.drawCenteredString(this.font, labelForSlot(slot), this.width / 2,
-                        gridTop + 4 * SLOT_SIZE + 16, 0xFFFF55);
-                }
+            int listTop = panelTop + 40;
+            Map<String, Boolean> snapshot = getSettingsSnapshot();
+            for (int i = 0; i < settingKeys.length; i++) {
+                int col = i / 8;
+                int row = i % 8;
+                int x = panelLeft + 8 + col * COLUMN_WIDTH;
+                int y = listTop + row * ROW_HEIGHT;
+                boolean enabled = snapshot.getOrDefault(settingKeys[i], false);
+                int bg = mouseX >= x && mouseX < x + COLUMN_WIDTH - 4
+                    && mouseY >= y && mouseY < y + ROW_HEIGHT - 2 ? 0xFF686868 : 0xFF303030;
+                guiGraphics.fill(x, y, x + COLUMN_WIDTH - 4, y + ROW_HEIGHT - 2, bg);
+                String label = settingKeys[i] + ": " + (enabled ? "ENABLED" : "DISABLED");
+                guiGraphics.drawString(this.font, label, x + 5, y + 6, enabled ? 0x55FF55 : 0xFF7777);
             }
-            guiGraphics.drawCenteredString(this.font, "Click an item to toggle or adjust a setting", this.width / 2,
-                gridTop + 4 * SLOT_SIZE + 5, 0xFFFFFF);
+
+            int controlsY = listTop + 8 * ROW_HEIGHT + 3;
+            guiGraphics.drawString(this.font, "Action delay: " + getActionDelayLabel(), panelLeft + 10, controlsY, 0xFFFFFF);
+            guiGraphics.drawString(this.font, "[-]  [+]", panelLeft + panelWidth - 66, controlsY, 0xFFFF55);
+            controlsY += ROW_HEIGHT;
+            guiGraphics.drawString(this.font, "COB extra allowance: +" + cobwebExtraAllowance, panelLeft + 10, controlsY, 0xFFFFFF);
+            guiGraphics.drawString(this.font, "[-]  [+]", panelLeft + panelWidth - 66, controlsY, 0xFFFF55);
+            guiGraphics.drawCenteredString(this.font, "Changes apply immediately", this.width / 2,
+                panelTop + panelHeight - 14, 0xFFCCCCCC);
             super.render(guiGraphics, mouseX, mouseY, partialTick);
         }
 
         @Override
         public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+            if (event.button() != 0) return super.mouseClicked(event, doubleClick);
             double mouseX = event.x();
             double mouseY = event.y();
-            if (event.button() != 0) return super.mouseClicked(event, doubleClick);
-            int gridLeft = panelLeft + 10;
-            int gridTop = panelTop + 44;
-            if (mouseX < gridLeft || mouseX >= gridLeft + 9 * SLOT_SIZE
-                || mouseY < gridTop || mouseY >= gridTop + 4 * SLOT_SIZE) {
-                return super.mouseClicked(event, doubleClick);
+            int listTop = panelTop + 40;
+            int listBottom = listTop + 8 * ROW_HEIGHT;
+            if (mouseY >= listTop && mouseY < listBottom) {
+                int col = (int) ((mouseX - (panelLeft + 8)) / COLUMN_WIDTH);
+                int row = (int) ((mouseY - listTop) / ROW_HEIGHT);
+                if (col >= 0 && col < 2 && row >= 0 && row < 8) {
+                    int index = col * 8 + row;
+                    if (index < settingKeys.length) {
+                        String key = settingKeys[index];
+                        setSettingByName(key, !getSettingsSnapshot().getOrDefault(key, false), Minecraft.getInstance());
+                        return true;
+                    }
+                }
             }
-            int col = (int) ((mouseX - gridLeft) / SLOT_SIZE);
-            int row = (int) ((mouseY - gridTop) / SLOT_SIZE);
-            if (col < 0 || col >= 9 || row < 0 || row >= 4) return super.mouseClicked(event, doubleClick);
-            int slot = row * 9 + col;
-            Minecraft mc = Minecraft.getInstance();
-            if (slot >= 0 && slot < settingKeys.length) {
-                String key = settingKeys[slot];
-                setSettingByName(key, !getSettingsSnapshot().getOrDefault(key, false), mc);
+
+            int controlsY = listBottom + 3;
+            if (mouseY >= controlsY - 2 && mouseY < controlsY + ROW_HEIGHT) {
+                if (mouseX >= panelLeft + 8 + 2 * COLUMN_WIDTH - 76) {
+                    if (mouseX < panelLeft + 8 + 2 * COLUMN_WIDTH - 34) {
+                        if (actionDelayMinTicks > 1) actionDelayMinTicks--;
+                        actionDelayMaxTicks = Math.max(actionDelayMinTicks, actionDelayMaxTicks - 1);
+                    } else if (actionDelayMaxTicks < 20) {
+                        actionDelayMaxTicks++;
+                    }
+                    return true;
+                }
+            }
+            controlsY += ROW_HEIGHT;
+            if (mouseY >= controlsY - 2 && mouseY < controlsY + ROW_HEIGHT
+                && mouseX >= panelLeft + 8 + 2 * COLUMN_WIDTH - 76) {
+                if (mouseX < panelLeft + 8 + 2 * COLUMN_WIDTH - 34) {
+                    cobwebExtraAllowance = Math.max(0, cobwebExtraAllowance - 1);
+                } else {
+                    cobwebExtraAllowance = Math.min(20, cobwebExtraAllowance + 1);
+                }
                 return true;
             }
-            if (slot == 15 && actionDelayMinTicks > 1) {
-                actionDelayMinTicks--;
-                actionDelayMaxTicks = Math.max(actionDelayMinTicks, actionDelayMaxTicks - 1);
-            } else if (slot == 16 && actionDelayMaxTicks < 20) {
-                actionDelayMaxTicks++;
-                if (actionDelayMinTicks == actionDelayMaxTicks - 1 && actionDelayMinTicks > 1) actionDelayMinTicks++;
-            } else if (slot == 17) {
-                if (actionDelayMinTicks == actionDelayMaxTicks) {
-                    actionDelayMinTicks = 1;
-                    actionDelayMaxTicks = 4;
-                } else {
-                    actionDelayMaxTicks = actionDelayMinTicks;
-                }
-            } else if (slot == 24) {
-                cobwebConservationEnabled = !cobwebConservationEnabled;
-            } else if (slot == 25) {
-                cobwebExtraAllowance = Math.max(0, cobwebExtraAllowance - 1);
-            } else if (slot == 26) {
-                cobwebExtraAllowance = Math.min(20, cobwebExtraAllowance + 1);
-            } else {
-                return super.mouseClicked(event, doubleClick);
-            }
-            return true;
+            return super.mouseClicked(event, doubleClick);
         }
 
         @Override
@@ -5267,4 +5238,5 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return false;
         }
     }
+}
 }
