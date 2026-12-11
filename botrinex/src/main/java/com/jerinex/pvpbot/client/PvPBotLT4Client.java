@@ -32,7 +32,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.MaceItem;
 import net.minecraft.world.item.ShieldItem;
-import net.minecraft.world.item.SwordItem;
 import net.minecraft.world.item.TridentItem;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
@@ -4932,7 +4931,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 if (customHealMode == CustomHealMode.SHIELD_BAIT && distance <= 3.2) {
                     sendCommand(client, "player " + botName + " stop");
                     int swordSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
-                        && stack.getItem() instanceof SwordItem, 0);
+                        && stack.is(ItemTags.SWORDS), 0);
                     if (swordSlot <= 0) {
                         swordSlot = findOrMoveHotbarSlot(bot, ItemStack::isEmpty, 0);
                     }
