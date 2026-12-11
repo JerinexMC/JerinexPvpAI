@@ -168,6 +168,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int preGapActiveTicks = 0;
     private int preGapCooldownTicks = 0;
     private int webGappleRetreatTicks = 0;
+    private int lowHealthEscapeStep = 0;
+    private int lowHealthEscapeType = 0;
+    private int lowHealthEscapeDelayTicks = 0;
+    private int lowHealthEscapeCooldownTicks = 0;
+    private int lowHealthEscapeFoodSlot = -1;
+    private int lowHealthEscapeWindSlot = -1;
+    private int lowHealthEscapeSpearSlot = -1;
+    private Vec3 lowHealthEscapeAimPoint = null;
     private boolean wasOpponentFoodChaseEligible = false;
     private boolean wasOpponentLunging = false;
     private int pendingFoodChaseTicks = -1;
@@ -453,6 +461,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
         preGapActiveTicks = 0;
         preGapCooldownTicks = 0;
         webGappleRetreatTicks = 0;
+        lowHealthEscapeStep = 0;
+        lowHealthEscapeType = 0;
+        lowHealthEscapeDelayTicks = 0;
+        lowHealthEscapeCooldownTicks = 0;
+        lowHealthEscapeFoodSlot = -1;
+        lowHealthEscapeWindSlot = -1;
+        lowHealthEscapeSpearSlot = -1;
+        lowHealthEscapeAimPoint = null;
         wasOpponentFoodChaseEligible = false;
         wasOpponentLunging = false;
         pendingFoodChaseTicks = -1;
@@ -1150,6 +1166,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (windChargeBumpCooldownTicks > 0) windChargeBumpCooldownTicks--;
             if (boredWindRunCooldownTicks > 0) boredWindRunCooldownTicks--;
             if (preGapCooldownTicks > 0) preGapCooldownTicks--;
+            if (lowHealthEscapeCooldownTicks > 0) lowHealthEscapeCooldownTicks--;
             if (pearlAggroCooldownTicks > 0) pearlAggroCooldownTicks--;
             if (offensiveWindChargeCooldownTicks > 0) offensiveWindChargeCooldownTicks--;
             if (emergencyWindChargeCooldownTicks > 0) emergencyWindChargeCooldownTicks--;
@@ -1201,6 +1218,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             // A running special sequence owns the bot for this entire tick. Only advance
             // that sequence; do not run any automatic combat utility/equipment behavior.
             if (actionPriorityTagActive || isSpecialActionLocked()) {
+                tickLowHealthEscape(client, bot);
                 tickWindChargeBump(client, bot);
                 tickPreGap(client, bot);
                 tickWindChargeAndSpearTechs(client, bot, botTouchingCobweb);
@@ -1238,6 +1256,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             tickFoodEatingSoundIllusion(client, bot);
 
             tickWindChargeAndSpearTechs(client, bot, botTouchingCobweb);
+            tickLowHealthEscape(client, bot);
             tickWindChargeBump(client, bot);
             tickPreGap(client, bot);
             tickNewCombatTriggers(client, bot, opponent, botTouchingCobweb);
@@ -2195,7 +2214,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean isSpecialActionLocked() {
         return windChargeTechStep > 0 || spearTechStep > 0 || pendingWindChargeStep > 0
             || elytraRetreatStep > 0 || pearlReactionTicks >= 0 || pearlSequenceStep > 0
-            || botPearlInFlight || helmetAxeAttackDelayTicks > 0 || windChargeBumpStep > 0
+            || botPearlInFlight || helmetAxeAttackDelayTicks > 0 || lowHealthEscapeStep > 0 || windChargeBumpStep > 0
             || windChargeBumpFoodReturnTicks > 0 || preGapActiveTicks > 0;
     }
 
@@ -4430,6 +4449,98 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
 
+
+    private void startLowHealthEscape(
+        Minecraft client, Player bot, Player opponent, int windSlot, int spearSlot, int foodSlot
+    ) {
+        if (opponent == null || !opponent.isAlive()) return;
+        requestActionPriority(client);
+        sendCommand(client, "player " + botName + " stop");
+        lowHealthEscapeFoodSlot = foodSlot;
+        lowHealthEscapeCooldownTicks = 100;
+        lowHealthEscapeDelayTicks = 1;
+        if (windSlot > 0) {
+            lowHealthEscapeType = 1;
+            lowHealthEscapeWindSlot = windSlot;
+            lowHealthEscapeStep = 1;
+            sendCommand(client, "player " + botName + " hotbar " + windSlot);
+            sendCommand(client, "player " + botName + " jump once");
+        } else if (spearSlot > 0) {
+            lowHealthEscapeType = 2;
+            lowHealthEscapeSpearSlot = spearSlot;
+            Vec3 away = bot.position().subtract(opponent.position());
+            Vec3 flatAway = new Vec3(away.x, 0.0, away.z);
+            if (flatAway.lengthSqr() < 0.001) flatAway = new Vec3(0.0, 0.0, 1.0);
+            flatAway = flatAway.normalize();
+            lowHealthEscapeAimPoint = new Vec3(bot.getX() + flatAway.x * 4.0,
+                bot.getY() + 1.0, bot.getZ() + flatAway.z * 4.0);
+            lowHealthEscapeStep = 1;
+            sendCommand(client, "player " + botName + " jump once");
+        }
+    }
+
+    private void tickLowHealthEscape(Minecraft client, Player bot) {
+        if (lowHealthEscapeStep <= 0) return;
+        if (lowHealthEscapeDelayTicks > 0) {
+            lowHealthEscapeDelayTicks--;
+            if (lowHealthEscapeDelayTicks > 0) return;
+        }
+        if (lowHealthEscapeType == 1) {
+            if (lowHealthEscapeStep == 1) {
+                sendCommand(client, "player " + botName + " jump once");
+                lowHealthEscapeStep = 2;
+                lowHealthEscapeDelayTicks = 1;
+            } else if (lowHealthEscapeStep == 2) {
+                sendCommand(client, "player " + botName + " look down");
+                lowHealthEscapeStep = 3;
+                lowHealthEscapeDelayTicks = 1;
+            } else if (lowHealthEscapeStep == 3) {
+                if (!bot.getMainHandItem().is(Items.WIND_CHARGE)) {
+                    lowHealthEscapeDelayTicks = 1;
+                    return;
+                }
+                sendCommand(client, "player " + botName + " use once");
+                lowHealthEscapeStep = 4;
+                lowHealthEscapeDelayTicks = 8;
+            } else {
+                if (lowHealthEscapeFoodSlot > 0) {
+                    sendCommand(client, "player " + botName + " hotbar " + lowHealthEscapeFoodSlot);
+                }
+                clearLowHealthEscape();
+            }
+            return;
+        }
+        if (lowHealthEscapeType == 2) {
+            if (lowHealthEscapeStep == 1) {
+                sendCommand(client, "player " + botName + " look straight");
+                lowHealthEscapeStep = 2;
+                lowHealthEscapeDelayTicks = 1;
+            } else if (lowHealthEscapeStep == 2) {
+                sendCommand(client, "player " + botName + " hotbar " + lowHealthEscapeSpearSlot);
+                lowHealthEscapeStep = 3;
+                lowHealthEscapeDelayTicks = 1;
+            } else {
+                if (lowHealthEscapeAimPoint != null) {
+                    sendCommand(client, buildPlayerLookCommand(bot, lowHealthEscapeAimPoint));
+                }
+                sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 1024");
+                sendCommand(client, "player " + botName + " attack once");
+                sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 4");
+                clearLowHealthEscape();
+            }
+        }
+    }
+
+    private void clearLowHealthEscape() {
+        lowHealthEscapeStep = 0;
+        lowHealthEscapeType = 0;
+        lowHealthEscapeDelayTicks = 0;
+        lowHealthEscapeWindSlot = -1;
+        lowHealthEscapeSpearSlot = -1;
+        lowHealthEscapeFoodSlot = -1;
+        lowHealthEscapeAimPoint = null;
+    }
+
     private void startWindChargeBump(Minecraft client, Player bot, Player opponent, int windSlot) {
         if (windSlot < 1 || opponent == null || !opponent.isAlive() || isSpecialActionLocked()) return;
         requestActionPriority(client);
@@ -4505,6 +4616,24 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (opponent == null || !opponent.isAlive() || client.level == null) return;
         double distance = bot.distanceTo(opponent);
         boolean opponentWebbed = isEntityTouchingAnyCobweb(client.level, opponent);
+
+        // Emergency escape at four hearts or less, within seven blocks. If both techs exist,
+        // choose spear or wind-charge equally; otherwise use whichever escape item is available.
+        if (lowHealthEscapeStep == 0 && lowHealthEscapeCooldownTicks <= 0
+            && bot.getHealth() <= 8.0F && distance <= 7.0 && !botTouchingCobweb && !bot.isInWater()) {
+            int spearSlot = findOrMoveHotbarSlot(bot, this::isSpearWithLunge, 2);
+            int foodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
+            int windSlot = findOrMoveHotbarSlot(bot,
+                stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+            boolean hasSpear = spearSlot > 0;
+            boolean hasWind = windSlot > 0;
+            if (hasSpear || hasWind) {
+                boolean chooseWind = hasWind && (!hasSpear || RANDOM.nextBoolean());
+                startLowHealthEscape(client, bot, opponent, chooseWind ? windSlot : -1,
+                    chooseWind ? -1 : spearSlot, foodSlot);
+                return;
+            }
+        }
 
         // Pre-gap when the opponent is likely to heal or has high food, but only in a close health trade.
         if (preGapActiveTicks == 0 && preGapCooldownTicks <= 0 && distance >= 5.0 && distance <= 15.0
