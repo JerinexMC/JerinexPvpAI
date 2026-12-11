@@ -1212,7 +1212,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (mainHandFoodNow && !wasMainHandFoodEquipped && freshFoodActionCooldownTicks <= 0) {
                 // Require a brief, stable food hold (~0.1 seconds) before firing the tech trigger.
                 freshFoodTriggerPending = true;
-                freshFoodTriggerExpiryTicks = 4;
+                freshFoodTriggerExpiryTicks = 3;
             }
             wasMainHandFoodEquipped = mainHandFoodNow;
             if (freshFoodTriggerExpiryTicks > 0) {
@@ -4697,6 +4697,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void tickNewCombatTriggers(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
+        // A bored bot occasionally tests a WCRUN, with a long randomized interval.
+        if (boredWindRunCooldownTicks <= 0 && windChargesEnabled && !botTouchingCobweb
+            && !bot.isInWater() && !isSpecialActionLocked()) {
+            int windSlot = findOrMoveHotbarSlot(bot,
+                stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+            int spearSlot = findOrMoveHotbarSlot(bot, this::isSpearWithLunge, 2);
+            boredWindRunCooldownTicks = randomRange(200, 1200);
+            if (windSlot > 0) {
+                startWindChargeSequence(client, bot, windSlot, 1);
+                if (spearSlot > 0 && windChargeTechStep > 0) {
+                    pendingPostWindChargeSpearTicks = 8;
+                    pendingPostWindChargeSpearUses = 1;
+                }
+            }
+        }
         if (opponent == null || !opponent.isAlive() || client.level == null) return;
         double distance = bot.distanceTo(opponent);
         boolean opponentWebbed = isEntityTouchingAnyCobweb(client.level, opponent);
@@ -4761,21 +4776,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             windChargeBumpCooldownTicks = 100;
         }
 
-        // A bored bot occasionally tests a WCRUN, with a long randomized interval.
-        if (boredWindRunCooldownTicks <= 0 && windChargesEnabled && !botTouchingCobweb
-            && !bot.isInWater() && !isSpecialActionLocked()) {
-            int windSlot = findOrMoveHotbarSlot(bot,
-                stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
-            int spearSlot = findOrMoveHotbarSlot(bot, this::isSpearWithLunge, 2);
-            boredWindRunCooldownTicks = randomRange(200, 1200);
-            if (windSlot > 0) {
-                startWindChargeSequence(client, bot, windSlot, 1);
-                if (spearSlot > 0 && windChargeTechStep > 0) {
-                    pendingPostWindChargeSpearTicks = 8;
-                    pendingPostWindChargeSpearUses = 1;
-                }
-            }
-        }
     }
 
     private void requestActionPriority(Minecraft client) {
