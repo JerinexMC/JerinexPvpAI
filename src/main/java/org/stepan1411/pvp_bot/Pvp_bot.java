@@ -2,6 +2,8 @@ package org.stepan1411.pvp_bot;
 
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.minecraft.server.command.CommandManager;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -11,6 +13,7 @@ import net.minecraft.text.Text;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.stepan1411.pvp_bot.bot.BotCombat;
+import org.stepan1411.pvp_bot.bot.BotUtils;
 import org.stepan1411.pvp_bot.bot.BotKits;
 import org.stepan1411.pvp_bot.bot.BotManager;
 import org.stepan1411.pvp_bot.bot.BotPath;
@@ -95,6 +98,32 @@ public class Pvp_bot implements ModInitializer {
     private void registerCommands() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             BotCommand.register(dispatcher);
+            dispatcher.register(CommandManager.literal("pvpbot-heal")
+                .then(CommandManager.argument("bot", StringArgumentType.word())
+                    .then(CommandManager.literal("start")
+                        .then(CommandManager.argument("food", StringArgumentType.word())
+                            .executes(ctx -> {
+                                String name = StringArgumentType.getString(ctx, "bot");
+                                String food = StringArgumentType.getString(ctx, "food");
+                                if (!food.equals("food") && !food.equals("golden")) return 0;
+                                if (!BotManager.getAllBots().stream().anyMatch(n -> n.equalsIgnoreCase(name))) return 0;
+                                var server = ctx.getSource().getServer();
+                                var bot = server.getPlayerManager().getPlayer(name);
+                                if (bot == null || !bot.isAlive()) return 0;
+                                boolean started = BotUtils.startCustomHealing(bot, server, food.equals("golden"));
+                                if (!started) ctx.getSource().sendFeedback(() -> Text.literal("[BotRinex] " + name + " has no matching food."), false);
+                                return started ? 1 : 0;
+                            })))
+                    .then(CommandManager.literal("stop")
+                        .executes(ctx -> {
+                            String name = StringArgumentType.getString(ctx, "bot");
+                            if (!BotManager.getAllBots().stream().anyMatch(n -> n.equalsIgnoreCase(name))) return 0;
+                            var server = ctx.getSource().getServer();
+                            var bot = server.getPlayerManager().getPlayer(name);
+                            if (bot == null) return 0;
+                            BotUtils.stopCustomHealing(bot, server);
+                            return 1;
+                        }))));
         });
     }
 
