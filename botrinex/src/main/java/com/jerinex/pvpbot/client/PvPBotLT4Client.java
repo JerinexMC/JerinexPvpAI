@@ -157,7 +157,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int freshFoodSpearCooldownTicks = 0;
     private int windChargeBumpHitCount = 0;
     private int windChargeBumpHitThreshold = 10;
-    private int windChargeBumpCooldownTicks = 0;
+    private int windChargeBumpCooldownTicks = 380;
     private int windChargeBumpStep = 0;
     private int windChargeBumpDelayTicks = 0;
     private int windChargeBumpFoodSlot = -1;
@@ -440,7 +440,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         freshFoodWindCooldownTicks = 0;
         freshFoodSpearCooldownTicks = 0;
         windChargeBumpHitCount = 0;
-        windChargeBumpHitThreshold = randomRange(8, 15);
+        windChargeBumpHitThreshold = randomRange(2, 4);
         windChargeBumpCooldownTicks = 0;
         windChargeBumpStep = 0;
         windChargeBumpDelayTicks = 0;
@@ -448,6 +448,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         windChargeBumpFoodReturnTicks = 0;
         windChargeBumpAimPoint = null;
         boredWindRunCooldownTicks = randomRange(200, 1200);
+        windChargeBumpCooldownTicks = randomRange(300, 460);
         lungeChaseActive = false;
         preGapActiveTicks = 0;
         preGapCooldownTicks = 0;
@@ -1503,6 +1504,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Player opponent,
         boolean oppTouchingCobweb
     ) {
+
+        if (webGappleRetreatTicks > 0) {
+            // Tap backward briefly, then release, producing a deliberately slow retreat.
+            if (webGappleRetreatTicks % 3 == 0) applyMoveCommand(client, "move backward", false);
+            else stopBotMove(client);
+            return;
+        }
 
         // Web combat overrides every ordinary strafe/juke. Approach while strafing left;
         // if both fighters are webbed, choose a side and keep it until the state changes.
@@ -4529,6 +4537,18 @@ public class PvPBotLT4Client implements ClientModInitializer {
             applyMoveCommand(client, "move backward", false);
             if (webGappleRetreatTicks == 0) sendCommand(client, "player " + botName + " stop");
             return;
+        }
+
+        // A periodic WCBUMP: roughly every 15-23 seconds, independently of combo triggers.
+        if (windChargeBumpCooldownTicks <= 0 && windChargesEnabled && !botTouchingCobweb
+            && !opponentWebbed && !bot.isInWater() && !isSpecialActionLocked()) {
+            int windSlot = findOrMoveHotbarSlot(bot,
+                stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+            if (windSlot > 0) {
+                startWindChargeBump(client, bot, opponent, windSlot);
+                return;
+            }
+            windChargeBumpCooldownTicks = 100;
         }
 
         // A bored bot occasionally tests a WCRUN, with a long randomized interval.
