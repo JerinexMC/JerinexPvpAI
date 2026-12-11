@@ -4548,11 +4548,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
         windChargeBumpStep = 1;
         windChargeBumpDelayTicks = 1;
         windChargeBumpFoodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
+        int actualWindSlot = findOrMoveHotbarSlot(bot,
+            stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+        if (actualWindSlot < 1) { clearWindChargeBumpState(); return; }
         windChargeBumpFoodReturnTicks = 0;
         windChargeBumpAimPoint = RANDOM.nextBoolean()
             ? new Vec3(opponent.getX(), opponent.getY() + 0.05, opponent.getZ())
             : opponent.getEyePosition(1.0F);
-        sendCommand(client, "player " + botName + " hotbar " + windSlot);
+        sendCommand(client, "player " + botName + " hotbar " + actualWindSlot);
         windChargeBumpCooldownTicks = 380;
         windChargeBumpHitCount = 0;
         windChargeBumpHitThreshold = randomRange(2, 4);
@@ -4560,6 +4563,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private boolean isAnyFoodStack(ItemStack stack) {
         return !stack.isEmpty() && stack.has(DataComponents.FOOD);
+    }
+
+    private void clearWindChargeBumpState() {
+        windChargeBumpStep = 0;
+        windChargeBumpDelayTicks = 0;
+        windChargeBumpFoodSlot = -1;
+        windChargeBumpFoodReturnTicks = 0;
+        windChargeBumpAimPoint = null;
     }
 
     private void tickWindChargeBump(Minecraft client, Player bot) {
@@ -4609,7 +4620,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void tickPreGap(Minecraft client, Player bot) {
         if (preGapActiveTicks <= 0) return;
         preGapActiveTicks--;
-        if (preGapActiveTicks == 0) sendCommand(client, "player " + botName + " stop");
+        if (webGappleRetreatTicks > 0) {
+            webGappleRetreatTicks--;
+            if (webGappleRetreatTicks % 3 == 0) sendCommand(client, "player " + botName + " move backward");
+            else sendCommand(client, "player " + botName + " stop");
+        }
+        if (preGapActiveTicks == 0) {
+            webGappleRetreatTicks = 0;
+            sendCommand(client, "player " + botName + " stop");
+        }
     }
 
     private void tickNewCombatTriggers(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
@@ -4656,18 +4675,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && webGappleRetreatTicks <= 0) {
             int gappleSlot = findOrMoveHotbarSlot(bot, this::isGoldenApple, 3);
             if (gappleSlot > 0) {
+                requestActionPriority(client);
                 sendCommand(client, "player " + botName + " hotbar " + gappleSlot);
                 sendCommand(client, "player " + botName + " use continuous");
+                preGapActiveTicks = 32;
                 webGappleRetreatTicks = 32;
             }
         }
-        if (webGappleRetreatTicks > 0) {
-            webGappleRetreatTicks--;
-            applyMoveCommand(client, "move backward", false);
-            if (webGappleRetreatTicks == 0) sendCommand(client, "player " + botName + " stop");
-            return;
-        }
-
         // A periodic WCBUMP: roughly every 15-23 seconds, independently of combo triggers.
         if (windChargeBumpCooldownTicks <= 0 && windChargesEnabled && !botTouchingCobweb
             && !opponentWebbed && !bot.isInWater() && !isSpecialActionLocked()) {
