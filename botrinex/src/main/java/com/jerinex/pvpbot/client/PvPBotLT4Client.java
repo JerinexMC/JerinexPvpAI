@@ -2597,10 +2597,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private boolean tickFoodTechRepeat(Minecraft client, Player bot, boolean botTouchingCobweb) {
-        if (!isMainHandFood(bot)) {
-            foodTechRepeatTicks = 0;
-            return false;
-        }
+        if (!isMainHandFood(bot)) return false;
         if (foodTechRepeatTicks > 0 || botTouchingCobweb || bot.isInWater()
             || isSpecialActionLocked() || actionPriorityTagActive
             || windChargeTechStep != 0 || spearTechStep != 0 || pendingManualAction != null
@@ -2647,10 +2644,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
         int windSlot = windChargesEnabled ? findOrMoveHotbarSlot(bot,
             stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1) : -1;
 
-        boolean bothMaces = bot.getMainHandItem().is(Items.MACE)
-            || bot.getOffhandItem().is(Items.MACE);
-        bothMaces = bothMaces && (opponent.getMainHandItem().is(Items.MACE)
-            || opponent.getOffhandItem().is(Items.MACE));
+        boolean botHasMace = findInventorySlot(bot, stack -> !stack.isEmpty() && stack.is(Items.MACE)) >= 0;
+        boolean opponentHasMace = opponent.getMainHandItem().is(Items.MACE)
+            || opponent.getOffhandItem().is(Items.MACE);
+        boolean bothMaces = botHasMace && opponentHasMace;
         if (bothMaces && bot.onGround() && horizontal >= 6.0 && horizontal <= 15.0
             && maceMirrorTechCooldownTicks <= 0 && (spearSlot > 0 || windSlot > 0)) {
             maceMirrorTechCooldownTicks = 30;
