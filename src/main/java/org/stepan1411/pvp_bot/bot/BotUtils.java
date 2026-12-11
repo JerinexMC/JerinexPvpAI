@@ -119,6 +119,21 @@ public class BotUtils {
 
         var target = BotCombat.getTarget(bot.getName().getString());
         if (!(target instanceof ServerPlayerEntity opponent) || !opponent.isAlive()) return;
+
+        // Universal saturation heal: react to an opponent actively eating at mid-range.
+        ItemStack opponentMain = opponent.getMainHandStack();
+        ItemStack opponentOff = opponent.getOffHandStack();
+        boolean opponentEatingFood = opponent.isUsingItem()
+            && ((!opponentMain.isEmpty() && opponentMain.getItem().getComponents().get(DataComponentTypes.FOOD) != null)
+                || (!opponentOff.isEmpty() && opponentOff.getItem().getComponents().get(DataComponentTypes.FOOD) != null));
+        double distance = bot.distanceTo(opponent);
+        if (bot.getHealth() <= 9.0F && distance >= 5.0 && distance <= 15.0
+                && opponentEatingFood && hasGoldenApple(bot.getInventory())
+                && java.util.concurrent.ThreadLocalRandom.current().nextFloat() < 0.85F) {
+            startCustomHealing(bot, server, true);
+            return;
+        }
+
         boolean bothCritical = bot.getHealth() <= bot.getMaxHealth() * 0.30F
             && opponent.getHealth() <= opponent.getMaxHealth() * 0.30F;
         if (bothCritical || opponent.getHealth() <= bot.getHealth()) return;
@@ -156,6 +171,7 @@ public class BotUtils {
             executeCommand(server, bot, "tag " + bot.getName().getString() + " remove botrinex_action_priority");
         }
         state.customHealingAddedPriorityTag = false;
+        state.eatCooldown = 60;
         state.isEating = false;
         state.eatingTicks = 0;
         state.eatingSlot = -1;
