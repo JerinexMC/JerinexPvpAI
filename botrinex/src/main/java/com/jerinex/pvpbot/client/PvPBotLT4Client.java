@@ -4885,6 +4885,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     sendCommand(client, "player " + botName + " stop");
                     int swordSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
                         && stack.getItem() instanceof SwordItem, 0);
+                    if (swordSlot <= 0) {
+                        swordSlot = findOrMoveHotbarSlot(bot, ItemStack::isEmpty, 0);
+                    }
                     if (swordSlot > 0) sendCommand(client, "player " + botName + " hotbar " + swordSlot);
                     sendCommand(client, "player " + botName + " use continuous");
                     customHealTicks = 20;
@@ -4945,7 +4948,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (getEffectiveCobwebCount(bot) > 0) {
                 return startCustomHeal(client, bot, opponent, CustomHealMode.WEB_BAIT, false);
             }
-            if (bot.getOffhandItem().is(Items.SHIELD) || bot.getMainHandItem().is(Items.SHIELD)) {
+            if (bot.getOffhandItem().is(Items.SHIELD)) {
                 return startCustomHeal(client, bot, opponent, CustomHealMode.SHIELD_BAIT, false);
             }
             return startCustomHeal(client, bot, opponent, CustomHealMode.BAIT, false);
@@ -5116,6 +5119,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean actionStillRunning = pendingManualAction != null
             || manualActionIndex < manualActionCommands.size()
             || manualSpearHoldActive
+            || customHealMode != CustomHealMode.NONE
+            || knockbackWebDelayTicks > 0
+            || preGapActiveTicks > 0
             || isSpecialActionLocked();
         if (!actionStillRunning) {
             sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
