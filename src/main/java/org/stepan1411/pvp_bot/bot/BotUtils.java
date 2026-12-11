@@ -26,6 +26,7 @@ public class BotUtils {
         public int eatingSlot = -1;
         public boolean customHealing = false;
         public int customHealingTicks = 0;
+        public boolean customHealingAddedPriorityTag = false;
         public int potionCooldown = 0;
         public int buffPotionCooldown = 0;
         public boolean isThrowingPotion = false;
@@ -94,6 +95,10 @@ public class BotUtils {
             foodSlot = 8;
         }
         org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, foodSlot);
+        state.customHealingAddedPriorityTag = !bot.getCommandTags().contains("botrinex_action_priority");
+        if (state.customHealingAddedPriorityTag) {
+            executeCommand(server, bot, "tag " + bot.getName().getString() + " add botrinex_action_priority");
+        }
         state.customHealing = true;
         state.customHealingTicks = 0;
         state.isEating = true;
@@ -102,6 +107,22 @@ public class BotUtils {
         executeCommand(server, bot, "player " + bot.getName().getString() + " use continuous");
         bot.setCurrentHand(Hand.MAIN_HAND);
         return true;
+    }
+
+    /** Server-authoritative normal-heal trigger; remote client hunger is not used. */
+    public static void tryStartAutomaticHealing(ServerPlayerEntity bot, MinecraftServer server) {
+        if (bot == null || !bot.isAlive()) return;
+        BotState state = getState(bot.getName().getString());
+        if (state.customHealing || bot.getCommandTags().contains("botrinex_action_priority")) return;
+        if (state.eatCooldown > 0) return;
+        if (bot.getHungerManager().getFoodLevel() > 6 || bot.getHealth() > bot.getMaxHealth() * 0.25F) return;
+
+        var target = BotCombat.getTarget(bot.getName().getString());
+        if (!(target instanceof ServerPlayerEntity opponent) || !opponent.isAlive()) return;
+        boolean bothCritical = bot.getHealth() <= bot.getMaxHealth() * 0.30F
+            && opponent.getHealth() <= opponent.getMaxHealth() * 0.30F;
+        if (bothCritical || opponent.getHealth() <= bot.getHealth()) return;
+        startCustomHealing(bot, server, false);
     }
 
     /** Runs before action-priority handling so a combat tag cannot cancel healing. */
@@ -131,6 +152,10 @@ public class BotUtils {
         executeCommand(server, bot, "player " + bot.getName().getString() + " stop");
         state.customHealing = false;
         state.customHealingTicks = 0;
+        if (state.customHealingAddedPriorityTag) {
+            executeCommand(server, bot, "tag " + bot.getName().getString() + " remove botrinex_action_priority");
+        }
+        state.customHealingAddedPriorityTag = false;
         state.isEating = false;
         state.eatingTicks = 0;
         state.eatingSlot = -1;
