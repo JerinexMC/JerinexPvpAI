@@ -172,6 +172,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int lowHealthEscapeType = 0;
     private int lowHealthEscapeDelayTicks = 0;
     private int lowHealthEscapeCooldownTicks = 0;
+    private int postHitMovementPauseTicks = 0;
+    private int freshFoodActionCooldownTicks = 0;
     private int lowHealthEscapeFoodSlot = -1;
     private int lowHealthEscapeWindSlot = -1;
     private int lowHealthEscapeSpearSlot = -1;
@@ -465,6 +467,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         lowHealthEscapeType = 0;
         lowHealthEscapeDelayTicks = 0;
         lowHealthEscapeCooldownTicks = 0;
+        postHitMovementPauseTicks = 0;
+        freshFoodActionCooldownTicks = 0;
         lowHealthEscapeFoodSlot = -1;
         lowHealthEscapeWindSlot = -1;
         lowHealthEscapeSpearSlot = -1;
@@ -1167,6 +1171,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (boredWindRunCooldownTicks > 0) boredWindRunCooldownTicks--;
             if (preGapCooldownTicks > 0) preGapCooldownTicks--;
             if (lowHealthEscapeCooldownTicks > 0) lowHealthEscapeCooldownTicks--;
+            if (postHitMovementPauseTicks > 0) postHitMovementPauseTicks--;
+            if (freshFoodActionCooldownTicks > 0) freshFoodActionCooldownTicks--;
             if (pearlAggroCooldownTicks > 0) pearlAggroCooldownTicks--;
             if (offensiveWindChargeCooldownTicks > 0) offensiveWindChargeCooldownTicks--;
             if (emergencyWindChargeCooldownTicks > 0) emergencyWindChargeCooldownTicks--;
@@ -1198,9 +1204,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             boolean botTouchingCobweb = isEntityTouchingAnyCobweb(client.level, bot);
             Player opponent = findLockedOpponent(client, bot);
             boolean mainHandFoodNow = isMainHandFood(bot);
-            if (mainHandFoodNow && !wasMainHandFoodEquipped) {
+            if (mainHandFoodNow && !wasMainHandFoodEquipped && freshFoodActionCooldownTicks <= 0) {
+                // Require a brief, stable food hold (~0.1 seconds) before firing the tech trigger.
                 freshFoodTriggerPending = true;
-                freshFoodTriggerExpiryTicks = 80;
+                freshFoodTriggerExpiryTicks = 3;
             }
             wasMainHandFoodEquipped = mainHandFoodNow;
             if (freshFoodTriggerExpiryTicks > 0) {
@@ -1525,6 +1532,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean oppTouchingCobweb
     ) {
 
+        if (postHitMovementPauseTicks > 0) {
+            stopBotMove(client);
+            sendCommand(client, "player " + botName + " move");
+            return;
+        }
+
         if (webGappleRetreatTicks > 0) {
             // Tap backward briefly, then release, producing a deliberately slow retreat.
             if (webGappleRetreatTicks % 3 == 0) applyMoveCommand(client, "move backward", false);
@@ -1547,8 +1560,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
             dodgeMoveTicksRemaining = 0; dodgeMovingLeft = false; dodgeMovingRight = false;
             spinTicksRemaining = 0; anklesTicksRemaining = 0; anklesMoveDir = null;
             randomWasdTicksRemaining = 0; randomWasdDir = null;
-            sendCommand(client, "player " + botName + " move forward");
-            sendCommand(client, "player " + botName + " " + webCombatSideDir);
+            if (botAlsoWebbed) {
+                sendCommand(client, "player " + botName + " move forward");
+                sendCommand(client, "player " + botName + " " + webCombatSideDir);
+            } else if (bot.distanceTo(opponent) <= 5.0 && bot.hasLineOfSight(opponent)) {
+                // Keep a small safety gap from a webbed opponent instead of walking into their web.
+                if (bot.distanceTo(opponent) < 1.5) sendCommand(client, "player " + botName + " move backward");
+                else sendCommand(client, "player " + botName + " move");
+                sendCommand(client, "player " + botName + " " + webCombatSideDir);
+            } else {
+                sendCommand(client, "player " + botName + " move");
+            }
             return;
         } else {
             webCombatSideDir = "move left";
@@ -2469,7 +2491,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && elytraRetreatStep == 0
             && startElytraWindChargeRetreat(client, bot, elytraSlot, windSlot)) return;
 
-        if (!freshFoodTriggerPending) return;
+        if (!freshFoodTriggerPending || freshFoodActionCooldownTicks > 0) return;
         if (freshFoodTriggerExpiryTicks <= 0) {
             freshFoodTriggerPending = false;
             return;
@@ -2486,17 +2508,18 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (!canWind && !canSpear) return;
 
         // When both are available, half the time chain wcrun into a delayed lunge.
-        if (canWind && canSpear && RANDOM.nextBoolean()) {
+        if (canWind && canSpear) {
             freshFoodWindCooldownTicks = 40;
-            freshFoodSpearCooldownTicks = 20;
-            pendingPostWindChargeSpearTicks = randomRange(5, 13);
-            pendingPostWindChargeSpearUses = RANDOM.nextFloat() < 0.25F
-                ? (RANDOM.nextBoolean() ? 2 : 3) : 1;
+            freshFoodSpearCooldownTicks = 40;
+            freshFoodActionCooldownTicks = 40;
+            pendingPostWindChargeSpearTicks = 8;
+            pendingPostWindChargeSpearUses = 1;
             startWindChargeSequence(client, bot, windSlot, 1);
             return;
         }
 
         if (canWind && canSpear) {
+            freshFoodActionCooldownTicks = 40;
             if (RANDOM.nextBoolean()) {
                 freshFoodWindCooldownTicks = 40;
                 startWindChargeSequence(client, bot, windSlot, 1);
@@ -2506,9 +2529,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
         } else if (canWind) {
             freshFoodWindCooldownTicks = 40;
+            freshFoodActionCooldownTicks = 40;
             startWindChargeSequence(client, bot, windSlot, 1);
         } else {
-            freshFoodSpearCooldownTicks = 20;
+            freshFoodSpearCooldownTicks = 40;
+            freshFoodActionCooldownTicks = 40;
             startSpearSequence(client, bot, spearSlot);
         }
     }
@@ -3933,6 +3958,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
+        // Briefly break strafing rhythm after a grounded hit against a healthy opponent
+        // who is eating or trying to disengage. This is rolled independently per hit.
+        if (bot.onGround() && opponent != null && opponent.isAlive()
+            && opponent.getHealth() >= 14.0F
+            && (isHoldingFood(opponent) || isOpponentRunningAway(opponent, bot))
+            && RANDOM.nextFloat() < 0.85F) {
+            postHitMovementPauseTicks = randomRange(3, 5);
+            stopBotMove(client);
+            sendCommand(client, "player " + botName + " move");
+        }
+
         // Queue the jump for this bot. It fires only after the bot next lands on the ground.
         boolean confirmedCritFall = !bot.onGround() && bot.getDeltaMovement().y < -0.01;
         if (isStepanCriticalsEnabled() && confirmedCritFall) {
@@ -4700,8 +4736,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && !bot.isInWater() && !isSpecialActionLocked()) {
             int windSlot = findOrMoveHotbarSlot(bot,
                 stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+            int spearSlot = findOrMoveHotbarSlot(bot, this::isSpearWithLunge, 2);
             boredWindRunCooldownTicks = randomRange(200, 1200);
-            if (windSlot > 0) startWindChargeSequence(client, bot, windSlot, 1);
+            if (windSlot > 0) {
+                if (spearSlot > 0) {
+                    pendingPostWindChargeSpearTicks = 8;
+                    pendingPostWindChargeSpearUses = 1;
+                }
+                startWindChargeSequence(client, bot, windSlot, 1);
+            }
         }
     }
 
