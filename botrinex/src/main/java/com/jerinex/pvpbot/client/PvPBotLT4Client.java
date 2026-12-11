@@ -4894,13 +4894,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
         }
 
-        // Pre-gap when the opponent is likely to heal or has high food, but only in a close health trade.
-        if (preGapActiveTicks == 0 && preGapCooldownTicks <= 0 && distance >= 5.0 && distance <= 15.0
-            && Math.abs(bot.getHealth() - opponent.getHealth()) <= 4.0F
-            && (isHoldingFood(opponent) || opponent.getFoodData().getSaturationLevel() >= 10.0F)) {
-            float chance = botTouchingCobweb ? 1.0F : 0.86F;
+        // Universal saturation heal: mirror an opponent who is actively eating/using food.
+        // It is deliberately independent of health lead and has an 85% activation roll.
+        boolean opponentActivelyEatingFood = opponent.isUsingItem()
+            && opponent.getUseItem().has(DataComponents.FOOD);
+        if (preGapActiveTicks == 0 && preGapCooldownTicks <= 0
+            && bot.getHealth() <= 18.0F && distance >= 5.0 && distance <= 15.0
+            && opponentActivelyEatingFood) {
             int gappleSlot = findOrMoveHotbarSlot(bot, this::isGoldenApple, 3);
-            if (gappleSlot > 0 && RANDOM.nextFloat() < chance) {
+            if (gappleSlot > 0 && RANDOM.nextFloat() < 0.85F) {
                 requestActionPriority(client);
                 sendCommand(client, "player " + botName + " hotbar " + gappleSlot);
                 sendCommand(client, "player " + botName + " use continuous");
