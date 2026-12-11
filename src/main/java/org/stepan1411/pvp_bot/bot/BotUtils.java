@@ -151,19 +151,8 @@ public class BotUtils {
         }
         
 
-        if (settings.isAutoEatEnabled()) {
-            boolean criticalHunger = bot.getHungerManager().getFoodLevel() <= 6;
-            if (state.isEating || !state.isBlocking || criticalHunger) {
-                if (state.isBlocking && criticalHunger) {
-                    if (shouldUseMainHandShield(bot)) {
-                        stopMainHandBlocking(bot, state, server);
-                    } else {
-                        stopBlocking(bot, state, server);
-                    }
-                }
-                handleAutoEat(bot, state, settings, server);
-            }
-        }
+        // Legacy Stephan auto-eat is intentionally disabled. BotRinex owns healing now.
+        // Keep auto-shield and the other utility systems independent of the custom heal state.
         
         // Automatic cobweb escape is disabled; the combat module handles the temporary water illusion.
 
