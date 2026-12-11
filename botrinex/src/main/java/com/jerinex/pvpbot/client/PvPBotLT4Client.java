@@ -1207,7 +1207,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (mainHandFoodNow && !wasMainHandFoodEquipped && freshFoodActionCooldownTicks <= 0) {
                 // Require a brief, stable food hold (~0.1 seconds) before firing the tech trigger.
                 freshFoodTriggerPending = true;
-                freshFoodTriggerExpiryTicks = 3;
+                freshFoodTriggerExpiryTicks = 4;
             }
             wasMainHandFoodEquipped = mainHandFoodNow;
             if (freshFoodTriggerExpiryTicks > 0) {
@@ -2492,6 +2492,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && startElytraWindChargeRetreat(client, bot, elytraSlot, windSlot)) return;
 
         if (!freshFoodTriggerPending || freshFoodActionCooldownTicks > 0) return;
+        if (freshFoodTriggerExpiryTicks > 1) return;
         if (freshFoodTriggerExpiryTicks <= 0) {
             freshFoodTriggerPending = false;
             return;
