@@ -5015,14 +5015,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     && (bot.getHealth() < bot.getMaxHealth() * 0.80F
                         || bot.getFoodData().getFoodLevel() < 18);
                 if (canTakeSecondBite) {
-                    int nextFoodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
-                    if (nextFoodSlot > 0) {
-                        customHealSecondEatUsed = true;
-                        customHealTicks = 32;
-                        sendCommand(client, "player " + botName + " hotbar " + nextFoodSlot);
-                        sendCommand(client, "player " + botName + " use continuous");
-                        return true;
-                    }
+                    customHealSecondEatUsed = true;
+                    customHealTicks = 32;
+                    sendCommand(client, "pvpbot-heal " + botName + " start food");
+                    return true;
                 }
                 stopCustomHeal(client);
                 return false;
@@ -5101,9 +5097,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (customHealMode != CustomHealMode.NONE || opponent == null || !opponent.isAlive()) return false;
         boolean baiting = mode == CustomHealMode.BAIT || mode == CustomHealMode.SHIELD_BAIT
             || mode == CustomHealMode.WEB_BAIT || mode == CustomHealMode.FORCED_GAPPLE;
-        int foodSlot = findOrMoveHotbarSlot(bot,
-            baiting ? this::isGoldenApple : this::isAnyFoodStack, 3);
-        if (foodSlot <= 0) return false;
 
         // Healing is higher priority than a queued manual combat action. Clear that queue
         // before issuing the food commands so a stale WCRUN/spear sequence cannot starve it.
@@ -5126,16 +5119,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
         customHealSecondEatUsed = false;
         customHealStartedUse = false;
         requestActionPriority(client);
-        sendCommand(client, "player " + botName + " stop");
-        sendCommand(client, "player " + botName + " hotbar " + foodSlot);
-        sendCommand(client, "player " + botName + " use continuous");
+        sendCommand(client, "pvpbot-heal " + botName + " start " + (baiting ? "golden" : "food"));
         customHealStartedUse = true;
         if (moveBackward) sendCommand(client, "player " + botName + " move backward");
         return true;
     }
 
     private void stopCustomHeal(Minecraft client) {
-        sendCommand(client, "player " + botName + " stop");
+        sendCommand(client, "pvpbot-heal " + botName + " stop");
         customHealMode = CustomHealMode.NONE;
         customHealTicks = 0;
         customHealOpponentUuid = null;
