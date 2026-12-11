@@ -171,7 +171,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private Vec3 windChargeBumpAimPoint = null;
     private int boredWindRunCooldownTicks = 0;
     private boolean lungeChaseActive = false;
-    private enum CustomHealMode { NONE, NORMAL, BAIT, SHIELD_BAIT, SHIELD_WAIT, WEB_BAIT, GAMBLE, KNOCKBACK }
+    private enum CustomHealMode { NONE, NORMAL, BAIT, SHIELD_BAIT, SHIELD_WAIT, WEB_BAIT, GAMBLE, KNOCKBACK, FORCED_GAPPLE }
     private CustomHealMode customHealMode = CustomHealMode.NONE;
     private int customHealTicks = 0;
     private int customHealCooldownTicks = 0;
@@ -4909,7 +4909,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 if (customHealMode == CustomHealMode.WEB_BAIT && distance <= 3.5
                     && getEffectiveCobwebCount(bot) > 0) {
                     executeCob(client, bot, opponent, opponent.blockPosition(), CobwebType.HEALWEB);
+                    boolean needsExtraGapple = opponent.getHealth() >= bot.getHealth() + 8.0F;
                     stopCustomHeal(client);
+                    if (needsExtraGapple) {
+                        if (!startCustomHeal(client, bot, opponent, CustomHealMode.FORCED_GAPPLE, false)) {
+                            startCustomHeal(client, bot, opponent, CustomHealMode.NORMAL, false);
+                        }
+                        return true;
+                    }
                     return false;
                 }
                 if (customHealMode == CustomHealMode.SHIELD_BAIT && distance <= 3.2) {
@@ -4938,7 +4945,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
             if (customHealTicks > 0) customHealTicks--;
             if (customHealMode == CustomHealMode.SHIELD_WAIT) {
-                if (opponent.hurtTime > 0 || customHealTicks <= 0) {
+                if (bot.hurtTime > 0 || customHealTicks <= 0) {
                     sendCommand(client, "player " + botName + " stop");
                     stopCustomHeal(client);
                     return false;
@@ -4969,7 +4976,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Low-health wind-charge heal: WCRUN is the common choice; WCBUMP is occasional.
         if (botHealth <= botMax * 0.35F && windHealCooldownTicks <= 0
-            && windChargesEnabled && !botTouchingCobweb && !bot.isInWater()) {
+            && windChargesEnabled && getEffectiveCobwebCount(bot) > 0
+            && !botTouchingCobweb && !bot.isInWater()) {
             int foodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
             int windSlot = findOrMoveHotbarSlot(bot,
                 stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
@@ -4993,8 +5001,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         // Gamble heal: a 30% chance in a close trade, but do not gamble against a long food hold.
+        boolean opponentWebbedForGamble = client.level != null
+            && isEntityTouchingAnyCobweb(client.level, opponent);
+        boolean invalidWebGamble = botTouchingCobweb && !opponentWebbedForGamble && distance <= 3.4;
+        float gambleChance = opponentWindChargeUses > 0 ? 0.15F : 0.30F;
         if (opponentAlsoCritical && distance <= 6.0 && opponentFoodHoldTicks <= 20
-            && RANDOM.nextFloat() < 0.30F) {
+            && !invalidWebGamble && RANDOM.nextFloat() < gambleChance) {
             return startCustomHeal(client, bot, opponent, CustomHealMode.GAMBLE, false);
         }
 
@@ -5016,7 +5028,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                                     CustomHealMode mode, boolean moveBackward) {
         if (customHealMode != CustomHealMode.NONE || opponent == null || !opponent.isAlive()) return false;
         boolean baiting = mode == CustomHealMode.BAIT || mode == CustomHealMode.SHIELD_BAIT
-            || mode == CustomHealMode.WEB_BAIT;
+            || mode == CustomHealMode.WEB_BAIT || mode == CustomHealMode.FORCED_GAPPLE;
         int foodSlot = findOrMoveHotbarSlot(bot,
             baiting ? this::isGoldenApple : this::isAnyFoodStack, 3);
         if (foodSlot <= 0) return false;
