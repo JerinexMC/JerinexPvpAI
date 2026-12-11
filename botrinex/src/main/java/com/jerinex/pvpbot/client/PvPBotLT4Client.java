@@ -152,6 +152,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int pendingPostWindChargeSpearUses = 1;
     private boolean automaticWcrunFollowupPending = false;
     private boolean wasMainHandFoodEquipped = false;
+    private int mainHandFoodHoldTicks = 0;
     private boolean freshFoodTriggerPending = false;
     private int freshFoodTriggerExpiryTicks = 0;
     private int freshFoodWindCooldownTicks = 0;
@@ -1216,17 +1217,22 @@ public class PvPBotLT4Client implements ClientModInitializer {
             boolean botTouchingCobweb = isEntityTouchingAnyCobweb(client.level, bot);
             Player opponent = findLockedOpponent(client, bot);
             boolean mainHandFoodNow = isMainHandFood(bot);
-            if (mainHandFoodNow && !wasMainHandFoodEquipped && freshFoodActionCooldownTicks <= 0) {
-                // Require a brief, stable food hold (~0.1 seconds) before firing the tech trigger.
+            if (mainHandFoodNow) {
+                mainHandFoodHoldTicks = Math.min(2, mainHandFoodHoldTicks + 1);
+            } else {
+                mainHandFoodHoldTicks = 0;
+                freshFoodTriggerPending = false;
+                freshFoodTriggerExpiryTicks = 0;
+            }
+            // Trigger from a stable two-tick food hold, even if the bot was already holding food
+            // when its controller started tracking it.
+            if (mainHandFoodHoldTicks >= 2 && freshFoodActionCooldownTicks <= 0
+                && !freshFoodTriggerPending) {
                 freshFoodTriggerPending = true;
-                freshFoodTriggerExpiryTicks = 3;
+                freshFoodTriggerExpiryTicks = 2;
             }
             wasMainHandFoodEquipped = mainHandFoodNow;
-            if (freshFoodTriggerExpiryTicks > 0) {
-                freshFoodTriggerExpiryTicks--;
-            } else {
-                freshFoodTriggerPending = false;
-            }
+            if (freshFoodTriggerExpiryTicks > 0) freshFoodTriggerExpiryTicks--;
             updateOpponentChaseTriggers(bot, opponent, botTouchingCobweb);
             boolean botTookDamage = bot.hurtTime > 0 || (prevBotHealth >= 0 && bot.getHealth() < prevBotHealth - 0.01F);
             prevBotHealth = bot.getHealth();
@@ -2514,7 +2520,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && freshFoodWindCooldownTicks <= 0 && windChargeTechCooldownRemaining <= 0 && !bot.isInWater();
         int spearSlot = findOrMoveHotbarSlot(bot, this::isSpearWithLunge, 2);
         boolean canSpear = spearEnabled && spearSlot > 0 && freshFoodSpearCooldownTicks <= 0
-            && spearTechCooldownRemaining <= 0 && findClearLungeAimPoint(client.level, bot, opponent) != null;
+            && spearTechCooldownRemaining <= 0;
 
         freshFoodTriggerPending = false;
         freshFoodTriggerExpiryTicks = 0;
@@ -2641,7 +2647,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
         if (spearSlot > 0) {
             lungeChaseActive = lungeChase;
-            startSpearSequence(client, bot, spearSlot, uses);
+            if (!queueManualAction(client, bot, opponent, "slunge", spearSlot)) {
+                lungeChaseActive = false;
+                return;
+            }
+            requestActionPriority(client);
+            // Repeat the proven manual SLUNGE command sequence for the requested number of uses.
+            List<String> oneLunge = new ArrayList<>(manualActionCommands);
+            for (int use = 1; use < uses; use++) manualActionCommands.addAll(oneLunge);
         }
     }
 
