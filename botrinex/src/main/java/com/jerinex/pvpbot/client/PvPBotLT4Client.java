@@ -171,7 +171,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private Vec3 windChargeBumpAimPoint = null;
     private int boredWindRunCooldownTicks = 0;
     private boolean lungeChaseActive = false;
-    private enum CustomHealMode { NONE, NORMAL, BAIT, SHIELD_BAIT, WEB_BAIT, GAMBLE, KNOCKBACK }
+    private enum CustomHealMode { NONE, NORMAL, BAIT, SHIELD_BAIT, SHIELD_WAIT, WEB_BAIT, GAMBLE, KNOCKBACK }
     private CustomHealMode customHealMode = CustomHealMode.NONE;
     private int customHealTicks = 0;
     private int customHealCooldownTicks = 0;
@@ -4884,8 +4884,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     if (swordSlot > 0) sendCommand(client, "player " + botName + " hotbar " + swordSlot);
                     sendCommand(client, "player " + botName + " use continuous");
                     customHealTicks = 20;
-                    customHealMode = CustomHealMode.NORMAL;
-                    customHealStartedUse = false;
+                    customHealMode = CustomHealMode.SHIELD_WAIT;
+                    customHealStartedUse = true;
                     return true;
                 }
                 if (customHealMode == CustomHealMode.BAIT && distance <= 3.2) {
@@ -4893,23 +4893,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     return false;
                 }
             }
-            if (customHealTicks > 0 && customHealMode != CustomHealMode.SHIELD_BAIT) customHealTicks--;
-            if (customHealTicks <= 0 && customHealMode != CustomHealMode.SHIELD_BAIT) {
-                stopCustomHeal(client);
-                return false;
+            if (customHealMode == CustomHealMode.BAIT || customHealMode == CustomHealMode.SHIELD_BAIT
+                || customHealMode == CustomHealMode.WEB_BAIT) {
+                // Bait is the only healing state that keeps target tracking enabled.
+                sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(0.65F)));
             }
-            if (customHealMode == CustomHealMode.NORMAL && !customHealStartedUse) {
-                sendCommand(client, "player " + botName + " use continuous");
-                customHealStartedUse = true;
-            }
-            if (customHealMode == CustomHealMode.SHIELD_BAIT) {
+            if (customHealTicks > 0) customHealTicks--;
+            if (customHealMode == CustomHealMode.SHIELD_WAIT) {
                 if (opponent.hurtTime > 0 || customHealTicks <= 0) {
                     sendCommand(client, "player " + botName + " stop");
                     stopCustomHeal(client);
                     return false;
                 }
-            } else if (customHealTicks > 0) {
-                customHealTicks--;
+            } else if (customHealTicks <= 0) {
+                stopCustomHeal(client);
+                return false;
             }
             // Healing/bait owns this bot's tick: no automatic weapon swap, utilities, or combat aim changes.
             return true;
