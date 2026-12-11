@@ -178,6 +178,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int opponentFoodHoldTicks = 0;
     private int knockbackWebDelayTicks = -1;
     private int pendingWindHealTicks = -1;
+    private boolean windBumpIsHeal = false;
     private int windHealCooldownTicks = 0;
     private UUID customHealOpponentUuid = null;
     private boolean customHealStartedUse = false;
@@ -4851,17 +4852,29 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
             sendCommand(client, "player " + botName + " use once");
             windChargeBumpStep = 0;
-            windChargeBumpFoodReturnTicks = 32;
             windChargeBumpDelayTicks = 0;
+            if (windBumpIsHeal) {
+                if (windChargeBumpFoodSlot > 0) {
+                    sendCommand(client, "player " + botName + " hotbar " + windChargeBumpFoodSlot);
+                }
+                windChargeBumpFoodSlot = -1;
+                windChargeBumpFoodReturnTicks = 0;
+                windChargeBumpAimPoint = null;
+                windBumpIsHeal = false;
+            } else {
+                windChargeBumpFoodReturnTicks = 32;
+            }
         }
     }
 
     private boolean tickCustomHealing(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
         if (pendingWindHealTicks >= 0) {
-            if (manualActionIndex < manualActionCommands.size() || pendingManualAction != null
-                || windChargeBumpStep > 0 || isSpecialActionLocked()) {
+            if (manualActionIndex < manualActionCommands.size() || pendingManualAction != null) return true;
+            if (windChargeBumpStep > 0) {
+                tickWindChargeBump(client, bot);
                 return true;
             }
+            if (isSpecialActionLocked()) return true;
             if (pendingWindHealTicks > 0) pendingWindHealTicks--;
             if (pendingWindHealTicks <= 0) {
                 pendingWindHealTicks = -1;
@@ -4966,6 +4979,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 if (useBump) {
                     startWindChargeBump(client, bot, opponent, windSlot);
                     started = windChargeBumpStep > 0;
+                    windBumpIsHeal = started;
                 } else {
                     started = queueManualAction(client, bot, opponent, "wcrun", windSlot);
                     if (started) requestActionPriority(client);
