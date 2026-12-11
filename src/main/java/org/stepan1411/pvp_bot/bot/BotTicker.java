@@ -48,6 +48,14 @@ public class BotTicker {
             ServerPlayerEntity bot = BotManager.getBot(server, botName);
             if (bot != null && bot.isAlive()) {
 
+                // BotRinex special actions (wind charge, spear, pearl, etc.) temporarily
+                // own the hotbar and use input. Do not let server-side systems steal them.
+                boolean actionPriority = bot.getCommandTags().contains("botrinex_action_priority");
+                if (actionPriority) {
+                    BotUtils.cancelEatingForActionPriority(bot, server);
+                    continue;
+                }
+
                 if (BotRegear.update(bot, server)) continue;
 
                 boolean isElytraMacing = BotCombat.isElytraMaceActive(botName);
@@ -62,7 +70,6 @@ public class BotTicker {
                 if (!isFollowingWithoutAttack) {
                     BotCombat.update(bot, server);
                 }
-                
 
                 if (BotPath.isFollowing(botName)) {
                     boolean shouldAttack = BotPath.shouldAttack(botName);

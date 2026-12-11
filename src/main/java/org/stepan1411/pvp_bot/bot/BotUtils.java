@@ -52,11 +52,38 @@ public class BotUtils {
     public static void removeState(String botName) {
         botStates.remove(botName);
     }
-    
-    
+
+    /**
+     * Stops an in-progress eat before a BotRinex special action takes control.
+     * BotTicker skips the rest of BotUtils while the action-priority tag is present.
+     */
+    public static void cancelEatingForActionPriority(ServerPlayerEntity bot, MinecraftServer server) {
+        BotState state = getState(bot.getName().getString());
+        if (!state.isEating) return;
+
+        executeCommand(server, bot, "player " + bot.getName().getString() + " stop");
+        state.isEating = false;
+        state.eatingTicks = 0;
+        state.eatingSlot = -1;
+        state.eatCooldown = Math.max(state.eatCooldown, 2);
+    }
+
     public static void update(ServerPlayerEntity bot, MinecraftServer server) {
         BotSettings settings = BotSettings.get();
         BotState state = getState(bot.getName().getString());
+
+        // Cobwebs are a setblock resource for BotRinex, never a usable hand item.
+        // The setblock/clear command path does not select the cobweb stack, so it remains intact.
+        var inventoryForCobwebGuard = bot.getInventory();
+        if (bot.getMainHandStack().isOf(Items.COBWEB)) {
+            for (int slot = 0; slot < 9; slot++) {
+                if (!inventoryForCobwebGuard.getStack(slot).isEmpty()
+                        && !inventoryForCobwebGuard.getStack(slot).isOf(Items.COBWEB)) {
+                    org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventoryForCobwebGuard, slot);
+                    break;
+                }
+            }
+        }
         
 
         if (state.shieldCooldown > 0) state.shieldCooldown--;
@@ -373,8 +400,16 @@ public class BotUtils {
             state.eatingTicks++;
             
 
-            if (state.eatingSlot >= 0 && state.eatingSlot < 9) {
-                org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(bot.getInventory(), state.eatingSlot);
+            // A combat action changing the selected slot takes priority over eating.
+            // Stop the use action; never steal selection back to the food slot.
+            if (state.eatingSlot >= 0 && state.eatingSlot < 9
+                    && org.stepan1411.pvp_bot.utils.InventoryHelper.getSelectedSlot(bot.getInventory()) != state.eatingSlot) {
+                executeCommand(server, bot, "player " + bot.getName().getString() + " stop");
+                state.isEating = false;
+                state.eatingTicks = 0;
+                state.eatingSlot = -1;
+                state.eatCooldown = 4;
+                return;
             }
             
 
