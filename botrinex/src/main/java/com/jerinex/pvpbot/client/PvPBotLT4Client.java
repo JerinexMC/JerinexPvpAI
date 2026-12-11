@@ -5039,8 +5039,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Low-health wind-charge heal: WCRUN is the common choice; WCBUMP is occasional.
         if (botHealth <= botMax * 0.35F && windHealCooldownTicks <= 0
-            && windChargesEnabled && getEffectiveCobwebCount(bot) > 0
-            && !botTouchingCobweb && !bot.isInWater()) {
+            && windChargesEnabled && !botTouchingCobweb && !bot.isInWater()) {
             int foodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
             int windSlot = findOrMoveHotbarSlot(bot,
                 stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
