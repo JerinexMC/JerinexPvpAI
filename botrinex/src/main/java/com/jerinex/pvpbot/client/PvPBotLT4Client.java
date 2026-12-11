@@ -1275,10 +1275,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             updateOpponentChaseTriggers(bot, opponent, botTouchingCobweb);
             boolean botTookDamage = bot.hurtTime > 0 || (prevBotHealth >= 0 && bot.getHealth() < prevBotHealth - 0.01F);
             prevBotHealth = bot.getHealth();
-            boolean manualActionRunning = tickManualAction(client, bot, opponent);
-            syncActionPriorityTag(client);
-            if (manualActionRunning) return;
 
+            // Give a newly eligible heal priority over queued combat actions. The old order
+            // returned from tickManualAction first, starving healing whenever an action queue
+            // was active; it also made food selection/equip never happen in those moments.
             if (customHealCooldownTicks > 0) customHealCooldownTicks--;
             if (windHealCooldownTicks > 0) windHealCooldownTicks--;
             if (opponent != null && opponent.isAlive() && isHoldingFood(opponent)) {
@@ -1286,7 +1286,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
             } else {
                 opponentFoodHoldTicks = 0;
             }
-            if (tickCustomHealing(client, bot, opponent, botTouchingCobweb)) return;
+            boolean healingSequenceAlreadyActive = customHealMode != CustomHealMode.NONE
+                || pendingWindHealTicks >= 0 || knockbackWebDelayTicks > 0;
+            if (!healingSequenceAlreadyActive
+                && tickCustomHealing(client, bot, opponent, botTouchingCobweb)) return;
+
+            boolean manualActionRunning = tickManualAction(client, bot, opponent);
+            syncActionPriorityTag(client);
+            if (manualActionRunning) return;
+
+            if (healingSequenceAlreadyActive
+                && tickCustomHealing(client, bot, opponent, botTouchingCobweb)) return;
 
             // A running special sequence owns the bot for this entire tick. Only advance
             // that sequence; do not run any automatic combat utility/equipment behavior.
@@ -5022,7 +5032,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         if (customHealCooldownTicks > 0 || opponent == null || !opponent.isAlive()
-            || isSpecialActionLocked() || actionPriorityTagActive) return false;
+            || isSpecialActionLocked()) return false;
 
         float botHealth = bot.getHealth();
         float opponentHealth = opponent.getHealth();
@@ -5094,6 +5104,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
         int foodSlot = findOrMoveHotbarSlot(bot,
             baiting ? this::isGoldenApple : this::isAnyFoodStack, 3);
         if (foodSlot <= 0) return false;
+
+        // Healing is higher priority than a queued manual combat action. Clear that queue
+        // before issuing the food commands so a stale WCRUN/spear sequence cannot starve it.
+        if (manualActionIndex < manualActionCommands.size() || pendingManualAction != null
+            || manualSpearHoldActive) {
+            manualActionCommands.clear();
+            manualActionIndex = 0;
+            pendingManualAction = null;
+            manualInventoryLookupTicks = 0;
+            manualSpearHoldActive = false;
+            manualSpearHoldTicks = 0;
+            manualSpearTargetUuid = null;
+            manualSpearTargetHealth = -1.0F;
+            sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 4");
+        }
         customHealMode = mode;
         customHealOpponentUuid = opponent.getUUID();
         customHealTicks = 32;
