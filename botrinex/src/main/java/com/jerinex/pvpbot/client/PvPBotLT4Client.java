@@ -2343,7 +2343,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        String itemId = BuiltInRegistries.ITEM.getKey(bot.getMainHandItem().getItem()).getPath();
+        ItemStack heldFood = bot.getMainHandItem().has(DataComponents.FOOD)
+            ? bot.getMainHandItem() : bot.getOffhandItem();
+        String itemId = BuiltInRegistries.ITEM.getKey(heldFood.getItem()).getPath();
         if (!itemId.equals(foodEatSoundItem)) {
             foodEatSoundItem = itemId;
             foodEatSoundTicks = 0;
