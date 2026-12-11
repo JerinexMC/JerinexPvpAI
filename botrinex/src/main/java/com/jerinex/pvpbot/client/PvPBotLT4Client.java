@@ -3805,6 +3805,23 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return 0;
     }
 
+    private void setSelectedHotbarIndex(Player bot, int index) {
+        if (bot == null || index < 0 || index > 8) return;
+        Object inventory = bot.getInventory();
+        for (Class<?> type = inventory.getClass(); type != null; type = type.getSuperclass()) {
+            for (String fieldName : new String[] {"selected", "selectedSlot", "field_7545"}) {
+                try {
+                    Field field = type.getDeclaredField(fieldName);
+                    field.setAccessible(true);
+                    field.setInt(inventory, index);
+                    return;
+                } catch (ReflectiveOperationException | RuntimeException ignored) {
+                    // Continue through the inventory class hierarchy.
+                }
+            }
+        }
+    }
+
     private int findEmptyHotbarIndex(Player bot) {
         for (int i = 0; i < 9; i++) {
             if (bot.getInventory().getItem(i).isEmpty()) return i;
@@ -4925,11 +4942,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     int preCobSlot = findOrMoveHotbarSlot(bot,
                         stack -> !stack.isEmpty() && !stack.has(DataComponents.FOOD), 0);
                     if (preCobSlot <= 0) preCobSlot = findOrMoveHotbarSlot(bot, ItemStack::isEmpty, 0);
-                    if (preCobSlot > 0) sendCommand(client, "player " + botName + " hotbar " + preCobSlot);
+                    if (preCobSlot > 0) {
+                        sendCommand(client, "player " + botName + " hotbar " + preCobSlot);
+                        setSelectedHotbarIndex(bot, preCobSlot - 1);
+                    }
                     executeCob(client, bot, opponent, opponent.blockPosition(), CobwebType.HEALWEB);
                     int swordSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
                         && stack.is(ItemTags.SWORDS), 0);
-                    if (swordSlot > 0) sendCommand(client, "player " + botName + " hotbar " + swordSlot);
+                    if (swordSlot > 0) {
+                        sendCommand(client, "player " + botName + " hotbar " + swordSlot);
+                        setSelectedHotbarIndex(bot, swordSlot - 1);
+                    }
                     boolean needsExtraGapple = opponent.getHealth() >= bot.getHealth() + 8.0F;
                     stopCustomHeal(client);
                     if (needsExtraGapple) {
