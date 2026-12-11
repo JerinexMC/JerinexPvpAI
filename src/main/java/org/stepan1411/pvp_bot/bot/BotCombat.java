@@ -2079,7 +2079,8 @@ public class BotCombat {
     private static int getCobwebWaterDelay(ServerPlayerEntity bot, CombatState state) {
         PlayerEntity opponent = getRecentOpponent(state);
         // Keep the original long delay when both fighters are trapped in webs.
-        if (opponent != null && opponent.isAlive() && touchingCobweb(opponent)) {
+        if (opponent instanceof ServerPlayerEntity serverOpponent
+            && opponent.isAlive() && touchingCobweb(serverOpponent)) {
             return 10 + random.nextInt(16);
         }
         // Only the bot is webbed: cut the normal 10-25 tick wait approximately in half.
