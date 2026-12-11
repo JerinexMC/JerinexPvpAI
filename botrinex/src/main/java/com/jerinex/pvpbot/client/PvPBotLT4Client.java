@@ -179,6 +179,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int lowHealthEscapeCooldownTicks = 0;
     private int postHitMovementPauseTicks = 0;
     private int freshFoodActionCooldownTicks = 0;
+    private int foodTechRepeatTicks = 0;
+    private int maceMirrorTechCooldownTicks = 0;
+    private int healthLeadChaseCooldownTicks = 0;
     private int lowHealthEscapeFoodSlot = -1;
     private int lowHealthEscapeWindSlot = -1;
     private int lowHealthEscapeSpearSlot = -1;
@@ -476,6 +479,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         lowHealthEscapeCooldownTicks = 0;
         postHitMovementPauseTicks = 0;
         freshFoodActionCooldownTicks = 0;
+        foodTechRepeatTicks = 0;
+        maceMirrorTechCooldownTicks = 0;
+        healthLeadChaseCooldownTicks = 0;
         lowHealthEscapeFoodSlot = -1;
         lowHealthEscapeWindSlot = -1;
         lowHealthEscapeSpearSlot = -1;
@@ -1195,6 +1201,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (lowHealthEscapeCooldownTicks > 0) lowHealthEscapeCooldownTicks--;
             if (postHitMovementPauseTicks > 0) postHitMovementPauseTicks--;
             if (freshFoodActionCooldownTicks > 0) freshFoodActionCooldownTicks--;
+            if (foodTechRepeatTicks > 0) foodTechRepeatTicks--;
+            if (maceMirrorTechCooldownTicks > 0) maceMirrorTechCooldownTicks--;
+            if (healthLeadChaseCooldownTicks > 0) healthLeadChaseCooldownTicks--;
             if (pearlAggroCooldownTicks > 0) pearlAggroCooldownTicks--;
             if (offensiveWindChargeCooldownTicks > 0) offensiveWindChargeCooldownTicks--;
             if (emergencyWindChargeCooldownTicks > 0) emergencyWindChargeCooldownTicks--;
@@ -1261,6 +1270,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 syncActionPriorityTag(client);
                 return;
             }
+
+            if (tickFoodTechRepeat(client, bot, botTouchingCobweb)) return;
+            if (tickMaceMirrorAndHealthLeadChase(client, bot, opponent, botTouchingCobweb)) return;
 
             if (shouldUseStraightPursuit(bot, opponent) || isSpecialActionLocked()) {
                 if (blockClimbStep > 0) {
@@ -2504,7 +2516,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void handleHoldingGappleTechs(Minecraft client, Player bot) {
         Player opponent = findLockedOpponent(client, bot);
-        if (opponent == null || !opponent.isAlive() || client.level == null) return;
+        if (client.level == null) return;
         if (windChargeTechStep != 0 || spearTechStep != 0 || pendingWindChargeStep != 0
             || elytraRetreatStep != 0 || pearlSequenceStep != 0 || pearlReactionTicks >= 0
             || botPearlInFlight || helmetAxeAttackDelayTicks > 0 || isEntityTouchingAnyCobweb(client.level, bot)) return;
@@ -2513,11 +2525,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
         int elytraSlot = findInventorySlot(bot, stack -> !stack.isEmpty() && stack.is(Items.ELYTRA));
         boolean wearingElytra = bot.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
         int windSlot = findOrMoveHotbarSlot(bot, st -> !st.isEmpty() && st.is(Items.WIND_CHARGE), 1);
-        boolean opponentElytra = opponent.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
+        boolean opponentElytra = opponent != null && opponent.isAlive()
+            && opponent.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
         if (opponentElytra && (wearingElytra || elytraSlot >= 0) && windSlot > 0
             && elytraRetreatStep == 0
             && startElytraWindChargeRetreat(client, bot, elytraSlot, windSlot)) return;
 
+        // Continuous one-second food tech is handled independently of the old edge-trigger path.
+        if (opponent == null || !opponent.isAlive()) {
+            if (!freshFoodTriggerPending) return;
+        }
         if (!freshFoodTriggerPending || freshFoodActionCooldownTicks > 0) return;
         if (freshFoodTriggerExpiryTicks > 1) return;
         if (freshFoodTriggerExpiryTicks <= 0) {
@@ -2535,37 +2552,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
         freshFoodTriggerExpiryTicks = 0;
         if (!canWind && !canSpear) return;
 
-        // When both are available, half the time chain wcrun into a delayed lunge.
         if (canWind && canSpear) {
-            freshFoodWindCooldownTicks = 40;
-            freshFoodSpearCooldownTicks = 40;
-            freshFoodActionCooldownTicks = 40;
-            // The pending timer is part of isSpecialActionLocked(), so start WCRUN first.
-            if (queueManualAction(client, bot, opponent, "wcrun", windSlot)) {
-                requestActionPriority(client);
-                automaticWcrunFollowupPending = true;
-                pendingPostWindChargeSpearUses = 1;
-            }
-            return;
-        }
-
-        if (canWind && canSpear) {
-            freshFoodActionCooldownTicks = 40;
             if (RANDOM.nextBoolean()) {
-                freshFoodWindCooldownTicks = 40;
-                startWindChargeSequence(client, bot, windSlot, 1);
+                if (queueManualAction(client, bot, opponent, "wcrun", windSlot)) requestActionPriority(client);
             } else {
-                freshFoodSpearCooldownTicks = 20;
-                startSpearSequence(client, bot, spearSlot);
+                if (queueManualAction(client, bot, opponent, "slunge", spearSlot)) requestActionPriority(client);
             }
         } else if (canWind) {
-            freshFoodWindCooldownTicks = 40;
-            freshFoodActionCooldownTicks = 40;
-            startWindChargeSequence(client, bot, windSlot, 1);
-        } else {
-            freshFoodSpearCooldownTicks = 40;
-            freshFoodActionCooldownTicks = 40;
-            startSpearSequence(client, bot, spearSlot);
+            if (queueManualAction(client, bot, opponent, "wcrun", windSlot)) requestActionPriority(client);
+        } else if (canSpear) {
+            if (queueManualAction(client, bot, opponent, "slunge", spearSlot)) requestActionPriority(client);
         }
     }
 
@@ -2598,6 +2594,100 @@ public class PvPBotLT4Client implements ClientModInitializer {
         } else if (lungeChaseActive) {
             lungeChaseActive = false;
         }
+    }
+
+    private boolean tickFoodTechRepeat(Minecraft client, Player bot, boolean botTouchingCobweb) {
+        if (!isMainHandFood(bot)) {
+            foodTechRepeatTicks = 0;
+            return false;
+        }
+        if (foodTechRepeatTicks > 0 || botTouchingCobweb || bot.isInWater()
+            || isSpecialActionLocked() || actionPriorityTagActive
+            || windChargeTechStep != 0 || spearTechStep != 0 || pendingManualAction != null
+            || manualActionIndex < manualActionCommands.size()) return false;
+
+        int windSlot = windChargesEnabled ? findOrMoveHotbarSlot(bot,
+            stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1) : -1;
+        int spearSlot = spearEnabled ? findOrMoveHotbarSlot(bot, this::isSpearWithLunge, 2) : -1;
+        boolean hasWind = windSlot > 0;
+        boolean hasSpear = spearSlot > 0;
+        if (!hasWind && !hasSpear) {
+            foodTechRepeatTicks = 20;
+            return false;
+        }
+
+        // One attempt per second while food remains in the main hand.
+        foodTechRepeatTicks = 20;
+        boolean chooseWind = hasWind && (!hasSpear || RANDOM.nextBoolean());
+        if (chooseWind) {
+            if (queueManualAction(client, bot, null, "wcrun", windSlot)) {
+                requestActionPriority(client);
+            }
+        } else if (queueManualAction(client, bot, null, "slunge", spearSlot)) {
+            requestActionPriority(client);
+        }
+        return actionPriorityTagActive;
+    }
+
+    private double horizontalDistance(Player first, Player second) {
+        double dx = first.getX() - second.getX();
+        double dz = first.getZ() - second.getZ();
+        return Math.sqrt(dx * dx + dz * dz);
+    }
+
+    private boolean tickMaceMirrorAndHealthLeadChase(Minecraft client, Player bot, Player opponent,
+                                                       boolean botTouchingCobweb) {
+        if (opponent == null || !opponent.isAlive() || client.level == null || botTouchingCobweb
+            || bot.isInWater() || isSpecialActionLocked() || actionPriorityTagActive
+            || manualActionIndex < manualActionCommands.size() || pendingManualAction != null
+            || windChargeTechStep != 0 || spearTechStep != 0) return false;
+
+        double horizontal = horizontalDistance(bot, opponent);
+        int spearSlot = spearEnabled ? findOrMoveHotbarSlot(bot, this::isSpearWithLunge, 2) : -1;
+        int windSlot = windChargesEnabled ? findOrMoveHotbarSlot(bot,
+            stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1) : -1;
+
+        boolean bothMaces = bot.getMainHandItem().is(Items.MACE)
+            || bot.getOffhandItem().is(Items.MACE);
+        bothMaces = bothMaces && (opponent.getMainHandItem().is(Items.MACE)
+            || opponent.getOffhandItem().is(Items.MACE));
+        if (bothMaces && bot.onGround() && horizontal >= 6.0 && horizontal <= 15.0
+            && maceMirrorTechCooldownTicks <= 0 && (spearSlot > 0 || windSlot > 0)) {
+            maceMirrorTechCooldownTicks = 30;
+            if (windSlot > 0 && spearSlot > 0
+                && queueManualAction(client, bot, opponent, "wcrun", windSlot)) {
+                requestActionPriority(client);
+                automaticWcrunFollowupPending = true;
+                pendingPostWindChargeSpearUses = 1;
+            } else if (spearSlot > 0
+                && queueManualAction(client, bot, opponent, "slunge", spearSlot)) {
+                requestActionPriority(client);
+            } else if (windSlot > 0
+                && queueManualAction(client, bot, opponent, "wcrun", windSlot)) {
+                requestActionPriority(client);
+            }
+            return actionPriorityTagActive;
+        }
+
+        // When the bot has a health lead, start a WCRUN + repeated SLUNGE chase at 7-15 blocks.
+        if (bot.getHealth() > opponent.getHealth() && horizontal >= 7.0 && horizontal <= 15.0
+            && healthLeadChaseCooldownTicks <= 0 && spearSlot > 0) {
+            healthLeadChaseCooldownTicks = 40;
+            lungeChaseActive = true;
+            if (windSlot > 0 && !bot.isInWater()
+                && queueManualAction(client, bot, opponent, "wcrun", windSlot)) {
+                requestActionPriority(client);
+                automaticWcrunFollowupPending = true;
+                pendingPostWindChargeSpearUses = 1;
+                return true;
+            }
+            if (queueManualAction(client, bot, opponent, "slunge", spearSlot)) {
+                requestActionPriority(client);
+                return true;
+            }
+            lungeChaseActive = false;
+        }
+        return false;
     }
 
     private void updateOpponentChaseTriggers(Player bot, Player opponent, boolean botTouchingCobweb) {
