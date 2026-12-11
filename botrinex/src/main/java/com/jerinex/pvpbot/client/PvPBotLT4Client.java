@@ -4811,6 +4811,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         windChargeBumpFoodSlot = -1;
         windChargeBumpFoodReturnTicks = 0;
         windChargeBumpAimPoint = null;
+        windBumpIsHeal = false;
     }
 
     private void tickWindChargeBump(Minecraft client, Player bot) {
@@ -4940,8 +4941,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
             if (customHealMode == CustomHealMode.BAIT || customHealMode == CustomHealMode.SHIELD_BAIT
                 || customHealMode == CustomHealMode.WEB_BAIT) {
-                // Bait is the only healing state that keeps target tracking enabled.
+                // No artificial food effects during bait; keep only target tracking active.
+                wasHoldingGapples = false;
+                wasHoldingOtherFood = false;
                 sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(0.65F)));
+            } else if (customHealMode != CustomHealMode.SHIELD_WAIT) {
+                handleAutomaticFoodBuffs(client, bot);
             }
             if (customHealTicks > 0) customHealTicks--;
             if (customHealMode == CustomHealMode.SHIELD_WAIT) {
