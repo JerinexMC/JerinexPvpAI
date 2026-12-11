@@ -4150,7 +4150,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && bot.getHealth() <= bot.getMaxHealth() * 0.35F
             && opponent.getHealth() > bot.getHealth() && customHealMode == CustomHealMode.NONE
             && knockbackWebDelayTicks <= 0) {
-            if (getEffectiveCobwebCount(bot) > 0) {
+            if (cobwebEnabled && getEffectiveCobwebCount(bot) > 0) {
                 knockbackWebDelayTicks = 8;
                 requestActionPriority(client);
             } else {
@@ -5026,7 +5026,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // Bait: hold the gapple at range, or when the opponent is at least five HP lower.
         if (botHealth >= 7.0F && (distance >= 3.0 && distance <= 6.0
             || opponentHealth <= botHealth - 5.0F)) {
-            if (getEffectiveCobwebCount(bot) > 0) {
+            if (cobwebEnabled && getEffectiveCobwebCount(bot) > 0) {
                 return startCustomHeal(client, bot, opponent, CustomHealMode.WEB_BAIT, false);
             }
             if (bot.getOffhandItem().is(Items.SHIELD)) {
@@ -5124,23 +5124,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         double distance = bot.distanceTo(opponent);
         boolean opponentWebbed = isEntityTouchingAnyCobweb(client.level, opponent);
 
-        // Emergency escape at four hearts or less, within seven blocks. If both techs exist,
-        // choose spear or wind-charge equally; otherwise use whichever escape item is available.
-        if (lowHealthEscapeStep == 0 && lowHealthEscapeCooldownTicks <= 0
-            && bot.getHealth() <= 8.0F && distance <= 7.0 && !botTouchingCobweb && !bot.isInWater()) {
-            int spearSlot = findOrMoveHotbarSlot(bot, this::isSpearWithLunge, 2);
-            int foodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
-            int windSlot = findOrMoveHotbarSlot(bot,
-                stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
-            boolean hasSpear = spearSlot > 0;
-            boolean hasWind = windSlot > 0;
-            if (hasSpear || hasWind) {
-                boolean chooseWind = hasWind && (!hasSpear || RANDOM.nextBoolean());
-                startLowHealthEscape(client, bot, opponent, chooseWind ? windSlot : -1,
-                    chooseWind ? -1 : spearSlot, foodSlot);
-                return;
-            }
-        }
+        // Legacy low-health escape is replaced by the custom wind-charge healing sequence.
 
         // Universal saturation heal: mirror an opponent who is actively eating/using food.
         // It is deliberately independent of health lead and has an 85% activation roll.
@@ -5160,20 +5144,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
         }
 
-        // If the opponent is webbed and has a clear health advantage, slowly back away with a gapple.
-        if (opponentWebbed && !botTouchingCobweb && bot.getHealth() <= opponent.getHealth() - 6.0F
-            && webGappleRetreatTicks <= 0) {
-            int gappleSlot = findOrMoveHotbarSlot(bot, this::isGoldenApple, 3);
-            if (gappleSlot > 0) {
-                requestActionPriority(client);
-                sendCommand(client, "player " + botName + " hotbar " + gappleSlot);
-                sendCommand(client, "player " + botName + " use continuous");
-                sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.025");
-                sendCommand(client, "player " + botName + " move backward");
-                preGapActiveTicks = 32;
-                webGappleRetreatTicks = 32;
-            }
-        }
         // A periodic WCBUMP: roughly every 15-23 seconds, independently of combo triggers.
         if (windChargeBumpCooldownTicks <= 0 && windChargesEnabled && !botTouchingCobweb
             && !opponentWebbed && !bot.isInWater() && !isSpecialActionLocked()) {
