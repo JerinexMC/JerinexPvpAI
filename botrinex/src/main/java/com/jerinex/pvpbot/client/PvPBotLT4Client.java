@@ -181,6 +181,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int windHealCooldownTicks = 0;
     private UUID customHealOpponentUuid = null;
     private boolean customHealStartedUse = false;
+    private boolean customHealSecondEatAllowed = false;
+    private boolean customHealSecondEatUsed = false;
 
     private int preGapActiveTicks = 0;
     private int preGapCooldownTicks = 0;
@@ -4964,6 +4966,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     return false;
                 }
             } else if (customHealTicks <= 0) {
+                boolean canTakeSecondBite = customHealMode == CustomHealMode.NORMAL
+                    && customHealSecondEatAllowed && !customHealSecondEatUsed
+                    && distance >= 5.0
+                    && (bot.getHealth() < bot.getMaxHealth() * 0.80F
+                        || bot.getFoodData().getFoodLevel() < 18);
+                if (canTakeSecondBite) {
+                    int nextFoodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
+                    if (nextFoodSlot > 0) {
+                        customHealSecondEatUsed = true;
+                        customHealTicks = 32;
+                        sendCommand(client, "player " + botName + " hotbar " + nextFoodSlot);
+                        sendCommand(client, "player " + botName + " use continuous");
+                        return true;
+                    }
+                }
                 stopCustomHeal(client);
                 return false;
             }
@@ -5048,6 +5065,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         customHealMode = mode;
         customHealOpponentUuid = opponent.getUUID();
         customHealTicks = 32;
+        customHealSecondEatAllowed = mode == CustomHealMode.NORMAL && bot.distanceTo(opponent) >= 5.0;
+        customHealSecondEatUsed = false;
         customHealStartedUse = false;
         requestActionPriority(client);
         sendCommand(client, "player " + botName + " stop");
@@ -5064,6 +5083,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         customHealTicks = 0;
         customHealOpponentUuid = null;
         customHealStartedUse = false;
+        customHealSecondEatAllowed = false;
+        customHealSecondEatUsed = false;
         customHealCooldownTicks = 60;
         if (actionPriorityTagActive && manualActionCommands.isEmpty() && pendingManualAction == null
             && !isSpecialActionLocked()) {
