@@ -156,7 +156,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int freshFoodWindCooldownTicks = 0;
     private int freshFoodSpearCooldownTicks = 0;
     private int windChargeBumpHitCount = 0;
-    private int windChargeBumpHitThreshold = 10;
+    private int windChargeBumpHitThreshold = 3;
     private int windChargeBumpCooldownTicks = 380;
     private int windChargeBumpStep = 0;
     private int windChargeBumpDelayTicks = 0;
