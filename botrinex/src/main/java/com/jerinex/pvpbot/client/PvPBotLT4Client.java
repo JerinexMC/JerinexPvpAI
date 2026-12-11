@@ -4712,6 +4712,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 }
             }
         }
+        if (actionPriorityTagActive) return;
         if (opponent == null || !opponent.isAlive() || client.level == null) return;
         double distance = bot.distanceTo(opponent);
         boolean opponentWebbed = isEntityTouchingAnyCobweb(client.level, opponent);
