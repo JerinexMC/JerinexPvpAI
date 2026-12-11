@@ -177,6 +177,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int customHealCooldownTicks = 0;
     private int opponentFoodHoldTicks = 0;
     private int knockbackWebDelayTicks = -1;
+    private int pendingWindHealTicks = -1;
+    private int windHealCooldownTicks = 0;
     private UUID customHealOpponentUuid = null;
     private boolean customHealStartedUse = false;
 
@@ -1269,6 +1271,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (manualActionRunning) return;
 
             if (customHealCooldownTicks > 0) customHealCooldownTicks--;
+            if (windHealCooldownTicks > 0) windHealCooldownTicks--;
             if (opponent != null && opponent.isAlive() && isHoldingFood(opponent)) {
                 opponentFoodHoldTicks = Math.min(200, opponentFoodHoldTicks + 1);
             } else {
@@ -4854,6 +4857,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private boolean tickCustomHealing(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
+        if (pendingWindHealTicks >= 0) {
+            if (manualActionIndex < manualActionCommands.size() || pendingManualAction != null
+                || windChargeBumpStep > 0 || isSpecialActionLocked()) {
+                return true;
+            }
+            if (pendingWindHealTicks > 0) pendingWindHealTicks--;
+            if (pendingWindHealTicks <= 0) {
+                pendingWindHealTicks = -1;
+                if (opponent != null && opponent.isAlive()) {
+                    boolean started = startCustomHeal(client, bot, opponent, CustomHealMode.NORMAL, true);
+                    if (windChargeBumpStep == 0) clearWindChargeBumpState();
+                    if (started) return true;
+                }
+            }
+        }
         if (knockbackWebDelayTicks > 0) {
             requestActionPriority(client);
             knockbackWebDelayTicks--;
@@ -4934,6 +4952,30 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (!opponentAlsoCritical && bot.getFoodData().getFoodLevel() <= 6
             && botHealth <= botMax * 0.25F && opponentHealth > botHealth) {
             return startCustomHeal(client, bot, opponent, CustomHealMode.NORMAL, true);
+        }
+
+        // Low-health wind-charge heal: WCRUN is the common choice; WCBUMP is occasional.
+        if (botHealth <= botMax * 0.35F && windHealCooldownTicks <= 0
+            && windChargesEnabled && !botTouchingCobweb && !bot.isInWater()) {
+            int foodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
+            int windSlot = findOrMoveHotbarSlot(bot,
+                stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+            if (foodSlot > 0 && windSlot > 0) {
+                boolean useBump = RANDOM.nextFloat() < 0.25F;
+                boolean started;
+                if (useBump) {
+                    startWindChargeBump(client, bot, opponent, windSlot);
+                    started = windChargeBumpStep > 0;
+                } else {
+                    started = queueManualAction(client, bot, opponent, "wcrun", windSlot);
+                    if (started) requestActionPriority(client);
+                }
+                if (started) {
+                    pendingWindHealTicks = randomRange(8, 10);
+                    windHealCooldownTicks = 160;
+                    return true;
+                }
+            }
         }
 
         // Gamble heal: a 30% chance in a close trade, but do not gamble against a long food hold.
@@ -5121,6 +5163,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             || manualSpearHoldActive
             || customHealMode != CustomHealMode.NONE
             || knockbackWebDelayTicks > 0
+            || pendingWindHealTicks >= 0
             || preGapActiveTicks > 0
             || isSpecialActionLocked();
         if (!actionStillRunning) {
