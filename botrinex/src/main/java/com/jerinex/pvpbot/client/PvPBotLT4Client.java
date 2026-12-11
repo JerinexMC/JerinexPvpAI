@@ -1222,6 +1222,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 tickWindChargeBump(client, bot);
                 tickPreGap(client, bot);
                 tickWindChargeAndSpearTechs(client, bot, botTouchingCobweb);
+                tickPostWindChargeSpear(client, bot, botTouchingCobweb);
                 if (pearlAggroEnabled) handlePearlAggro(client, bot, opponent);
                 syncActionPriorityTag(client);
                 return;
@@ -2214,7 +2215,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean isSpecialActionLocked() {
         return windChargeTechStep > 0 || spearTechStep > 0 || pendingWindChargeStep > 0
             || elytraRetreatStep > 0 || pearlReactionTicks >= 0 || pearlSequenceStep > 0
-            || botPearlInFlight || helmetAxeAttackDelayTicks > 0 || lowHealthEscapeStep > 0 || windChargeBumpStep > 0
+            || botPearlInFlight || helmetAxeAttackDelayTicks > 0 || pendingPostWindChargeSpearTicks >= 0
+            || lowHealthEscapeStep > 0 || windChargeBumpStep > 0
             || windChargeBumpFoodReturnTicks > 0 || preGapActiveTicks > 0;
     }
 
