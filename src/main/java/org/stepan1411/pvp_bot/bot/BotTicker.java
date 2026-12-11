@@ -48,7 +48,8 @@ public class BotTicker {
             ServerPlayerEntity bot = BotManager.getBot(server, botName);
             if (bot != null && bot.isAlive()) {
 
-                // Custom healing owns its input independently of combat action priority.
+                // Evaluate hunger and execute healing from authoritative server state.
+                BotUtils.tryStartAutomaticHealing(bot, server);
                 BotUtils.tickCustomHealing(bot, server);
 
                 // BotRinex special actions (wind charge, spear, pearl, etc.) temporarily
