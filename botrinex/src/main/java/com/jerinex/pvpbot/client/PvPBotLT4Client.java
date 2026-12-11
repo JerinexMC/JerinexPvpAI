@@ -2629,6 +2629,25 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void tickQueuedSpearChases(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
+        // Continue a WCRUN/SLUNGE chase in fresh manual-action bursts until the target is close.
+        if (lungeChaseActive && !botTouchingCobweb && opponent != null && opponent.isAlive()) {
+            if (bot.distanceTo(opponent) <= 6.0) {
+                lungeChaseActive = false;
+                return;
+            }
+            if (manualActionIndex >= manualActionCommands.size() && pendingManualAction == null
+                && windChargeTechStep == 0 && spearTechStep == 0 && pendingPostWindChargeSpearTicks < 0) {
+                int chaseSpearSlot = findOrMoveHotbarSlot(bot, this::isSpearWithLunge, 2);
+                if (chaseSpearSlot > 0 && queueManualAction(client, bot, opponent, "slunge", chaseSpearSlot)) {
+                    requestActionPriority(client);
+                    return;
+                }
+            }
+            return;
+        }
+        if (lungeChaseActive && (opponent == null || !opponent.isAlive() || botTouchingCobweb)) {
+            lungeChaseActive = false;
+        }
         // Keep a triggered chase queued until the bot can safely start its lunge sequence.
         if (pendingFoodChaseTicks > 0) pendingFoodChaseTicks--;
         if (pendingLungeChaseTicks > 0) pendingLungeChaseTicks--;
