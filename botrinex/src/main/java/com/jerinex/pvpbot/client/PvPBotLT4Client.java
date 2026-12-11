@@ -4918,8 +4918,18 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (customHealMode == CustomHealMode.BAIT || customHealMode == CustomHealMode.SHIELD_BAIT
                 || customHealMode == CustomHealMode.WEB_BAIT) {
                 if (customHealMode == CustomHealMode.WEB_BAIT && distance <= 3.5
-                    && getEffectiveCobwebCount(bot) > 0) {
+                    && cobwebEnabled && getEffectiveCobwebCount(bot) > 0) {
+                    // The COB routine rejects a bot holding food, so stop the gapple and
+                    // equip a non-food hand before calling the existing COB placement pipeline.
+                    sendCommand(client, "player " + botName + " stop");
+                    int preCobSlot = findOrMoveHotbarSlot(bot,
+                        stack -> !stack.isEmpty() && !stack.has(DataComponents.FOOD), 0);
+                    if (preCobSlot <= 0) preCobSlot = findOrMoveHotbarSlot(bot, ItemStack::isEmpty, 0);
+                    if (preCobSlot > 0) sendCommand(client, "player " + botName + " hotbar " + preCobSlot);
                     executeCob(client, bot, opponent, opponent.blockPosition(), CobwebType.HEALWEB);
+                    int swordSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
+                        && stack.is(ItemTags.SWORDS), 0);
+                    if (swordSlot > 0) sendCommand(client, "player " + botName + " hotbar " + swordSlot);
                     boolean needsExtraGapple = opponent.getHealth() >= bot.getHealth() + 8.0F;
                     stopCustomHeal(client);
                     if (needsExtraGapple) {
