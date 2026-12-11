@@ -493,6 +493,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         postHitMovementPauseTicks = 0;
         freshFoodActionCooldownTicks = 0;
         foodTechRepeatTicks = 0;
+        customHealMode = CustomHealMode.NONE;
+        customHealTicks = 0;
+        customHealOpponentUuid = null;
+        customHealStartedUse = false;
+        knockbackWebDelayTicks = -1;
+        pendingWindHealTicks = -1;
+        windBumpIsHeal = false;
         maceMirrorTechCooldownTicks = 0;
         healthLeadChaseCooldownTicks = 0;
         lowHealthEscapeFoodSlot = -1;
@@ -4140,8 +4147,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         // Knockback heal: sprint-hit, then immediately eat when critically low and behind in health.
-        if (opponent != null && opponent.isAlive() && bot.getHealth() <= bot.getMaxHealth() * 0.35F
-            && opponent.getHealth() > bot.getHealth() && customHealMode == CustomHealMode.NONE) {
+        if (opponent != null && opponent.isAlive() && bot.isSprinting()
+            && bot.getHealth() <= bot.getMaxHealth() * 0.35F
+            && opponent.getHealth() > bot.getHealth() && customHealMode == CustomHealMode.NONE
+            && knockbackWebDelayTicks <= 0) {
             if (getEffectiveCobwebCount(bot) > 0) {
                 knockbackWebDelayTicks = 8;
                 requestActionPriority(client);
