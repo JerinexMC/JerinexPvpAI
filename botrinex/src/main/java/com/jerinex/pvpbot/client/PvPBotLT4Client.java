@@ -4140,6 +4140,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && opponent.getHealth() > bot.getHealth() && customHealMode == CustomHealMode.NONE) {
             if (getEffectiveCobwebCount(bot) > 0) {
                 knockbackWebDelayTicks = 8;
+                requestActionPriority(client);
             } else {
                 startCustomHeal(client, bot, opponent, CustomHealMode.KNOCKBACK, false);
             }
@@ -4854,15 +4855,18 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private boolean tickCustomHealing(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
         if (knockbackWebDelayTicks > 0) {
+            requestActionPriority(client);
             knockbackWebDelayTicks--;
             if (knockbackWebDelayTicks == 0 && opponent != null && opponent.isAlive()
                 && getEffectiveCobwebCount(bot) > 0) {
-                executeCob(client, bot, opponent, opponent.blockPosition(), CobwebType.HEALWEB);
+                executeCob(client, bot, opponent, getBehindOpponentLandingPos(opponent, false), CobwebType.HEALWEB);
                 startCustomHeal(client, bot, opponent, CustomHealMode.KNOCKBACK, true);
             }
+            return true;
         }
 
         if (customHealMode != CustomHealMode.NONE) {
+            // Reassert priority each tick; the general action arbiter may have cleared the tag.
             if (opponent == null || !opponent.isAlive()
                 || (customHealOpponentUuid != null && !customHealOpponentUuid.equals(opponent.getUUID()))) {
                 stopCustomHeal(client);
