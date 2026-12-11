@@ -48,6 +48,9 @@ public class BotTicker {
             ServerPlayerEntity bot = BotManager.getBot(server, botName);
             if (bot != null && bot.isAlive()) {
 
+                // Custom healing owns its input independently of combat action priority.
+                BotUtils.tickCustomHealing(bot, server);
+
                 // BotRinex special actions (wind charge, spear, pearl, etc.) temporarily
                 // own the hotbar and use input. Do not let server-side systems steal them.
                 boolean actionPriority = bot.getCommandTags().contains("botrinex_action_priority");
