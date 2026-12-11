@@ -222,7 +222,9 @@ public class BotCombat {
             if (pendingElytra != null && !pendingElytra.isEmpty()) {
                 storeItemSafely(bot, pendingElytra);
             }
-            return;
+            // A weak opponent within three blocks takes priority over head-web mining/escape.
+            // Let the normal combat AI attack; do not issue a manual player attack command.
+            if (!shouldFightFromCobweb(bot, contactState)) return;
         }
 
         if (handleAntiElytraMaceEscape(bot, server)) return;
@@ -2043,14 +2045,14 @@ public class BotCombat {
         }
 
         if (state.cobwebWaterDelay < 0) {
-            state.cobwebWaterDelay = 10 + random.nextInt(16);
+            state.cobwebWaterDelay = getCobwebWaterDelay(bot, state);
             return;
         }
         if (--state.cobwebWaterDelay > 0) return;
 
         BlockPos placePos = findAirBesideIntersectingCobweb(bot);
         if (placePos == null) {
-            state.cobwebWaterDelay = 10 + random.nextInt(16);
+            state.cobwebWaterDelay = getCobwebWaterDelay(bot, state);
             return;
         }
 
@@ -2072,6 +2074,23 @@ public class BotCombat {
             state.cobwebWaterCooldown = 100;
         }
         state.cobwebWaterDelay = -1;
+    }
+
+    private static int getCobwebWaterDelay(ServerPlayerEntity bot, CombatState state) {
+        PlayerEntity opponent = getRecentOpponent(state);
+        // Keep the original long delay when both fighters are trapped in webs.
+        if (opponent != null && opponent.isAlive() && touchingCobweb(opponent)) {
+            return 10 + random.nextInt(16);
+        }
+        // Only the bot is webbed: cut the normal 10-25 tick wait approximately in half.
+        return 5 + random.nextInt(8);
+    }
+
+    private static boolean shouldFightFromCobweb(ServerPlayerEntity bot, CombatState state) {
+        PlayerEntity opponent = getRecentOpponent(state);
+        return opponent != null && opponent.isAlive()
+            && bot.distanceTo(opponent) <= 3.0
+            && opponent.getHealth() <= 8.0f;
     }
 
     private static BlockPos findAirBesideIntersectingCobweb(ServerPlayerEntity bot) {
@@ -2120,6 +2139,9 @@ public class BotCombat {
             state.headCobwebMiningStopped = false;
             return false;
         }
+        // Do not turn toward/mining-tap the web when a low-health opponent is in melee range.
+        // Returning false lets BotCombat's existing automatic attack logic handle the fight.
+        if (shouldFightFromCobweb(bot, state)) return false;
         if (bot.getHealth() < 10.0f || state.headCobwebMiningStopped) return true;
 
         state.headCobwebTicks++;
