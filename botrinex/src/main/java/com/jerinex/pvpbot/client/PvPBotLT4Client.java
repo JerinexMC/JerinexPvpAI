@@ -4500,9 +4500,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (windSlot > 0) {
             lowHealthEscapeType = 1;
             lowHealthEscapeWindSlot = windSlot;
+            Vec3 away = bot.position().subtract(opponent.position());
+            Vec3 flatAway = new Vec3(away.x, 0.0, away.z);
+            if (flatAway.lengthSqr() < 0.001) flatAway = new Vec3(0.0, 0.0, 1.0);
+            flatAway = flatAway.normalize();
+            lowHealthEscapeAimPoint = new Vec3(bot.getX() + flatAway.x * 4.0,
+                bot.getY() + 1.0, bot.getZ() + flatAway.z * 4.0);
             lowHealthEscapeStep = 1;
             sendCommand(client, "player " + botName + " hotbar " + windSlot);
-            sendCommand(client, "player " + botName + " jump once");
         } else if (spearSlot > 0) {
             lowHealthEscapeType = 2;
             lowHealthEscapeSpearSlot = spearSlot;
@@ -4525,20 +4530,23 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
         if (lowHealthEscapeType == 1) {
             if (lowHealthEscapeStep == 1) {
-                sendCommand(client, "player " + botName + " jump once");
+                if (!bot.getMainHandItem().is(Items.WIND_CHARGE)) {
+                    lowHealthEscapeDelayTicks = 1;
+                    return;
+                }
+                if (lowHealthEscapeAimPoint != null) {
+                    sendCommand(client, buildPlayerLookCommand(bot, lowHealthEscapeAimPoint));
+                }
                 lowHealthEscapeStep = 2;
                 lowHealthEscapeDelayTicks = 1;
             } else if (lowHealthEscapeStep == 2) {
-                sendCommand(client, "player " + botName + " look down");
-                lowHealthEscapeStep = 3;
-                lowHealthEscapeDelayTicks = 1;
-            } else if (lowHealthEscapeStep == 3) {
                 if (!bot.getMainHandItem().is(Items.WIND_CHARGE)) {
                     lowHealthEscapeDelayTicks = 1;
                     return;
                 }
                 sendCommand(client, "player " + botName + " use once");
-                lowHealthEscapeStep = 4;
+                sendCommand(client, "player " + botName + " jump once");
+                lowHealthEscapeStep = 3;
                 lowHealthEscapeDelayTicks = 8;
             } else {
                 if (lowHealthEscapeFoodSlot > 0) {
