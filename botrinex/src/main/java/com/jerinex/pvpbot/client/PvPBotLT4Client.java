@@ -1258,17 +1258,22 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
             // The server may start a normal heal using authoritative hunger before this client tick.
             // Detect the server-selected food so BotRinex also suppresses weapon swaps and backs away.
-            if (customHealMode == CustomHealMode.NONE && opponent != null && opponent.isAlive()
-                && isMainHandFood(bot) && bot.getHealth() <= bot.getMaxHealth() * 0.25F
-                && opponent.getHealth() > bot.getHealth()) {
+            boolean serverStartedNormalHeal = opponent != null && opponent.isAlive()
+                && bot.getHealth() <= bot.getMaxHealth() * 0.25F
+                && opponent.getHealth() > bot.getHealth();
+            boolean serverStartedUniversalHeal = opponent != null && opponent.isAlive()
+                && bot.getHealth() <= 9.0F && bot.distanceTo(opponent) >= 5.0
+                && bot.distanceTo(opponent) <= 15.0;
+            if (customHealMode == CustomHealMode.NONE && isMainHandFood(bot)
+                && (serverStartedNormalHeal || serverStartedUniversalHeal)) {
                 customHealMode = CustomHealMode.NORMAL;
                 customHealOpponentUuid = opponent.getUUID();
                 customHealTicks = 32;
                 customHealStartedUse = true;
-                customHealSecondEatAllowed = bot.distanceTo(opponent) >= 5.0;
+                customHealSecondEatAllowed = serverStartedNormalHeal && bot.distanceTo(opponent) >= 5.0;
                 customHealSecondEatUsed = false;
                 requestActionPriority(client);
-                sendCommand(client, "player " + botName + " move backward");
+                if (serverStartedNormalHeal) sendCommand(client, "player " + botName + " move backward");
             }
 
             boolean mainHandFoodNow = isMainHandFood(bot);
