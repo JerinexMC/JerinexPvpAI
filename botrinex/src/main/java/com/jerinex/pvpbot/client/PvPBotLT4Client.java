@@ -158,6 +158,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int freshFoodWindCooldownTicks = 0;
     private int freshFoodSpearCooldownTicks = 0;
     private int windChargeBumpHitCount = 0;
+    private int lastOpponentHurtTimeForBump = 0;
+    private UUID windChargeBumpTrackedOpponent = null;
     private int windChargeBumpHitThreshold = 3;
     private int windChargeBumpCooldownTicks = 380;
     private int windChargeBumpHitCooldownTicks = 0;
@@ -1057,6 +1059,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private boolean tickManualAction(Minecraft client, Player bot, Player opponent) {
+        if (lungeChaseActive && (opponent == null || !opponent.isAlive() || bot.distanceTo(opponent) <= 6.0)) {
+            lungeChaseActive = false;
+            manualActionCommands.clear();
+            manualActionIndex = 0;
+            sendCommand(client, "player " + botName + " stop");
+            sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 4");
+        }
         if (pendingManualAction != null) {
             if (--manualInventoryLookupTicks <= 0) {
                 String failedAction = pendingManualAction;
@@ -4036,7 +4045,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
         }
 
-        windChargeBumpHitCount++;
         boolean hitThresholdReached = windChargeBumpHitCount >= windChargeBumpHitThreshold;
         boolean lowHealthBumpRoll = bot.getHealth() <= 10.0F && RANDOM.nextFloat() < 0.25F;
         boolean comboBumpReady = hitThresholdReached && windChargeBumpHitCooldownTicks <= 0;
@@ -4731,6 +4739,28 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
         if (actionPriorityTagActive) return;
         if (opponent == null || !opponent.isAlive() || client.level == null) return;
+        if (!opponent.getUUID().equals(windChargeBumpTrackedOpponent)) {
+            windChargeBumpTrackedOpponent = opponent.getUUID();
+            lastOpponentHurtTimeForBump = 0;
+            windChargeBumpHitCount = 0;
+            windChargeBumpHitThreshold = randomRange(2, 4);
+        }
+        // Detect actual bot-vs-opponent damage from the opponent's hurt-time edge.
+        // AttackEntityCallback only observes the local player's attacks, not Carpet bot hits.
+        if (opponent.hurtTime > 0 && lastOpponentHurtTimeForBump <= 0) {
+            windChargeBumpHitCount++;
+            if (windChargeBumpHitCount >= windChargeBumpHitThreshold
+                && windChargeBumpHitCooldownTicks <= 0 && windChargesEnabled
+                && !botTouchingCobweb && !opponentWebbed && !bot.isInWater()) {
+                int comboWindSlot = findOrMoveHotbarSlot(bot,
+                    stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+                if (comboWindSlot > 0) {
+                    startWindChargeBump(client, bot, opponent, comboWindSlot);
+                    return;
+                }
+            }
+        }
+        lastOpponentHurtTimeForBump = opponent.hurtTime;
         double distance = bot.distanceTo(opponent);
         boolean opponentWebbed = isEntityTouchingAnyCobweb(client.level, opponent);
 
