@@ -158,6 +158,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int windChargeBumpHitCount = 0;
     private int windChargeBumpHitThreshold = 3;
     private int windChargeBumpCooldownTicks = 380;
+    private int windChargeBumpHitCooldownTicks = 0;
     private int windChargeBumpStep = 0;
     private int windChargeBumpDelayTicks = 0;
     private int windChargeBumpFoodSlot = -1;
@@ -459,6 +460,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         windChargeBumpAimPoint = null;
         boredWindRunCooldownTicks = randomRange(200, 1200);
         windChargeBumpCooldownTicks = randomRange(300, 460);
+        windChargeBumpHitCooldownTicks = 0;
         lungeChaseActive = false;
         preGapActiveTicks = 0;
         preGapCooldownTicks = 0;
@@ -1168,6 +1170,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (freshFoodWindCooldownTicks > 0) freshFoodWindCooldownTicks--;
             if (freshFoodSpearCooldownTicks > 0) freshFoodSpearCooldownTicks--;
             if (windChargeBumpCooldownTicks > 0) windChargeBumpCooldownTicks--;
+            if (windChargeBumpHitCooldownTicks > 0) windChargeBumpHitCooldownTicks--;
             if (boredWindRunCooldownTicks > 0) boredWindRunCooldownTicks--;
             if (preGapCooldownTicks > 0) preGapCooldownTicks--;
             if (lowHealthEscapeCooldownTicks > 0) lowHealthEscapeCooldownTicks--;
@@ -4002,8 +4005,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
         windChargeBumpHitCount++;
         boolean hitThresholdReached = windChargeBumpHitCount >= windChargeBumpHitThreshold;
         boolean lowHealthBumpRoll = bot.getHealth() <= 10.0F && RANDOM.nextFloat() < 0.25F;
-        if (windChargesEnabled && windChargeBumpCooldownTicks <= 0
-            && !opponentWebbed && !bot.isInWater() && (hitThresholdReached || lowHealthBumpRoll)
+        boolean comboBumpReady = hitThresholdReached && windChargeBumpHitCooldownTicks <= 0;
+        boolean lowHealthBumpReady = lowHealthBumpRoll && windChargeBumpHitCooldownTicks <= 0;
+        if (windChargesEnabled && (comboBumpReady || lowHealthBumpReady)
+            && !opponentWebbed && !bot.isInWater()
             && manualActionCommands.isEmpty() && pendingManualAction == null) {
             int windSlot = findOrMoveHotbarSlot(bot,
                 stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
@@ -4604,6 +4609,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             : opponent.getEyePosition(1.0F);
         sendCommand(client, "player " + botName + " hotbar " + actualWindSlot);
         windChargeBumpCooldownTicks = 380;
+        windChargeBumpHitCooldownTicks = 100;
         windChargeBumpHitCount = 0;
         windChargeBumpHitThreshold = randomRange(2, 4);
     }
