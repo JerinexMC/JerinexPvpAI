@@ -1255,6 +1255,22 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
             boolean botTouchingCobweb = isEntityTouchingAnyCobweb(client.level, bot);
             Player opponent = findLockedOpponent(client, bot);
+
+            // The server may start a normal heal using authoritative hunger before this client tick.
+            // Detect the server-selected food so BotRinex also suppresses weapon swaps and backs away.
+            if (customHealMode == CustomHealMode.NONE && opponent != null && opponent.isAlive()
+                && isMainHandFood(bot) && bot.getHealth() <= bot.getMaxHealth() * 0.25F
+                && opponent.getHealth() > bot.getHealth()) {
+                customHealMode = CustomHealMode.NORMAL;
+                customHealOpponentUuid = opponent.getUUID();
+                customHealTicks = 32;
+                customHealStartedUse = true;
+                customHealSecondEatAllowed = bot.distanceTo(opponent) >= 5.0;
+                customHealSecondEatUsed = false;
+                requestActionPriority(client);
+                sendCommand(client, "player " + botName + " move backward");
+            }
+
             boolean mainHandFoodNow = isMainHandFood(bot);
             if (mainHandFoodNow) {
                 mainHandFoodHoldTicks = Math.min(2, mainHandFoodHoldTicks + 1);
@@ -5036,12 +5052,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         float opponentMax = opponent.getMaxHealth();
         double distance = bot.distanceTo(opponent);
         boolean opponentAlsoCritical = botHealth <= botMax * 0.30F && opponentHealth <= opponentMax * 0.30F;
-
-        // Normal heal: only when hungry and critically low, and only if the opponent leads.
-        if (!opponentAlsoCritical && bot.getFoodData().getFoodLevel() <= 6
-            && botHealth <= botMax * 0.25F && opponentHealth > botHealth) {
-            return startCustomHeal(client, bot, opponent, CustomHealMode.NORMAL, true);
-        }
 
         // Low-health wind-charge heal: WCRUN is the common choice; WCBUMP is occasional.
         if (botHealth <= botMax * 0.35F && windHealCooldownTicks <= 0
