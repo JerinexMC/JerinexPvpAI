@@ -115,7 +115,6 @@ public class BotUtils {
         BotState state = getState(bot.getName().getString());
         if (state.customHealing || bot.getCommandTags().contains("botrinex_action_priority")) return;
         if (state.eatCooldown > 0) return;
-        if (bot.getHungerManager().getFoodLevel() > 6 || bot.getHealth() > bot.getMaxHealth() * 0.25F) return;
 
         var target = BotCombat.getTarget(bot.getName().getString());
         if (!(target instanceof ServerPlayerEntity opponent) || !opponent.isAlive()) return;
@@ -133,6 +132,9 @@ public class BotUtils {
             startCustomHealing(bot, server, true);
             return;
         }
+
+        if (bot.getHungerManager().getFoodLevel() > 6
+                || bot.getHealth() > bot.getMaxHealth() * 0.25F) return;
 
         boolean bothCritical = bot.getHealth() <= bot.getMaxHealth() * 0.30F
             && opponent.getHealth() <= opponent.getMaxHealth() * 0.30F;
