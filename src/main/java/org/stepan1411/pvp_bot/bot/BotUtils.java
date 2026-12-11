@@ -24,6 +24,8 @@ public class BotUtils {
         public int eatingTicks = 0;
         public int windChargeCooldown = 0;
         public int eatingSlot = -1;
+        public boolean customHealing = false;
+        public int customHealingTicks = 0;
         public int potionCooldown = 0;
         public int buffPotionCooldown = 0;
         public boolean isThrowingPotion = false;
@@ -59,7 +61,7 @@ public class BotUtils {
      */
     public static void cancelEatingForActionPriority(ServerPlayerEntity bot, MinecraftServer server) {
         BotState state = getState(bot.getName().getString());
-        if (!state.isEating) return;
+        if (!state.isEating || state.customHealing) return;
 
         executeCommand(server, bot, "player " + bot.getName().getString() + " stop");
         state.isEating = false;
@@ -68,7 +70,75 @@ public class BotUtils {
         state.eatCooldown = Math.max(state.eatCooldown, 2);
     }
 
+    /** Starts authoritative healing using the bot's real server-side inventory. */
+    public static boolean startCustomHealing(ServerPlayerEntity bot, MinecraftServer server, boolean goldenAppleOnly) {
+        if (bot == null || !bot.isAlive()) return false;
+        BotState state = getState(bot.getName().getString());
+        if (state.customHealing) stopCustomHealing(bot, server);
+        var inventory = bot.getInventory();
+        int foodSlot = -1;
+        if (goldenAppleOnly) {
+            for (int i = 0; i < 36; i++) {
+                Item item = inventory.getStack(i).getItem();
+                if (item == Items.GOLDEN_APPLE || item == Items.ENCHANTED_GOLDEN_APPLE) { foodSlot = i; break; }
+            }
+        } else {
+            foodSlot = findBestFood(inventory, false);
+        }
+        if (foodSlot < 0) return false;
+        if (foodSlot >= 9) {
+            ItemStack food = inventory.getStack(foodSlot);
+            ItemStack displaced = inventory.getStack(8);
+            inventory.setStack(8, food);
+            inventory.setStack(foodSlot, displaced);
+            foodSlot = 8;
+        }
+        org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, foodSlot);
+        state.customHealing = true;
+        state.customHealingTicks = 0;
+        state.isEating = true;
+        state.eatingTicks = 0;
+        state.eatingSlot = foodSlot;
+        executeCommand(server, bot, "player " + bot.getName().getString() + " use continuous");
+        bot.setCurrentHand(Hand.MAIN_HAND);
+        return true;
+    }
+
+    /** Runs before action-priority handling so a combat tag cannot cancel healing. */
+    public static void tickCustomHealing(ServerPlayerEntity bot, MinecraftServer server) {
+        if (bot == null) return;
+        BotState state = getState(bot.getName().getString());
+        if (!state.customHealing) return;
+        if (!bot.isAlive()) { stopCustomHealing(bot, server); return; }
+        state.customHealingTicks++;
+        state.eatingTicks = state.customHealingTicks;
+        if (state.eatingSlot >= 0 && state.eatingSlot < 9
+                && org.stepan1411.pvp_bot.utils.InventoryHelper.getSelectedSlot(bot.getInventory()) != state.eatingSlot) {
+            stopCustomHealing(bot, server);
+            return;
+        }
+        ItemStack held = bot.getMainHandStack();
+        if (!held.isEmpty() && held.getItem().getComponents().get(DataComponentTypes.FOOD) != null) {
+            bot.setCurrentHand(Hand.MAIN_HAND);
+        }
+        if (state.customHealingTicks >= 32) stopCustomHealing(bot, server);
+    }
+
+    public static void stopCustomHealing(ServerPlayerEntity bot, MinecraftServer server) {
+        if (bot == null) return;
+        BotState state = getState(bot.getName().getString());
+        if (!state.customHealing) return;
+        executeCommand(server, bot, "player " + bot.getName().getString() + " stop");
+        state.customHealing = false;
+        state.customHealingTicks = 0;
+        state.isEating = false;
+        state.eatingTicks = 0;
+        state.eatingSlot = -1;
+    }
+
     public static void update(ServerPlayerEntity bot, MinecraftServer server) {
+        BotState customState = getState(bot.getName().getString());
+        if (customState.customHealing) return;
         BotSettings settings = BotSettings.get();
         BotState state = getState(bot.getName().getString());
 
