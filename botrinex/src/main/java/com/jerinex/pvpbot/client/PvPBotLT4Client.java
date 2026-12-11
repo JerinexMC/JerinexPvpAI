@@ -4751,7 +4751,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             windChargeBumpHitCount++;
             if (windChargeBumpHitCount >= windChargeBumpHitThreshold
                 && windChargeBumpHitCooldownTicks <= 0 && windChargesEnabled
-                && !botTouchingCobweb && !opponentWebbed && !bot.isInWater()) {
+                && !botTouchingCobweb && !isEntityTouchingAnyCobweb(client.level, opponent) && !bot.isInWater()) {
                 int comboWindSlot = findOrMoveHotbarSlot(bot,
                     stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
                 if (comboWindSlot > 0) {
