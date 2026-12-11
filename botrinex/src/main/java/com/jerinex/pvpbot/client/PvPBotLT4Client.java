@@ -5247,4 +5247,3 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 }
-}
