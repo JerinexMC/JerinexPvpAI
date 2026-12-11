@@ -150,6 +150,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private String windChargeStrafeDir= null;
     private int pendingPostWindChargeSpearTicks= -1;
     private int pendingPostWindChargeSpearUses = 1;
+    private boolean automaticWcrunFollowupPending = false;
     private boolean wasMainHandFoodEquipped = false;
     private boolean freshFoodTriggerPending = false;
     private int freshFoodTriggerExpiryTicks = 0;
@@ -1005,7 +1006,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
             case "slunge" -> {
                 Vec3 opening = client.level == null ? null : findClearLungeAimPoint(client.level, bot, opponent);
-                if (opening == null) return false;
+                if (opening == null && opponent != null && opponent.isAlive()) opening = opponent.getEyePosition(0.65F);
+                if (opening == null) opening = bot.position().add(bot.getLookAngle().scale(4.0));
                 manualActionCommands.add("player " + botName + " stop");
                 manualActionCommands.add("player " + botName + " jump once");
                 manualActionCommands.add("player " + botName + " hotbar " + slot);
@@ -1096,6 +1098,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (!manualActionCommands.isEmpty()) {
             manualActionCommands.clear();
             manualActionIndex = 0;
+        }
+        if (automaticWcrunFollowupPending) {
+            automaticWcrunFollowupPending = false;
+            pendingPostWindChargeSpearTicks = 8;
+            pendingPostWindChargeSpearUses = Math.max(1, pendingPostWindChargeSpearUses);
         }
         return false;
     }
@@ -2519,9 +2526,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             freshFoodSpearCooldownTicks = 40;
             freshFoodActionCooldownTicks = 40;
             // The pending timer is part of isSpecialActionLocked(), so start WCRUN first.
-            startWindChargeSequence(client, bot, windSlot, 1);
-            if (windChargeTechStep > 0) {
-                pendingPostWindChargeSpearTicks = 8;
+            if (queueManualAction(client, bot, opponent, "wcrun", windSlot)) {
+                requestActionPriority(client);
+                automaticWcrunFollowupPending = true;
                 pendingPostWindChargeSpearUses = 1;
             }
             return;
@@ -2623,13 +2630,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (lungeChase && bot.distanceTo(opponent) > 6.0 && windChargesEnabled) {
             int windSlot = findOrMoveHotbarSlot(bot,
                 stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
-            if (windSlot > 0 && !bot.isInWater()) {
-                startWindChargeSequence(client, bot, windSlot, 1);
-                if (windChargeTechStep > 0) {
-                    lungeChaseActive = true;
-                    pendingPostWindChargeSpearTicks = 8;
-                    pendingPostWindChargeSpearUses = uses;
-                }
+            if (windSlot > 0 && !bot.isInWater()
+                && queueManualAction(client, bot, opponent, "wcrun", windSlot)) {
+                requestActionPriority(client);
+                lungeChaseActive = true;
+                automaticWcrunFollowupPending = spearSlot > 0;
+                pendingPostWindChargeSpearUses = uses;
                 return;
             }
         }
@@ -4704,12 +4710,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
             int spearSlot = findOrMoveHotbarSlot(bot, this::isSpearWithLunge, 2);
             boredWindRunCooldownTicks = randomRange(200, 1200);
-            if (windSlot > 0) {
-                startWindChargeSequence(client, bot, windSlot, 1);
-                if (spearSlot > 0 && windChargeTechStep > 0) {
-                    pendingPostWindChargeSpearTicks = 8;
-                    pendingPostWindChargeSpearUses = 1;
-                }
+            if (windSlot > 0 && queueManualAction(client, bot, opponent, "wcrun", windSlot)) {
+                requestActionPriority(client);
+                automaticWcrunFollowupPending = spearSlot > 0;
+                pendingPostWindChargeSpearUses = 1;
             }
         }
         if (actionPriorityTagActive) return;
