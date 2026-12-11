@@ -123,7 +123,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
 
     // Eating sound illusion state
-    private int foodEatSoundTicks= 0;
+    private int foodEatSoundTicks = 0;
+    private String foodEatSoundItem = "";
 
     // WindCharge & Spear tech state
     private static final int WINDCHARGE_TECH_COOLDOWN_TICKS = 80;
@@ -404,6 +405,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
         sneakingForHeadweb = false;
         foodEatSoundTicks = 0;
+        foodEatSoundItem = "";
         windChargeTechCooldownRemaining = 0;
         spearTechCooldownRemaining = 0;
         windChargeTechStep = 0;
@@ -1173,6 +1175,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
             syncActionPriorityTag(client);
             if (manualActionRunning) return;
 
+            // A running special sequence owns the bot for this entire tick. Only advance
+            // that sequence; do not run any automatic combat utility/equipment behavior.
+            if (actionPriorityTagActive || isSpecialActionLocked()) {
+                tickWindChargeAndSpearTechs(client, bot, botTouchingCobweb);
+                if (pearlAggroEnabled) handlePearlAggro(client, bot, opponent);
+                syncActionPriorityTag(client);
+                return;
+            }
+
             if (shouldUseStraightPursuit(bot, opponent) || isSpecialActionLocked()) {
                 if (blockClimbStep > 0) {
                     restoreBlockClimbInventory(client);
@@ -1206,9 +1217,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (windChargeTechStep == 0 && spearTechStep == 0
                 && true && elytraRetreatStep == 0) {
                 handleHoldingGappleTechs(client, bot);
+                if (actionPriorityTagActive) return;
             }
             tickQueuedSpearChases(client, bot, opponent, botTouchingCobweb);
+            if (actionPriorityTagActive) return;
             tickPostWindChargeSpear(client, bot, botTouchingCobweb);
+            if (actionPriorityTagActive) return;
 
             handleAutomaticFoodBuffs(client, bot);
             scanBotInventoryCobwebs(bot);
@@ -1237,12 +1251,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
             // Counter-web / windcharge in cobweb (no water-bucket head-water escape)
             tickCobwebCounterWithoutWater(client, bot, opponent, botTouchingCobweb);
+            if (actionPriorityTagActive) return;
             tickPendingCounterCob(client, bot, opponent);
+            if (actionPriorityTagActive) return;
             tickPendingWindCharge(client, bot, botTouchingCobweb);
+            if (actionPriorityTagActive) return;
 
             // PearlAggro tick & thrown pearl tracking
             if (pearlAggroEnabled) {
                 handlePearlAggro(client, bot, opponent);
+                if (actionPriorityTagActive) return;
             } else {
                 botPearlInFlight = false;
                 botPearlFlightTicks = 0;
@@ -1250,7 +1268,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
 
             tickOffensiveWindCharges(client, bot, opponent, oppTouchingCobweb);
+            if (actionPriorityTagActive) return;
             tickHelmetBrokenCombat(client, bot, opponent);
+            if (actionPriorityTagActive) return;
 
             // Delayed hitweb (3-6 ticks after hit)
             if (pendingHitwebTicks > 0) {
@@ -1423,6 +1443,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 lockedOpponentUuid = hitOpponent.getUUID();
                 opponent = hitOpponent;
                 onBotHitOpponent(client, bot, hitOpponent, botTouchingCobweb);
+                if (actionPriorityTagActive) return;
             }
 
             // Spacing trigger on low-HP hit (gapple retreat only)
@@ -2315,19 +2336,38 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 
-        private void tickFoodEatingSoundIllusion(Minecraft client, Player bot) {
+    private void tickFoodEatingSoundIllusion(Minecraft client, Player bot) {
         if (!isHoldingFood(bot)) {
             foodEatSoundTicks = 0;
+            foodEatSoundItem = "";
             return;
         }
 
+        String itemId = BuiltInRegistries.ITEM.getKey(bot.getMainHandItem().getItem()).getPath();
+        if (!itemId.equals(foodEatSoundItem)) {
+            foodEatSoundItem = itemId;
+            foodEatSoundTicks = 0;
+        }
+
+        // Dried kelp is the 16-tick fast food; ordinary food and golden apples use 32.
+        int consumeDuration = itemId.equals("dried_kelp") ? 16 : 32;
         foodEatSoundTicks++;
-        if (foodEatSoundTicks <= 35) {
-            if ((foodEatSoundTicks - 1) % 5 == 0) {
-                sendCommand(client, "execute as " + botName + " at " + botName + " run playsound minecraft:entity.generic.eat master @a ~ ~ ~ 1 1");
-            }
-        } else if (foodEatSoundTicks == 36) {
-            sendCommand(client, "execute as " + botName + " at " + botName + " run playsound minecraft:entity.player.burp master @a ~ ~ ~ 1 1");
+
+        // Vanilla starts chewing at elapsed tick 8, then every 4 ticks.
+        // The final consume tick gets both the last chew and the burp.
+        if (foodEatSoundTicks >= 8 && foodEatSoundTicks % 4 == 0) {
+            float volume = RANDOM.nextBoolean() ? 1.0F : 0.5F;
+            float pitch = (RANDOM.nextFloat() - RANDOM.nextFloat()) * 0.2F + 1.0F;
+            sendCommand(client, "execute as " + botName + " at " + botName
+                + " run playsound minecraft:entity.generic.eat master @a ~ ~ ~ "
+                + String.format(Locale.ROOT, "%.2f %.3f", volume, pitch));
+        }
+
+        if (foodEatSoundTicks >= consumeDuration) {
+            float burpPitch = RANDOM.nextFloat() * 0.1F + 0.9F;
+            sendCommand(client, "execute as " + botName + " at " + botName
+                + " run playsound minecraft:entity.player.burp master @a ~ ~ ~ "
+                + String.format(Locale.ROOT, "0.5 %.3f", burpPitch));
             foodEatSoundTicks = 0;
         }
     }
