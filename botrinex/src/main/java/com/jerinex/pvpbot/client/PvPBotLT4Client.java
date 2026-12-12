@@ -161,6 +161,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int windChargeBumpHitThreshold = 3;
     private int windChargeBumpCooldownTicks = 380;
     private int windChargeBumpHitCooldownTicks = 0;
+    private int lowDurabilityWindBumpCooldownTicks = 0;
     private int windChargeBumpStep = 0;
     private int windChargeBumpDelayTicks = 0;
     private int windChargeBumpFoodSlot = -1;
@@ -342,7 +343,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int clientTicks= 0;
     private static final Random RANDOM = new Random();
     private static final Set<String> BOTRINEX_ADMINS = new HashSet<>(Set.of("Jerinex", "CasualUser"));
-    private boolean botActionTestRequested = false;
+    private boolean botActionTestRequested = false; // retained for compatibility with the existing heal trigger
 
     // User-triggered sequences; one queued command is sent per bot tick.
     private final List<String> manualActionCommands = new ArrayList<>();
@@ -716,30 +717,50 @@ public class PvPBotLT4Client implements ClientModInitializer {
             dispatcher.register(
                 ClientCommandManager.literal("testbot")
                     .executes(ctx -> {
-                            Minecraft mc = Minecraft.getInstance();
-                            String sender = mc.player == null ? "" : mc.player.getName().getString();
-                            if (!isBotRinexAdmin(sender)) {
-                                ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cAdmin only."));
-                                return 0;
-                            }
-                            Player bot = findBotEntity(mc);
-                            Player opponent = bot == null ? null : findLockedOpponent(mc, bot);
-                            if (bot == null || opponent == null || !opponent.isAlive()) {
-                                ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cBot and living opponent must be loaded."));
-                                return 0;
-                            }
-                            // The test only needs a wind charge to exercise WCRUN.
-                            // Do not move items or depend on a possibly stale hotbar mirror
-                            // while arming the test; the normal action logic selects its slot.
-                            if (!hasAnyInInventory(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE))) {
-                                ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cNo wind charge found in the bot inventory (including main inventory)."));
-                                return 0;
-                            }
-                            botActionTestRequested = true;
-                            windHealCooldownTicks = 0;
-                            ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §eAutomatic trigger test armed: tests the real low-health WCRUN/heal decision, not /action."));
-                            return 1;
-                        })
+                        Minecraft mc = Minecraft.getInstance();
+                        String sender = mc.player == null ? "" : mc.player.getName().getString();
+                        if (!isBotRinexAdmin(sender)) {
+                            ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cAdmin only."));
+                            return 0;
+                        }
+                        Player bot = findBotEntity(mc);
+                        if (bot == null) {
+                            ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cBot entity is not loaded. Check the bot name/controller and make sure it is spawned."));
+                            return 0;
+                        }
+                        Player opponent = findLockedOpponent(mc, bot);
+                        int wind = 0, food = 0, webs = 0, spear = 0;
+                        ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §e===== BOT DIAGNOSTIC ====="));
+                        ctx.getSource().sendFeedback(Component.literal("§7Bot: §f" + bot.getName().getString()
+                            + " §7| alive: §f" + bot.isAlive() + " §7| health: §f"
+                            + String.format(Locale.ROOT, "%.1f/%.1f", bot.getHealth(), bot.getMaxHealth())
+                            + " §7| armor durability left: §f" + getRemainingArmorDurability(bot)));
+                        ctx.getSource().sendFeedback(Component.literal("§7Opponent: §f"
+                            + (opponent == null ? "NOT DETECTED" : opponent.getName().getString()
+                                + " (" + String.format(Locale.ROOT, "%.2f", bot.distanceTo(opponent)) + " blocks)")));
+                        ctx.getSource().sendFeedback(Component.literal("§7Main hand: §f"
+                            + (bot.getMainHandItem().isEmpty() ? "empty" : bot.getMainHandItem().getHoverName().getString())
+                            + " §7| offhand: §f" + (bot.getOffhandItem().isEmpty() ? "empty"
+                                : bot.getOffhandItem().getHoverName().getString())));
+                        for (int slot = 0; slot < bot.getInventory().getContainerSize(); slot++) {
+                            ItemStack stack = bot.getInventory().getItem(slot);
+                            if (stack.isEmpty()) continue;
+                            if (stack.is(Items.WIND_CHARGE)) wind += stack.getCount();
+                            if (stack.has(DataComponents.FOOD)) food += stack.getCount();
+                            if (stack.is(Items.COBWEB)) webs += stack.getCount();
+                            if (isSpearWithLunge(stack)) spear += stack.getCount();
+                            ctx.getSource().sendFeedback(Component.literal("§8Slot " + slot + ": §f"
+                                + stack.getHoverName().getString() + " §7x" + stack.getCount()));
+                        }
+                        ctx.getSource().sendFeedback(Component.literal("§7Inventory mirror totals: §fWind Charges " + wind
+                            + " §7| food " + food + " §7| cobwebs " + webs + " §7| lunge spears " + spear));
+                        ctx.getSource().sendFeedback(Component.literal("§7Selected slot: §f"
+                            + bot.getInventory().getSelectedSlot() + " §7| action priority: §f" + actionPriorityTagActive
+                            + " §7| WCRUN step: §f" + windChargeTechStep + " §7| WCBUMP step: §f" + windChargeBumpStep
+                            + " §7| pending heal: §f" + pendingWindHealTicks + " §7| heal mode: §f" + customHealMode));
+                        ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §7This is a read-only client inventory scan; it does not force an action or claim this mirror is the server inventory."));
+                        return 1;
+                    })
             );
             dispatcher.register(
                 ClientCommandManager.literal("admin")
@@ -1267,6 +1288,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (windChargeBumpCooldownTicks > 0) windChargeBumpCooldownTicks--;
             if (lungeChaseTriggerCooldownTicks > 0) lungeChaseTriggerCooldownTicks--;
             if (windChargeBumpHitCooldownTicks > 0) windChargeBumpHitCooldownTicks--;
+            if (lowDurabilityWindBumpCooldownTicks > 0) lowDurabilityWindBumpCooldownTicks--;
             if (boredWindRunCooldownTicks > 0) boredWindRunCooldownTicks--;
             if (preGapCooldownTicks > 0) preGapCooldownTicks--;
             if (lowHealthEscapeCooldownTicks > 0) lowHealthEscapeCooldownTicks--;
@@ -3118,7 +3140,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 windChargeTechStep = 7;
                 actionDelayTicksRemaining = nextActionDelayTicks();
             } else if (windChargeTechStep == 7) {
-                // Carpet receives both inputs in the same tick, matching manual wcrun.
+                // HeroBot receives both inputs in the same tick, matching manual wcrun.
                 sendCommand(client, "player " + botName + " use once");
                 sendCommand(client, "player " + botName + " jump once");
                 windChargeTechStep = 8;
@@ -4079,7 +4101,22 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // Normal COB targets the opponent's feet. Deliberate HEADWEB keeps the
         // supplied head cell instead of snapping it down to the floor.
         pos = headWeb ? pos.immutable() : resolveGroundWebPos(level, pos);
-        if (pos == null || !isGroundWebReplaceable(level.getBlockState(pos))
+        if (pos == null) return false;
+
+        // Deliberate human-like placement error: 25% of ordinary COB attempts land
+        // one block to the left, right, or behind the intended target cell.
+        // Intentional head-webs stay exact so the head-web mechanic remains reliable.
+        if (!headWeb && RANDOM.nextFloat() < 0.25F) {
+            Direction facing = opponent.getDirection();
+            Direction missDirection = switch (RANDOM.nextInt(3)) {
+                case 0 -> facing.getCounterClockWise();
+                case 1 -> facing.getClockWise();
+                default -> facing.getOpposite();
+            };
+            pos = pos.relative(missDirection);
+        }
+        if (!isSafeCobwebPos(bot, pos)
+            || !isGroundWebReplaceable(level.getBlockState(pos))
             || !isGroundWebReplaceable(level.getBlockState(pos.above()))) return false;
         // Ray-trace to the exact placement cell. A clear view of the opponent
         // alone is not enough: a wall may still block the actual COB position.
@@ -5372,6 +5409,23 @@ public class PvPBotLT4Client implements ClientModInitializer {
         double distance = bot.distanceTo(opponent);
         boolean opponentWebbed = isEntityTouchingAnyCobweb(client.level, opponent);
 
+        // Low-durability armor pressure: when the bot has 100 or less total
+        // remaining armor durability, use WCBUMP at close range on a 1-7s interval.
+        if (windChargesEnabled && getRemainingArmorDurability(bot) <= 100
+            && distance >= 2.9 && distance <= 4.0
+            && lowDurabilityWindBumpCooldownTicks <= 0
+            && !botTouchingCobweb && !opponentWebbed && !bot.isInWater()
+            && !isSpecialActionLocked()) {
+            int weakArmorWindSlot = findOrMoveHotbarSlot(bot,
+                stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+            if (weakArmorWindSlot > 0) {
+                lowDurabilityWindBumpCooldownTicks = randomRange(20, 140);
+                startWindChargeBump(client, bot, opponent, weakArmorWindSlot);
+                return;
+            }
+            lowDurabilityWindBumpCooldownTicks = 40;
+        }
+
         // Legacy low-health escape is replaced by the custom wind-charge healing sequence.
 
         // Universal saturation heal: mirror an opponent who is actively eating/using food.
@@ -5440,8 +5494,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private class BotSettingsScreen extends Screen {
-        private static final int ROW_HEIGHT = 20;
-        private static final int COLUMN_WIDTH = 154;
+        private static final int PANEL_WIDTH = 340;
+        private static final int PANEL_HEIGHT = 276;
+        private static final int ROW_HEIGHT = 22;
         private int panelLeft;
         private int panelTop;
         private final String[] settingKeys = {
@@ -5451,99 +5506,79 @@ public class PvPBotLT4Client implements ClientModInitializer {
         };
 
         protected BotSettingsScreen() {
-            super(Component.literal("BotRinex Settings"));
+            super(Component.literal("BotRinex"));
         }
 
         @Override
         protected void init() {
-            panelLeft = (this.width - 2 * COLUMN_WIDTH - 24) / 2;
-            panelTop = Math.max(8, (this.height - 270) / 2);
+            panelLeft = (this.width - PANEL_WIDTH) / 2;
+            panelTop = Math.max(6, (this.height - PANEL_HEIGHT) / 2);
+            Map<String, Boolean> snapshot = getSettingsSnapshot();
+
+            for (int i = 0; i < settingKeys.length; i++) {
+                final String key = settingKeys[i];
+                final int col = i / 8;
+                final int row = i % 8;
+                int x = panelLeft + 10 + col * 160;
+                int y = panelTop + 34 + row * ROW_HEIGHT;
+                boolean enabled = snapshot.getOrDefault(key, false);
+                Button toggle = Button.builder(
+                    Component.literal(settingLabel(key, enabled)),
+                    button -> {
+                        boolean next = !getSettingsSnapshot().getOrDefault(key, false);
+                        setSettingByName(key, next, Minecraft.getInstance());
+                        button.setMessage(Component.literal(settingLabel(key, next)));
+                    }
+                ).bounds(x, y, 152, 20).build();
+                this.addRenderableWidget(toggle);
+            }
+
+            int controlsY = panelTop + 34 + 8 * ROW_HEIGHT + 5;
+            this.addRenderableWidget(Button.builder(Component.literal("Delay -"), button -> {
+                if (actionDelayMinTicks > 1) actionDelayMinTicks--;
+                actionDelayMaxTicks = Math.max(actionDelayMinTicks, actionDelayMaxTicks - 1);
+            }).bounds(panelLeft + 10, controlsY, 72, 20).build());
+            this.addRenderableWidget(Button.builder(Component.literal("Delay +"), button -> {
+                if (actionDelayMaxTicks < 20) actionDelayMaxTicks++;
+            }).bounds(panelLeft + 86, controlsY, 72, 20).build());
+            this.addRenderableWidget(Button.builder(Component.literal("COB -"), button -> {
+                cobwebExtraAllowance = Math.max(0, cobwebExtraAllowance - 1);
+            }).bounds(panelLeft + 174, controlsY, 72, 20).build());
+            this.addRenderableWidget(Button.builder(Component.literal("COB +"), button -> {
+                cobwebExtraAllowance = Math.min(20, cobwebExtraAllowance + 1);
+            }).bounds(panelLeft + 250, controlsY, 72, 20).build());
+        }
+
+        private String settingLabel(String key, boolean enabled) {
+            String name = key.replace("webconservation", "Web conservation")
+                .replace("headwebbing", "Head webbing")
+                .replace("pearlaggro", "Pearl aggro")
+                .replace("jumpreset", "Jump reset")
+                .replace("jumpcopy", "Jump copy")
+                .replace("dodgeweb", "Dodge web")
+                .replace("windcharges", "Wind charges");
+            if (name.equals(key)) {
+                name = Character.toUpperCase(key.charAt(0)) + key.substring(1);
+            }
+            return name + ": " + (enabled ? "ON" : "OFF");
         }
 
         @Override
         public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
             this.renderBackground(guiGraphics, mouseX, mouseY, partialTick);
-            int panelWidth = 2 * COLUMN_WIDTH + 24;
-            int panelHeight = 264;
-            guiGraphics.fill(panelLeft, panelTop, panelLeft + panelWidth, panelTop + panelHeight, 0xFF202020);
-            guiGraphics.fill(panelLeft + 2, panelTop + 2, panelLeft + panelWidth - 2, panelTop + panelHeight - 2, 0xFF454545);
-            guiGraphics.drawCenteredString(this.font, "BotRinex Settings", this.width / 2, panelTop + 8, 0xFFFFFF);
-            guiGraphics.drawCenteredString(this.font, "Click a setting to toggle it", this.width / 2, panelTop + 22, 0xFFCCCCCC);
-
-            int listTop = panelTop + 40;
-            Map<String, Boolean> snapshot = getSettingsSnapshot();
-            for (int i = 0; i < settingKeys.length; i++) {
-                int col = i / 8;
-                int row = i % 8;
-                int x = panelLeft + 8 + col * COLUMN_WIDTH;
-                int y = listTop + row * ROW_HEIGHT;
-                boolean enabled = snapshot.getOrDefault(settingKeys[i], false);
-                int bg = mouseX >= x && mouseX < x + COLUMN_WIDTH - 4
-                    && mouseY >= y && mouseY < y + ROW_HEIGHT - 2 ? 0xFF686868 : 0xFF303030;
-                guiGraphics.fill(x, y, x + COLUMN_WIDTH - 4, y + ROW_HEIGHT - 2, bg);
-                String label = settingKeys[i] + ": " + (enabled ? "ENABLED" : "DISABLED");
-                guiGraphics.drawString(this.font, label, x + 5, y + 6, enabled ? 0x55FF55 : 0xFF7777);
-            }
-
-            int controlsY = listTop + 8 * ROW_HEIGHT + 3;
-            guiGraphics.drawString(this.font, "Action delay: " + getActionDelayLabel(), panelLeft + 10, controlsY, 0xFFFFFF);
-            guiGraphics.drawString(this.font, "[-]  [+]", panelLeft + panelWidth - 66, controlsY, 0xFFFF55);
-            controlsY += ROW_HEIGHT;
-            guiGraphics.drawString(this.font, "COB extra allowance: +" + cobwebExtraAllowance, panelLeft + 10, controlsY, 0xFFFFFF);
-            guiGraphics.drawString(this.font, "[-]  [+]", panelLeft + panelWidth - 66, controlsY, 0xFFFF55);
-            guiGraphics.drawCenteredString(this.font, "Changes apply immediately", this.width / 2,
-                panelTop + panelHeight - 14, 0xFFCCCCCC);
+            guiGraphics.fill(panelLeft, panelTop, panelLeft + PANEL_WIDTH, panelTop + PANEL_HEIGHT, 0xFF373737);
+            guiGraphics.fill(panelLeft + 1, panelTop + 1, panelLeft + PANEL_WIDTH - 1, panelTop + PANEL_HEIGHT - 1, 0xFFC6C6C6);
+            guiGraphics.fill(panelLeft + 4, panelTop + 4, panelLeft + PANEL_WIDTH - 4, panelTop + PANEL_HEIGHT - 4, 0xFF8B8B8B);
+            guiGraphics.fill(panelLeft + 7, panelTop + 7, panelLeft + PANEL_WIDTH - 7, panelTop + PANEL_HEIGHT - 7, 0xFFC6C6C6);
+            guiGraphics.drawCenteredString(this.font, "BotRinex Settings", this.width / 2, panelTop + 12, 0x404040);
+            int infoY = panelTop + 34 + 8 * ROW_HEIGHT + 31;
+            guiGraphics.drawString(this.font, "Action delay: " + getActionDelayLabel(), panelLeft + 10, infoY, 0x404040);
+            guiGraphics.drawString(this.font, "COB extra: +" + cobwebExtraAllowance, panelLeft + 174, infoY, 0x404040);
             super.render(guiGraphics, mouseX, mouseY, partialTick);
-        }
-
-        @Override
-        public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-            if (event.button() != 0) return super.mouseClicked(event, doubleClick);
-            double mouseX = event.x();
-            double mouseY = event.y();
-            int listTop = panelTop + 40;
-            int listBottom = listTop + 8 * ROW_HEIGHT;
-            if (mouseY >= listTop && mouseY < listBottom) {
-                int col = (int) ((mouseX - (panelLeft + 8)) / COLUMN_WIDTH);
-                int row = (int) ((mouseY - listTop) / ROW_HEIGHT);
-                if (col >= 0 && col < 2 && row >= 0 && row < 8) {
-                    int index = col * 8 + row;
-                    if (index < settingKeys.length) {
-                        String key = settingKeys[index];
-                        setSettingByName(key, !getSettingsSnapshot().getOrDefault(key, false), Minecraft.getInstance());
-                        return true;
-                    }
-                }
-            }
-
-            int controlsY = listBottom + 3;
-            if (mouseY >= controlsY - 2 && mouseY < controlsY + ROW_HEIGHT) {
-                if (mouseX >= panelLeft + 8 + 2 * COLUMN_WIDTH - 76) {
-                    if (mouseX < panelLeft + 8 + 2 * COLUMN_WIDTH - 34) {
-                        if (actionDelayMinTicks > 1) actionDelayMinTicks--;
-                        actionDelayMaxTicks = Math.max(actionDelayMinTicks, actionDelayMaxTicks - 1);
-                    } else if (actionDelayMaxTicks < 20) {
-                        actionDelayMaxTicks++;
-                    }
-                    return true;
-                }
-            }
-            controlsY += ROW_HEIGHT;
-            if (mouseY >= controlsY - 2 && mouseY < controlsY + ROW_HEIGHT
-                && mouseX >= panelLeft + 8 + 2 * COLUMN_WIDTH - 76) {
-                if (mouseX < panelLeft + 8 + 2 * COLUMN_WIDTH - 34) {
-                    cobwebExtraAllowance = Math.max(0, cobwebExtraAllowance - 1);
-                } else {
-                    cobwebExtraAllowance = Math.min(20, cobwebExtraAllowance + 1);
-                }
-                return true;
-            }
-            return super.mouseClicked(event, doubleClick);
         }
 
         @Override
         public boolean isPauseScreen() {
             return false;
         }
-    }
-}
+    }}
