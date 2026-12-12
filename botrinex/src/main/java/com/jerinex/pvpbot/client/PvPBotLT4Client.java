@@ -255,6 +255,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private String webCombatSideDir= "move left";
     private boolean wasBothWebbed= false;
     private int webOpponentJumpCooldownTicks = 0;
+    private int webCombatSideChangeCooldownTicks = 0;
     private boolean wasOpponentHeadWebbedForAim= false;
     private boolean headwebAimTagInitialized= false;
     private int idleJumpCooldownTicks= 0;
@@ -1314,6 +1315,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (maceModeEntryCooldownTicks > 0) maceModeEntryCooldownTicks--;
             if (maceModeAttackCooldownTicks > 0) maceModeAttackCooldownTicks--;
             if (webOpponentJumpCooldownTicks > 0) webOpponentJumpCooldownTicks--;
+            if (webCombatSideChangeCooldownTicks > 0) webCombatSideChangeCooldownTicks--;
             if (windChargeTechCooldownRemaining > 0) windChargeTechCooldownRemaining--;
             if (spearTechCooldownRemaining > 0) spearTechCooldownRemaining--;
             if (freshFoodWindCooldownTicks > 0) freshFoodWindCooldownTicks--;
@@ -1804,7 +1806,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     sendCommand(client, "player " + botName + " jump once");
                     webOpponentJumpCooldownTicks = 3;
                 }
-                webCombatSideDir = chooseSafeWebCombatSide(client.level, bot);
+                boolean currentSideSafe = webCombatSideDir != null
+                    && isWebCombatSideClear(client.level, bot, "move left".equals(webCombatSideDir));
+                if (webCombatSideChangeCooldownTicks <= 0 || !currentSideSafe) {
+                    String nextSide = chooseSafeWebCombatSide(client.level, bot);
+                    if (nextSide != null) {
+                        webCombatSideDir = nextSide;
+                        webCombatSideChangeCooldownTicks = randomRange(8, 14);
+                    } else {
+                        webCombatSideDir = null;
+                    }
+                }
                 double distance = bot.distanceTo(opponent);
                 if (distance < 1.5) sendCommand(client, "player " + botName + " move backward");
                 else if (distance > 5.0) sendCommand(client, "player " + botName + " move forward");
@@ -1812,7 +1824,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 if (webCombatSideDir != null) sendCommand(client, "player " + botName + " " + webCombatSideDir);
             } else {
                 webOpponentJumpCooldownTicks = 0;
-                if (webCombatSideDir == null) webCombatSideDir = chooseSafeWebCombatSide(client.level, bot);
+                boolean currentSideSafe = webCombatSideDir != null
+                    && isWebCombatSideClear(client.level, bot, "move left".equals(webCombatSideDir));
+                if (webCombatSideDir == null || !currentSideSafe) {
+                    webCombatSideDir = chooseSafeWebCombatSide(client.level, bot);
+                }
                 sendCommand(client, "player " + botName + " move forward");
                 if (webCombatSideDir != null) sendCommand(client, "player " + botName + " " + webCombatSideDir);
             }
@@ -1820,6 +1836,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         } else {
             webCombatSideDir = "move left";
             webOpponentJumpCooldownTicks = 0;
+            webCombatSideChangeCooldownTicks = 0;
         }
 
         if (shouldUseStraightPursuit(bot, opponent)) {
@@ -1972,7 +1989,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (level == null || bot == null) return null;
         boolean leftSafe = isWebCombatSideClear(level, bot, true);
         boolean rightSafe = isWebCombatSideClear(level, bot, false);
-        if (leftSafe && rightSafe) return RANDOM.nextBoolean() ? "move left" : "move right";
+        if (leftSafe && rightSafe) return "move left".equals(webCombatSideDir) ? "move right" : "move left";
         if (leftSafe) return "move left";
         if (rightSafe) return "move right";
         return null;
