@@ -728,9 +728,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
                                 ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cBot and living opponent must be loaded."));
                                 return 0;
                             }
-                            if (findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3) <= 0
-                                || findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1) <= 0) {
-                                ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cBot needs food and a wind charge."));
+                            // The test only needs a wind charge to exercise WCRUN.
+                            // Do not move items or depend on a possibly stale hotbar mirror
+                            // while arming the test; the normal action logic selects its slot.
+                            if (!hasAnyInInventory(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE))) {
+                                ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cNo wind charge found in the bot inventory (including main inventory)."));
                                 return 0;
                             }
                             botActionTestRequested = true;
