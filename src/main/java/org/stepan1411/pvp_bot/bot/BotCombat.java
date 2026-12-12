@@ -1098,15 +1098,21 @@ public class BotCombat {
 
             if (settings.isCriticalsEnabled() && !bot.isTouchingWater() && !bot.isSubmergedInWater()) {
                 if (bot.isOnGround()) {
-                    bot.setSprinting(false);
                     bot.jump();
                     state.critFallTicks = 0;
                     return;
                 } else if (bot.getVelocity().y < 0) {
-                    // Critical hits require descending, non-sprinting airtime.
-                    bot.setSprinting(false);
+                    // Keep sprint until the final critical window. Release it only
+                    // on the descending tick immediately before the configured hit.
+                    int requiredFallTicks = settings.getCriticalFallTicks();
+                    if (settings.isPCritEnabled()
+                        && distance <= 3.3
+                        && state.critFallTicks + 1 >= requiredFallTicks) {
+                        bot.setSprinting(false);
+                    }
                     state.critFallTicks++;
-                    if (state.critFallTicks >= settings.getCriticalFallTicks()) {
+                    if (state.critFallTicks >= requiredFallTicks) {
+                        if (settings.isPCritEnabled()) bot.setSprinting(false);
                         bot.fallDistance = 1.0f;
                         attack(bot, target);
                         state.critFallTicks = 0;
