@@ -1306,6 +1306,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
             boolean botTouchingCobweb = isEntityTouchingAnyCobweb(client.level, bot);
             Player opponent = findLockedOpponent(client, bot);
+            if (getRecentAttackers(client, bot).size() >= 2) {
+                // In a 2v1, keep pressure on the weakest-armored attacker instead of strafing around.
+                strafeTicksRemaining = 0; strafeSideDir = null;
+                windChargeStrafeTicks = 0; windChargeStrafeDir = null;
+                randomWasdTicksRemaining = 0; randomWasdDir = null;
+                anklesTicksRemaining = 0; anklesMoveDir = null;
+            }
 
             // The server may start a normal heal using authoritative hunger before this client tick.
             // Detect the server-selected food so BotRinex also suppresses weapon swaps and backs away.
@@ -4588,7 +4595,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void triggerStrafe(Player targetPlayer) {
         Minecraft client = Minecraft.getInstance();
-        if (client.player == null) return;
+        Player controlledBot = findBotEntity(client);
+        if (client.player == null || (controlledBot != null && getRecentAttackers(client, controlledBot).size() >= 2)) return;
         if (postHitBackStep > 0) return;
 
         boolean oppShieldDisabled = targetPlayer != null && !isEntityShielding(targetPlayer);
@@ -4851,7 +4859,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (!critEnabled || !isStepanCriticalsEnabled() || opponent == null || !opponent.isAlive()
             || !bot.onGround() || critJumpCooldownTicks > 0) return;
         double distance = bot.distanceTo(opponent);
-        if (distance >= 5.0 && distance <= 6.0 && RANDOM.nextFloat() < 0.20F) {
+        boolean outnumbered = getRecentAttackers(client, bot).size() >= 2;
+        if (outnumbered) {
+            if (distance >= 2.0 && distance <= 5.5 && RANDOM.nextFloat() < 0.75F) {
+                sendCommand(client, "player " + botName + " jump once");
+                critJumpCooldownTicks = 5;
+            }
+        } else if (distance >= 5.0 && distance <= 6.0 && RANDOM.nextFloat() < 0.20F) {
             sendCommand(client, "player " + botName + " jump once");
             critJumpCooldownTicks = 16;
         }
