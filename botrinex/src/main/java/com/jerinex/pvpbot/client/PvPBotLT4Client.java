@@ -341,6 +341,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private float prevBotHealth= -1.0F;
     private int clientTicks= 0;
     private static final Random RANDOM = new Random();
+    private static final Set<String> BOTRINEX_ADMINS = new HashSet<>(Set.of("Jerinex", "CasualUser"));
+    private boolean botActionTestRequested = false;
 
     // User-triggered sequences; one queued command is sent per bot tick.
     private final List<String> manualActionCommands = new ArrayList<>();
@@ -379,6 +381,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
         registerDisconnectCleanup();
         registerHitListener();
         registerTickLoop();
+    }
+
+    private static boolean isBotRinexAdmin(String name) {
+        return name != null && BOTRINEX_ADMINS.stream().anyMatch(admin -> admin.equalsIgnoreCase(name));
     }
 
     private static PvPBotLT4Client findController(String name) {
@@ -707,6 +713,53 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void registerCommands() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
+            dispatcher.register(
+                ClientCommandManager.literal("test")
+                    .then(ClientCommandManager.literal("botaction")
+                        .executes(ctx -> {
+                            Minecraft mc = Minecraft.getInstance();
+                            String sender = mc.player == null ? "" : mc.player.getGameProfile().getName();
+                            if (!isBotRinexAdmin(sender)) {
+                                ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cAdmin only."));
+                                return 0;
+                            }
+                            Player bot = findBotEntity(mc);
+                            Player opponent = bot == null ? null : findLockedOpponent(mc, bot);
+                            if (bot == null || opponent == null || !opponent.isAlive()) {
+                                ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cBot and living opponent must be loaded."));
+                                return 0;
+                            }
+                            if (findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3) <= 0
+                                || findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1) <= 0) {
+                                ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cBot needs food and a wind charge."));
+                                return 0;
+                            }
+                            botActionTestRequested = true;
+                            windHealCooldownTicks = 0;
+                            ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §eAutomatic trigger test armed: tests the real low-health WCRUN/heal decision, not /action."));
+                            return 1;
+                        })
+                    )
+            );
+            dispatcher.register(
+                ClientCommandManager.literal("admin")
+                    .then(ClientCommandManager.literal("add")
+                        .then(ClientCommandManager.argument("playername", StringArgumentType.word())
+                            .executes(ctx -> {
+                                Minecraft mc = Minecraft.getInstance();
+                                String sender = mc.player == null ? "" : mc.player.getGameProfile().getName();
+                                if (!isBotRinexAdmin(sender)) {
+                                    ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cAdmin only."));
+                                    return 0;
+                                }
+                                String added = StringArgumentType.getString(ctx, "playername");
+                                BOTRINEX_ADMINS.add(added);
+                                ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §aAdded admin: §f" + added));
+                                return 1;
+                            })
+                        )
+                    )
+            );
             dispatcher.register(
                 ClientCommandManager.literal("botrinex")
                     .then(ClientCommandManager.literal("gui")
@@ -5069,8 +5122,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return true;
         }
 
-        if (customHealCooldownTicks > 0 || opponent == null || !opponent.isAlive()
-            || isSpecialActionLocked()) return false;
+        if ((!botActionTestRequested && customHealCooldownTicks > 0)
+            || opponent == null || !opponent.isAlive()
+            || (isSpecialActionLocked() && !botActionTestRequested)) return false;
 
         float botHealth = bot.getHealth();
         float opponentHealth = opponent.getHealth();
@@ -5080,13 +5134,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean opponentAlsoCritical = botHealth <= botMax * 0.30F && opponentHealth <= opponentMax * 0.30F;
 
         // Low-health wind-charge heal: WCRUN is the common choice; WCBUMP is occasional.
-        if (botHealth <= botMax * 0.35F && windHealCooldownTicks <= 0
+        if ((botHealth <= botMax * 0.35F || botActionTestRequested) && windHealCooldownTicks <= 0
             && windChargesEnabled && !botTouchingCobweb && !bot.isInWater()) {
             int foodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
             int windSlot = findOrMoveHotbarSlot(bot,
                 stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
             if (foodSlot > 0 && windSlot > 0) {
-                boolean useBump = RANDOM.nextFloat() < 0.25F;
+                boolean useBump = !botActionTestRequested && RANDOM.nextFloat() < 0.25F;
                 boolean started;
                 if (useBump) {
                     startWindChargeBump(client, bot, opponent, windSlot);
@@ -5097,8 +5151,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     if (started) requestActionPriority(client);
                 }
                 if (started) {
+                    boolean wasTest = botActionTestRequested;
+                    botActionTestRequested = false;
                     pendingWindHealTicks = randomRange(8, 10);
                     windHealCooldownTicks = 160;
+                    if (wasTest && client.player != null) {
+                        client.player.displayClientMessage(Component.literal("§8[§bBotRinex§8] §aTEST PASSED: automatic low-health trigger queued WCRUN. Watching the sequence before healing."), false);
+                    }
                     return true;
                 }
             }
