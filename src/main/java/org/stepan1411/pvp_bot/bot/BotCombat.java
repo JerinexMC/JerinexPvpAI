@@ -361,7 +361,8 @@ public class BotCombat {
                 state.encounterBotLastHealth = bot.getHealth();
                 state.lastCombatActivityTick = encounterTick;
                 state.encounterHadHit = false;
-                state.firstEncounterDelayTicks = random.nextInt(settings.getFirstEncounterDelayMaxTicks() - settings.getFirstEncounterDelayMinTicks() + 1) + settings.getFirstEncounterDelayMinTicks();
+                int reactionDelay = random.nextInt(settings.getFirstEncounterDelayMaxTicks() - settings.getFirstEncounterDelayMinTicks() + 1) + settings.getFirstEncounterDelayMinTicks();
+                state.firstEncounterDelayTicks = reactionDelay == 0 ? 0 : reactionDelay + 1;
                 state.critPriorityChosen = false;
             } else {
                 boolean tookDamage = state.encounterBotLastHealth >= 0.0f
@@ -378,7 +379,8 @@ public class BotCombat {
                 } else if (state.encounterHadHit && encounterTick - state.lastCombatActivityTick >= settings.getEncounterResetTicks()) {
                     state.encounterHadHit = false;
                     state.lastCombatActivityTick = encounterTick;
-                    state.firstEncounterDelayTicks = random.nextInt(settings.getFirstEncounterDelayMaxTicks() - settings.getFirstEncounterDelayMinTicks() + 1) + settings.getFirstEncounterDelayMinTicks();
+                    int reactionDelay = random.nextInt(settings.getFirstEncounterDelayMaxTicks() - settings.getFirstEncounterDelayMinTicks() + 1) + settings.getFirstEncounterDelayMinTicks();
+                state.firstEncounterDelayTicks = reactionDelay == 0 ? 0 : reactionDelay + 1;
                     state.critPriorityChosen = false;
                 }
             }
