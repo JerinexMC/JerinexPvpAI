@@ -40,8 +40,8 @@ public class BotSettings {
     private int criticalFallTicks = 2;
     private int bowMinDrawTime = 40;
     private boolean rangedEnabled = true;
-    private boolean maceEnabled = true;
-    private boolean spearEnabled = true;
+    private boolean maceEnabled = false;
+    private boolean spearEnabled = false;
     private boolean crystalPvpEnabled = true;
     private boolean anchorPvpEnabled = true;
     private double spearRange = 4.5;
@@ -68,7 +68,7 @@ public class BotSettings {
     private double idleWanderRadius = 10.0;
     private boolean factionsEnabled = true;
     private boolean friendlyFireEnabled = false;
-    private int missChance = 0;
+    private int missChance = 5;
     private int mistakeChance = 0;
     private int shieldBreakChance = 40;
     private boolean botsRelogs = true;
