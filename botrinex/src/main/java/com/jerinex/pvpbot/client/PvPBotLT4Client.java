@@ -1819,7 +1819,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 }
                 double distance = bot.distanceTo(opponent);
                 if (distance < 1.5) sendCommand(client, "player " + botName + " move backward");
-                else if (distance > 5.0) sendCommand(client, "player " + botName + " move forward");
                 else sendCommand(client, "player " + botName + " move");
                 if (webCombatSideDir != null) sendCommand(client, "player " + botName + " " + webCombatSideDir);
             } else {
