@@ -1142,8 +1142,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private String buildPlayerLookCommand(Player bot, float pitch, float yaw) {
+        // Carpet's numeric look syntax is yaw first, pitch second.
         return "player " + botName + " look "
-            + String.format(Locale.ROOT, "%.2f %.2f", pitch, yaw);
+            + String.format(Locale.ROOT, "%.2f %.2f", yaw, pitch);
     }
 
     private boolean tickManualAction(Minecraft client, Player bot, Player opponent) {
@@ -3555,7 +3556,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         for (Player player : client.level.getEntitiesOfClass(
             Player.class,
             bot.getBoundingBox().inflate(14.0),
-            candidate -> candidate != bot && !isBotEntity(candidate)
+            candidate -> isEligibleCombatOpponent(candidate, bot)
         )) {
             if (player.swinging || player.isSprinting()
                 || (player.hurtTime > 0 && bot.hurtTime > 0)) {
@@ -4198,8 +4199,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        if (opponent != null && opponent.isAlive() && isInCobwebRange(bot, opponent)
-            && !isBotEntity(opponent) && isRealPlayer(opponent)) {
+        if (opponent != null && isEligibleCombatOpponent(opponent, bot)
+            && isInCobwebRange(bot, opponent)) {
             BlockPos webPos = getBehindOpponentPos(opponent, RANDOM.nextBoolean());
             placeOpponentCobweb(client, bot, opponent, webPos, true);
         }
@@ -4230,7 +4231,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private Player detectBotHitOpponent(Minecraft client, Player bot, Player lockedOpponent, boolean botTouchingCobweb) {
         if (botTouchingCobweb || client.level == null || (clientTicks - lastBotSwingTick) <= 1
-            || lockedOpponent == null || !lockedOpponent.isAlive() || isBotEntity(lockedOpponent)) {
+            || !isEligibleCombatOpponent(lockedOpponent, bot)) {
             return null;
         }
 
@@ -4440,7 +4441,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Player aggressiveTarget = null;
         double aggressiveDistance = Double.MAX_VALUE;
         for (Player player : client.level.players()) {
-            if (player == bot || !player.isAlive() || isBotEntity(player)
+            if (!isEligibleCombatOpponent(player, bot)
                 || !aggressiveOpponents.contains(player.getUUID())) {
                 continue;
             }
@@ -4457,7 +4458,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         if (lockedOpponentUuid != null) {
             for (Player p : client.level.players()) {
-                if (p.getUUID().equals(lockedOpponentUuid) && p != bot && !isBotEntity(p) && p.isAlive()) {
+                if (p.getUUID().equals(lockedOpponentUuid) && isEligibleCombatOpponent(p, bot)) {
                     return p;
                 }
             }
@@ -4466,7 +4467,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Player nearest = null;
         double bestDist = Double.MAX_VALUE;
         for (Player p : client.level.players()) {
-            if (p == bot || isBotEntity(p)) {
+            if (!isEligibleCombatOpponent(p, bot)) {
                 continue;
             }
             double d = bot.distanceToSqr(p);
@@ -4509,6 +4510,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (player != client.player && player.getName().getString().equalsIgnoreCase(botName)) return player;
         }
         return null;
+    }
+
+    private boolean isEligibleCombatOpponent(Player candidate, Player bot) {
+        if (candidate == null || bot == null || candidate == bot || !candidate.isAlive()) return false;
+        // Allow other BotRinex-managed bots to be opponents, while still ignoring
+        // unrelated Carpet fake players that are not controlled by this mod.
+        return !isBotEntity(candidate) || isManagedBotName(candidate.getName().getString());
     }
 
     private boolean isBotEntity(Player player) {
@@ -5119,8 +5127,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 sendCommand(client, "effect give " + botName + " minecraft:slowness 2 0 true");
                 sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.02");
                 clearGoldenAppleBaitEffects(client);
+                // Face the opponent once when bait starts; keep that facing while
+                // backing away instead of issuing a fresh look command every tick.
                 sendCommand(client, "player " + botName + " move backward");
-                sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(0.65F)));
             } else if (customHealMode != CustomHealMode.SHIELD_WAIT) {
                 handleAutomaticFoodBuffs(client, bot);
             }
