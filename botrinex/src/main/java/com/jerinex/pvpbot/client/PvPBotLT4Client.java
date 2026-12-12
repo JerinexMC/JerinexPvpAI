@@ -242,6 +242,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private String aggroSideMoveDir= null;
     private String webCombatSideDir= "move left";
     private boolean wasBothWebbed= false;
+    private int webOpponentJumpCooldownTicks = 0;
     private boolean wasOpponentHeadWebbedForAim= false;
     private boolean headwebAimTagInitialized= false;
     private int idleJumpCooldownTicks= 0;
@@ -1292,6 +1293,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (webCounterCooldownRemaining > 0) webCounterCooldownRemaining--;
             if (headWebbingCooldownRemaining > 0) headWebbingCooldownRemaining--;
             if (pressurePlateTrapCooldown > 0) pressurePlateTrapCooldown--;
+            if (webOpponentJumpCooldownTicks > 0) webOpponentJumpCooldownTicks--;
             if (windChargeTechCooldownRemaining > 0) windChargeTechCooldownRemaining--;
             if (spearTechCooldownRemaining > 0) spearTechCooldownRemaining--;
             if (freshFoodWindCooldownTicks > 0) freshFoodWindCooldownTicks--;
@@ -1760,35 +1762,38 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        // Web combat overrides every ordinary strafe/juke. Approach while strafing left;
-        // if both fighters are webbed, choose a side and keep it until the state changes.
+        // When only the opponent is webbed, keep jumping and make small safe
+        // lateral adjustments. Never choose a side whose next step enters another web.
         if (oppTouchingCobweb && opponent != null && opponent.isAlive()) {
             boolean botAlsoWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, bot);
-            if (botAlsoWebbed) {
-                if (webCombatSideDir == null) webCombatSideDir = RANDOM.nextBoolean() ? "move left" : "move right";
-            } else {
-                webCombatSideDir = "move left";
-            }
             strafeTicksRemaining = 0; strafeSideDir = null;
             windChargeStrafeTicks = 0; windChargeStrafeDir = null;
             surroundEscapeTicks = 0; surroundEscapeSideDir = null;
             dodgeMoveTicksRemaining = 0; dodgeMovingLeft = false; dodgeMovingRight = false;
             spinTicksRemaining = 0; anklesTicksRemaining = 0; anklesMoveDir = null;
             randomWasdTicksRemaining = 0; randomWasdDir = null;
-            if (botAlsoWebbed) {
-                sendCommand(client, "player " + botName + " move forward");
-                sendCommand(client, "player " + botName + " " + webCombatSideDir);
-            } else if (bot.distanceTo(opponent) <= 5.0 && bot.hasLineOfSight(opponent)) {
-                // Keep a small safety gap from a webbed opponent instead of walking into their web.
-                if (bot.distanceTo(opponent) < 1.5) sendCommand(client, "player " + botName + " move backward");
+
+            if (!botAlsoWebbed) {
+                if (webOpponentJumpCooldownTicks <= 0) {
+                    sendCommand(client, "player " + botName + " jump once");
+                    webOpponentJumpCooldownTicks = 3;
+                }
+                webCombatSideDir = chooseSafeWebCombatSide(client.level, bot);
+                double distance = bot.distanceTo(opponent);
+                if (distance < 1.5) sendCommand(client, "player " + botName + " move backward");
+                else if (distance > 5.0) sendCommand(client, "player " + botName + " move forward");
                 else sendCommand(client, "player " + botName + " move");
-                sendCommand(client, "player " + botName + " " + webCombatSideDir);
+                if (webCombatSideDir != null) sendCommand(client, "player " + botName + " " + webCombatSideDir);
             } else {
-                sendCommand(client, "player " + botName + " move");
+                webOpponentJumpCooldownTicks = 0;
+                if (webCombatSideDir == null) webCombatSideDir = chooseSafeWebCombatSide(client.level, bot);
+                sendCommand(client, "player " + botName + " move forward");
+                if (webCombatSideDir != null) sendCommand(client, "player " + botName + " " + webCombatSideDir);
             }
             return;
         } else {
             webCombatSideDir = "move left";
+            webOpponentJumpCooldownTicks = 0;
         }
 
         if (shouldUseStraightPursuit(bot, opponent)) {
@@ -1936,6 +1941,39 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private String randomWasdDir= null;
+
+    private String chooseSafeWebCombatSide(Level level, Player bot) {
+        if (level == null || bot == null) return null;
+        boolean leftSafe = isWebCombatSideClear(level, bot, true);
+        boolean rightSafe = isWebCombatSideClear(level, bot, false);
+        if (leftSafe && rightSafe) return RANDOM.nextBoolean() ? "move left" : "move right";
+        if (leftSafe) return "move left";
+        if (rightSafe) return "move right";
+        return null;
+    }
+
+    private boolean isWebCombatSideClear(Level level, Player bot, boolean left) {
+        Vec3 look = bot.getLookAngle();
+        Vec3 horizontal = new Vec3(look.x, 0.0, look.z);
+        if (horizontal.lengthSqr() < 1.0E-6) return false;
+        horizontal = horizontal.normalize();
+        double sideX = left ? -horizontal.z : horizontal.z;
+        double sideZ = left ? horizontal.x : -horizontal.x;
+        BlockPos nextFeet = BlockPos.containing(bot.getX() + sideX * 0.9, bot.getY(), bot.getZ() + sideZ * 0.9);
+        return !level.getBlockState(nextFeet).is(Blocks.COBWEB)
+            && !level.getBlockState(nextFeet.above()).is(Blocks.COBWEB)
+            && !level.getBlockState(nextFeet.above(2)).is(Blocks.COBWEB);
+    }
+
+    private boolean isWcrunWaterSafe(Player bot) {
+        if (bot == null || !bot.isInWater()) return true;
+        Level level = bot.level();
+        if (level == null) return false;
+        BlockPos feet = bot.blockPosition();
+        boolean waterTwoBelow = level.getBlockState(feet.below(2)).getFluidState().is(net.minecraft.world.level.material.Fluids.WATER);
+        boolean waterThreeBelow = level.getBlockState(feet.below(3)).getFluidState().is(net.minecraft.world.level.material.Fluids.WATER);
+        return !waterTwoBelow && !waterThreeBelow;
+    }
 
     private void applyMoveCommand(Minecraft client, String moveDirOrNull, boolean forwardSpeedCap7127) {
         if (client == null || client.player == null) {
@@ -5269,12 +5307,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // The server owns the real Carpet fake-player inventory. Do not use the
         // client mirror here: remote inventory slots can be missing/stale, which
         // caused false "no wind charge" results and a WCRUN-without-food handoff.
-        if ((botHealth <= botMax *  0.35F || botActionTestRequested) && windHealCooldownTicks <= 0
-            && windChargesEnabled && !botTouchingCobweb && !bot.isInWater()) {
+        if ((botHealth <= botMax * 0.35F || botActionTestRequested) && windHealCooldownTicks <= 0
+            && windChargesEnabled && !botTouchingCobweb && isWcrunWaterSafe(bot)) {
             boolean wasTest = botActionTestRequested;
             sendCommand(client, "pvpbot-heal " + botName + " windrun");
             botActionTestRequested = false;
-            windHealCooldownTicks = 160;
+            windHealCooldownTicks = 100;
             if (wasTest && client.player != null) {
                 client.player.displayClientMessage(Component.literal(
                     "§8[§bBotRinex§8] §eRequested server-side WCRUN. The server will check the real inventory, launch the wind charge, wait 9 ticks, then start eating."
@@ -5382,7 +5420,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void tickNewCombatTriggers(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
         // A bored bot occasionally tests a WCRUN, with a long randomized interval.
         if (boredWindRunCooldownTicks <= 0 && windChargesEnabled && !botTouchingCobweb
-            && !bot.isInWater() && !isSpecialActionLocked()) {
+            && isWcrunWaterSafe(bot) && !isSpecialActionLocked()) {
             int windSlot = findOrMoveHotbarSlot(bot,
                 stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
             int spearSlot = findOrMoveHotbarSlot(bot, this::isSpearWithLunge, 2);
