@@ -61,6 +61,7 @@ public class BotCombat {
         public int cobwebWaterRemoveTicks = -1;
         public BlockPos cobwebWaterPos = null;
         public boolean wasTouchingCobwebForWater = false;
+        public boolean waterEscapeAttemptedThisWeb = false;
         public int waterBucketRestoreTicks = 0;
         public int waterBucketRestoreSlot = -1;
         public int headCobwebTicks = 0;
@@ -2058,15 +2059,20 @@ public class BotCombat {
         if (!touching) {
             // A new web entry starts a fresh escape attempt; no stale cooldown.
             state.wasTouchingCobwebForWater = false;
+            state.waterEscapeAttemptedThisWeb = false;
             state.cobwebWaterDelay = -1;
             state.cobwebWaterCooldown = 0;
             return;
         }
         if (!state.wasTouchingCobwebForWater) {
             state.wasTouchingCobwebForWater = true;
+            state.waterEscapeAttemptedThisWeb = false;
             state.cobwebWaterDelay = -1;
             state.cobwebWaterCooldown = 0;
         }
+        // One water-out attempt per web entry. It can trigger again only after
+        // the bot has escaped and later becomes webbed again.
+        if (state.waterEscapeAttemptedThisWeb) return;
 
         int bucketSlot = -1;
         for (int i = 0; i < 36; i++) {
@@ -2108,6 +2114,7 @@ public class BotCombat {
             state.waterBucketRestoreSlot = bucketSlot;
             state.waterBucketRestoreTicks = 14;
             inventory.setStack(bucketSlot, new ItemStack(Items.BUCKET));
+            state.waterEscapeAttemptedThisWeb = true;
         }
         state.cobwebWaterDelay = -1;
     }
