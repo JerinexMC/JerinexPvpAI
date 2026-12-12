@@ -3874,6 +3874,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void handleAutomaticFoodBuffs(Minecraft client, Player bot) {
+        // Baiting deliberately holds a golden apple as a fake threat. Do not grant
+        // the BotRinex food-hold effects during either an active or attempted bait.
+        if (customHealMode == CustomHealMode.BAIT
+            || customHealMode == CustomHealMode.SHIELD_BAIT
+            || customHealMode == CustomHealMode.WEB_BAIT) {
+            wasHoldingGapples = false;
+            wasHoldingOtherFood = false;
+            return;
+        }
+
         boolean holdingGapple = isHoldingGoldenApple(bot);
         boolean eatingOtherFood = !holdingGapple
             && bot.isUsingItem() && bot.getUseItem().has(DataComponents.FOOD);
