@@ -37,6 +37,7 @@ public class BotSettings {
     private int attackCooldown = 10;
     private double moveSpeed = 1.0;
     private boolean criticalsEnabled = true;
+    private boolean pCritEnabled = true;
     private int criticalFallTicks = 2;
     private int bowMinDrawTime = 40;
     private boolean rangedEnabled = true;
@@ -162,6 +163,7 @@ public class BotSettings {
     public int getAttackCooldown() { return attackCooldown; }
     public double getMoveSpeed() { return moveSpeed; }
     public boolean isCriticalsEnabled() { return criticalsEnabled; }
+    public boolean isPCritEnabled() { return pCritEnabled; }
     public int getCriticalFallTicks() { return criticalFallTicks; }
     public int getBowMinDrawTime() { return bowMinDrawTime; }
     public boolean isRangedEnabled() { return rangedEnabled; }
@@ -281,6 +283,7 @@ public class BotSettings {
         save(); 
     }
     public void setCriticalsEnabled(boolean value) { this.criticalsEnabled = value; save(); }
+    public void setPCritEnabled(boolean value) { this.pCritEnabled = value; save(); }
     public void setCriticalFallTicks(int value) {
         this.criticalFallTicks = Math.max(1, Math.min(10, value));
         save();
