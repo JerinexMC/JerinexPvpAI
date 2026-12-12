@@ -2314,7 +2314,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         if (pearlAggroCooldownTicks > 0 || botPearlInFlight || isSpecialActionLocked()) return;
 
-        Entity opponentPearl = findOpponentThrownPearl(level, opponent);
+        Entity opponentPearl = findOpponentThrownPearl(level, opponent, bot);
         if (opponentPearl == null) return;
         // If the target commits to a pearl, always evaluate the chase. The bot's
         // health should not randomly cancel the only reaction to that reposition.
@@ -2331,27 +2331,32 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 
-    private Entity findOpponentThrownPearl(Level level, Player opponent) {
-        if (level == null || opponent == null) return null;
+    private Entity findOpponentThrownPearl(Level level, Player opponent, Player bot) {
+        if (level == null || opponent == null || bot == null) return null;
         AABB search = opponent.getBoundingBox().inflate(64.0);
         List<Entity> pearls = level.getEntitiesOfClass(Entity.class, search,
             entity -> entity.isAlive() && entity.getType() == EntityType.ENDER_PEARL);
         Entity best = null;
         double bestDistance = Double.MAX_VALUE;
+        Vec3 towardBot = bot.position().subtract(opponent.position());
+        towardBot = new Vec3(towardBot.x, 0.0, towardBot.z);
+        if (towardBot.lengthSqr() > 0.001) towardBot = towardBot.normalize();
         for (Entity pearl : pearls) {
             Entity owner = getProjectileOwner(pearl);
             boolean ownedByTarget = owner != null && owner.getUUID().equals(opponent.getUUID());
             if (!ownedByTarget && owner != null) continue;
 
-            // Some projectile implementations do not expose getOwner on the client.
-            // For owner-less pearls, only infer ownership during the launch window:
-            // close to the target and travelling in roughly the direction they are looking.
-            if (!ownedByTarget) {
-                if (pearl.position().distanceToSqr(opponent.position()) > 20.25) continue;
-                Vec3 velocity = pearl.getDeltaMovement();
-                Vec3 look = opponent.getLookAngle();
-                if (velocity.lengthSqr() < 0.01 || velocity.normalize().dot(look.normalize()) < 0.35) continue;
-            }
+            // Only chase an escape pearl. A pearl aimed toward the bot (or at its
+            // feet) is a defensive/aggro throw, not evidence that the target fled.
+            Vec3 velocity = pearl.getDeltaMovement();
+            Vec3 flatVelocity = new Vec3(velocity.x, 0.0, velocity.z);
+            if (flatVelocity.lengthSqr() < 0.0025 || towardBot.lengthSqr() < 0.001) continue;
+            if (flatVelocity.normalize().dot(towardBot) > 0.15) continue;
+
+            // Owner-less client projectiles are accepted only in the immediate
+            // launch bubble around the locked target. Do not claim distant pearls
+            // merely because many players are throwing at once.
+            if (!ownedByTarget && pearl.position().distanceToSqr(opponent.position()) > 12.25) continue;
 
             double distance = pearl.position().distanceToSqr(opponent.position());
             if (distance < bestDistance) {
