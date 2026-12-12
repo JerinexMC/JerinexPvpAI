@@ -5033,9 +5033,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
             if (customHealMode == CustomHealMode.BAIT || customHealMode == CustomHealMode.SHIELD_BAIT
                 || customHealMode == CustomHealMode.WEB_BAIT) {
-                // No artificial food effects during bait; keep only target tracking active.
+                // Baiting is a slow retreat while watching the opponent, not a real food buff.
                 wasHoldingGapples = false;
                 wasHoldingOtherFood = false;
+                sendCommand(client, "effect give " + botName + " minecraft:slowness 2 0 true");
+                sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.02");
+                sendCommand(client, "player " + botName + " move backward");
                 sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(0.65F)));
             } else if (customHealMode != CustomHealMode.SHIELD_WAIT) {
                 handleAutomaticFoodBuffs(client, bot);
@@ -5152,14 +5155,24 @@ public class PvPBotLT4Client implements ClientModInitializer {
         customHealSecondEatUsed = false;
         customHealStartedUse = false;
         requestActionPriority(client);
+        if (baiting) {
+            // Briefly make eye contact before the fake golden-apple hold begins.
+            sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(0.65F)));
+            sendCommand(client, "effect give " + botName + " minecraft:slowness 2 0 true");
+            sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.02");
+            sendCommand(client, "player " + botName + " move backward");
+        }
         sendCommand(client, "pvpbot-heal " + botName + " start " + (baiting ? "golden" : "food"));
         customHealStartedUse = true;
-        if (moveBackward) sendCommand(client, "player " + botName + " move backward");
+        if (moveBackward && !baiting) sendCommand(client, "player " + botName + " move backward");
         return true;
     }
 
     private void stopCustomHeal(Minecraft client) {
         sendCommand(client, "pvpbot-heal " + botName + " stop");
+        // Always restore the bot's normal movement after a bait ends.
+        sendCommand(client, "effect clear " + botName + " minecraft:slowness");
+        sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.10");
         customHealMode = CustomHealMode.NONE;
         customHealTicks = 0;
         customHealOpponentUuid = null;
