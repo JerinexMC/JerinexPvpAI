@@ -392,6 +392,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (!CONTROLLERS.contains(this)) CONTROLLERS.add(this);
         if (selectedController == null) selectedController = this;
         registerCommands();
+        registerAdvancedCommands();
         registerActionCommands();
         registerManualInventoryFeedbackListener();
         registerDisconnectCleanup();
@@ -983,6 +984,25 @@ public class PvPBotLT4Client implements ClientModInitializer {
         });
     }
 
+
+    private void registerAdvancedCommands() {
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
+            dispatcher.register(ClientCommandManager.literal("botrinex")
+                .then(ClientCommandManager.literal("p-crit")
+                    .then(ClientCommandManager.literal("true").executes(ctx -> {
+                        org.stepan1411.pvp_bot.bot.BotSettings.get().setPCritEnabled(true);
+                        ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §aP-crits enabled."));
+                        return 1;
+                    }))
+                    .then(ClientCommandManager.literal("false").executes(ctx -> {
+                        org.stepan1411.pvp_bot.bot.BotSettings.get().setPCritEnabled(false);
+                        ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cP-crits disabled."));
+                        return 1;
+                    }))
+                )
+            );
+        });
+    }
 
     private void registerActionCommands() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(
