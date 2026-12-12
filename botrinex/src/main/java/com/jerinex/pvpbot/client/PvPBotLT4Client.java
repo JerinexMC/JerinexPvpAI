@@ -715,8 +715,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
             dispatcher.register(
                 ClientCommandManager.literal("testbot")
-                    .then(ClientCommandManager.literal("botaction")
-                        .executes(ctx -> {
+                    .executes(ctx -> {
                             Minecraft mc = Minecraft.getInstance();
                             String sender = mc.player == null ? "" : mc.player.getName().getString();
                             if (!isBotRinexAdmin(sender)) {
@@ -739,7 +738,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                             ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §eAutomatic trigger test armed: tests the real low-health WCRUN/heal decision, not /action."));
                             return 1;
                         })
-                    )
             );
             dispatcher.register(
                 ClientCommandManager.literal("admin")
