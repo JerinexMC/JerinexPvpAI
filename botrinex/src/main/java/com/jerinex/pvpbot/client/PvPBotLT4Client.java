@@ -5156,7 +5156,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     pendingWindHealTicks = randomRange(8, 10);
                     windHealCooldownTicks = 160;
                     if (wasTest && client.player != null) {
-                        client.player.displayClientMessage(Component.literal("§8[§bBotRinex§8] §aTEST PASSED: automatic low-health trigger queued WCRUN. Watching the sequence before healing."), false);
+                        client.player.displayClientMessage(Component.literal("§8[§bBotRinex§8] §eTRIGGER FIRED: automatic low-health logic queued WCRUN. Check that the bot actually launches it; then it should continue into healing."), false);
                     }
                     return true;
                 }
