@@ -718,7 +718,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     .then(ClientCommandManager.literal("botaction")
                         .executes(ctx -> {
                             Minecraft mc = Minecraft.getInstance();
-                            String sender = mc.player == null ? "" : mc.player.getGameProfile().getName();
+                            String sender = mc.player == null ? "" : mc.player.getName().getString();
                             if (!isBotRinexAdmin(sender)) {
                                 ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cAdmin only."));
                                 return 0;
@@ -747,7 +747,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                         .then(ClientCommandManager.argument("playername", StringArgumentType.word())
                             .executes(ctx -> {
                                 Minecraft mc = Minecraft.getInstance();
-                                String sender = mc.player == null ? "" : mc.player.getGameProfile().getName();
+                                String sender = mc.player == null ? "" : mc.player.getName().getString();
                                 if (!isBotRinexAdmin(sender)) {
                                     ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cAdmin only."));
                                     return 0;
