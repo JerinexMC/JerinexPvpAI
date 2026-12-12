@@ -5606,10 +5606,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return false;
         }
         if (maceModeActive) {
+            // Timed open-ground mace mode is deliberately separate from ordinary
+            // toe-to-toe weapon selection. Never continue it while either player is webbed.
             if (opponent == null || !opponent.isAlive()
                 || (maceModeOpponentUuid != null && !maceModeOpponentUuid.equals(opponent.getUUID()))
-                || client.level == null || !isEntityTouchingAnyCobweb(client.level, opponent)
-                || !isOpponentHitboxExposed(client.level, opponent) || bot.distanceTo(opponent) > 10.0
+                || client.level == null || isEntityTouchingAnyCobweb(client.level, bot)
+                || isEntityTouchingAnyCobweb(client.level, opponent) || bot.distanceTo(opponent) > 16.0
                 || !bot.hasLineOfSight(opponent)) {
                 stopCobwebMaceMode(client);
                 return false;
@@ -5625,7 +5627,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 return true;
             }
             if (maceModeAwaitingHit && opponent.hurtTime > 0 && maceModeLastOpponentHurtTime <= 0) {
-                maceModeTicksRemaining = Math.min(300, maceModeTicksRemaining + 100);
                 maceModeAwaitingHit = false;
             }
             maceModeLastOpponentHurtTime = opponent.hurtTime;
@@ -5656,7 +5657,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
             maceModeWasOnGround = bot.onGround();
 
-            Vec3 aimPoint = getExposedOpponentAimPoint(client.level, opponent);
+            Vec3 aimPoint = opponent.getEyePosition(0.65F);
             if (aimPoint != null && maceModeAttackCooldownTicks <= 0) {
                 sendCommand(client, buildPlayerLookCommand(bot, aimPoint));
                 sendCommand(client, "player " + botName + " attack once");
@@ -5668,11 +5669,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         if (maceModeEntryCooldownTicks > 0 || opponent == null || !opponent.isAlive()
-            || client.level == null || bot.distanceTo(opponent) > 10.0
-            || !bot.hasLineOfSight(opponent) || !isEntityTouchingAnyCobweb(client.level, opponent)
-            || !isOpponentHitboxExposed(client.level, opponent)
-            || !hasMaceModeRoofClearance(client.level, bot)) return false;
-        if (bot.isAlliedTo(opponent)) return false;
+            || client.level == null || isEntityTouchingAnyCobweb(client.level, bot)
+            || isEntityTouchingAnyCobweb(client.level, opponent) || bot.distanceTo(opponent) > 16.0
+            || !bot.hasLineOfSight(opponent) || !hasMaceModeRoofClearance(client.level, bot)
+            || bot.isAlliedTo(opponent)) return false;
 
         int maceSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
             && stack.getItem() instanceof MaceItem, 4);
@@ -5680,20 +5680,32 @@ public class PvPBotLT4Client implements ClientModInitializer {
             stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
         if (maceSlot <= 0 || windSlot <= 0) return false;
 
-        // Only give the special food-chase entry a 25% chance.
-        if (opponent.isUsingItem() && isHoldingFood(opponent) && RANDOM.nextFloat() >= 0.25F) return false;
+        // Normal mode: one random attempt every 19-40 seconds. Low-health
+        // opponents get a separate 75% emergency roll and a shorter retry window.
+        boolean emergency = opponent.getHealth() <= 9.0F && bot.getHealth() >= 12.0F;
+        if (emergency) {
+            if (RANDOM.nextFloat() >= 0.75F) {
+                maceModeEntryCooldownTicks = randomRange(40, 80);
+                return false;
+            }
+        } else {
+            if (maceModeEntryCooldownTicks > 0) return false;
+            maceModeEntryCooldownTicks = randomRange(380, 800);
+            if (RANDOM.nextFloat() >= 0.50F) return false;
+        }
+
         if (!queueManualAction(client, bot, opponent, "wcrun", windSlot)) return false;
         automaticWcrunFollowupPending = false;
         pendingPostWindChargeSpearTicks = -1;
 
         maceModeActive = true;
         maceModeWcrunPending = true;
-        maceModeTicksRemaining = 140;
+        maceModeTicksRemaining = 140; // exactly seven seconds at 20 TPS
         maceModeOpponentUuid = opponent.getUUID();
         maceModeLastOpponentHurtTime = opponent.hurtTime;
         maceModeAwaitingHit = false;
         maceModeWasOnGround = bot.onGround();
-        maceModeEntryCooldownTicks = 200;
+        if (emergency) maceModeEntryCooldownTicks = randomRange(80, 140);
         requestActionPriority(client);
         return true;
     }
