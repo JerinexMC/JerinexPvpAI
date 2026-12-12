@@ -64,6 +64,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static final double DEFAULT_MOVEMENT_SPEED_BASE = 0.10;
 
     private static boolean strafeEnabled = true;
+    private static boolean movementFixEnabled = false;
     private static boolean critEnabled = true;
     private static boolean spacingEnabled = false;
     private static boolean stunEnabled = false;
@@ -94,6 +95,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     // Single movement command arbiter state per tick
     private String activeMoveCommand= null;
     private boolean forwardSpeed7127Active= false;
+    private int movementDirectionSwitchCooldownTicks = 0;
 
     // Temporary cobweb timers (1.2s = 24 ticks)
     private final List<TimedCobweb> timedCobwebs= new ArrayList<>();
@@ -627,6 +629,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static Map<String, Boolean> getSettingsSnapshot() {
         Map<String, Boolean> map = new LinkedHashMap<>();
         map.put("strafe", strafeEnabled);
+        map.put("movementfix", movementFixEnabled);
         map.put("crit", critEnabled);
         map.put("spacing", spacingEnabled);
         map.put("stun", stunEnabled);
@@ -647,6 +650,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void setSettingByName(String key, boolean val, Minecraft client) {
         switch (key) {
+            case "movementfix" -> {
+                movementFixEnabled = val;
+                movementDirectionSwitchCooldownTicks = 0;
+                if (val && forwardSpeed7127Active) {
+                    forwardSpeed7127Active = false;
+                    sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set " + String.format(Locale.ROOT, "%.2f", DEFAULT_MOVEMENT_SPEED_BASE));
+                }
+            }
             case "strafe" -> {
                 strafeEnabled = val;
                 if (!val) {
@@ -903,6 +914,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                         )
                     )
                     .then(ClientCommandManager.literal("setting")
+                        .then(toggleBranch("movementfix", val -> setSettingByName("movementfix", val, Minecraft.getInstance())))
                         .then(toggleBranch("strafe", val -> setSettingByName("strafe", val, Minecraft.getInstance())))
                         .then(toggleBranch("crit", val -> setSettingByName("crit", val, Minecraft.getInstance())))
                         .then(toggleBranch("spacing", val -> setSettingByName("spacing", val, Minecraft.getInstance())))
@@ -1372,6 +1384,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void processBotTick(Minecraft client, Player bot) {
             clientTicks++;
+            if (movementDirectionSwitchCooldownTicks > 0) movementDirectionSwitchCooldownTicks--;
             if (bot.swinging && !wasBotSwinging) lastBotSwingTick = clientTicks;
             wasBotSwinging = bot.swinging;
             trackIncomingAttackers(client, bot);
@@ -2093,12 +2106,29 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         boolean wantsForward = "move forward".equals(moveDirOrNull) && forwardSpeedCap7127;
-        if (wantsForward && !forwardSpeed7127Active) {
-            forwardSpeed7127Active = true;
-            sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set " + String.format(Locale.ROOT, "%.5f", FORWARD_SPEED_7127_BASE));
-        } else if (!wantsForward && forwardSpeed7127Active) {
-            forwardSpeed7127Active = false;
-            sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set " + String.format(Locale.ROOT, "%.2f", DEFAULT_MOVEMENT_SPEED_BASE));
+        if (movementFixEnabled) {
+            // The old "7.127 b/s" cap was incorrectly applied as a movement_speed
+            // attribute base value (0.35635), multiplying vanilla movement speed.
+            // Keep vanilla attributes and let sprint/jump physics provide the speed.
+            if (forwardSpeed7127Active) {
+                forwardSpeed7127Active = false;
+                sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set " + String.format(Locale.ROOT, "%.2f", DEFAULT_MOVEMENT_SPEED_BASE));
+            }
+            if (moveDirOrNull != null && (moveDirOrNull.equals("move left") || moveDirOrNull.equals("move right"))) {
+                boolean reversing = activeMoveCommand != null
+                    && ((activeMoveCommand.equals("move left") && moveDirOrNull.equals("move right"))
+                    || (activeMoveCommand.equals("move right") && moveDirOrNull.equals("move left")));
+                if (reversing && movementDirectionSwitchCooldownTicks > 0) return;
+                if (reversing) movementDirectionSwitchCooldownTicks = 3;
+            }
+        } else {
+            if (wantsForward && !forwardSpeed7127Active) {
+                forwardSpeed7127Active = true;
+                sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set " + String.format(Locale.ROOT, "%.5f", FORWARD_SPEED_7127_BASE));
+            } else if (!wantsForward && forwardSpeed7127Active) {
+                forwardSpeed7127Active = false;
+                sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set " + String.format(Locale.ROOT, "%.2f", DEFAULT_MOVEMENT_SPEED_BASE));
+            }
         }
 
         if (moveDirOrNull == null) {
