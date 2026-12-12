@@ -226,9 +226,8 @@ public class BotCombat {
             if (pendingElytra != null && !pendingElytra.isEmpty()) {
                 storeItemSafely(bot, pendingElytra);
             }
-            // A weak opponent within three blocks takes priority over head-web mining/escape.
-            // Let the normal combat AI attack; do not issue a manual player attack command.
-            if (!shouldFightFromCobweb(bot, contactState)) return;
+            // Being webbed must not suppress the normal combat loop. Head-web mining
+            // has its own bounded handler above; otherwise keep targeting and fighting.
         }
 
         if (handleAntiElytraMaceEscape(bot, server)) return;
@@ -2203,7 +2202,9 @@ public class BotCombat {
         // Do not turn toward/mining-tap the web when a low-health opponent is in melee range.
         // Returning false lets BotCombat's existing automatic attack logic handle the fight.
         if (shouldFightFromCobweb(bot, state)) return false;
-        if (bot.getHealth() < 10.0f || state.headCobwebMiningStopped) return true;
+        // Low health or a completed mining attempt must release control to combat AI.
+        // Never keep returning true forever while the head remains webbed.
+        if (bot.getHealth() < 10.0f || state.headCobwebMiningStopped) return false;
 
         state.headCobwebTicks++;
         BotNavigation.lookAtPosition(bot, Vec3d.ofCenter(webPos));
