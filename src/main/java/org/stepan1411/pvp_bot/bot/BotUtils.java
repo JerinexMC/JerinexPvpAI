@@ -23,6 +23,7 @@ public class BotUtils {
         public boolean isEating = false;
         public int eatingTicks = 0;
         public int windChargeCooldown = 0;
+        public int woodCraftCooldownTicks = 0;
         public int eatingSlot = -1;
         public boolean customHealing = false;
         public int customHealingTicks = 0;
@@ -288,6 +289,9 @@ public class BotUtils {
         if (customState.customHealing) return;
         BotSettings settings = BotSettings.get();
         BotState state = getState(bot.getName().getString());
+
+        if (state.woodCraftCooldownTicks > 0) state.woodCraftCooldownTicks--;
+        if (state.woodCraftCooldownTicks <= 0) tickFakeWoodCrafting(bot, state);
 
         // Cobwebs are a setblock resource for BotRinex, never a usable hand item.
         // The setblock/clear command path does not select the cobweb stack, so it remains intact.
@@ -1029,6 +1033,73 @@ public class BotUtils {
     }
     
     
+    private static void tickFakeWoodCrafting(ServerPlayerEntity bot, BotState state) {
+        state.woodCraftCooldownTicks = 20;
+        var inventory = bot.getInventory();
+
+        // First convert half of each available log/wood/stem stack into its
+        // matching planks. Stripped variants map to the same plank type.
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack logs = inventory.getStack(slot);
+            if (logs.isEmpty()) continue;
+            String path = net.minecraft.registry.Registries.ITEM.getId(logs.getItem()).getPath();
+            String plankPath = plankPathForWoodItem(path);
+            if (plankPath == null) continue;
+            Item planks = net.minecraft.registry.Registries.ITEM.get(
+                net.minecraft.util.Identifier.of("minecraft", plankPath));
+            if (planks == Items.AIR) continue;
+
+            int logsToCraft = (logs.getCount() + 1) / 2;
+            int plankCount = logsToCraft * 4;
+            if (!hasInventoryCapacityFor(inventory, planks, plankCount)) continue;
+            logs.decrement(logsToCraft);
+            inventory.insertStack(new ItemStack(planks, plankCount));
+        }
+
+        // Then turn matching planks into the corresponding wooden pressure plates.
+        // This also works when the bot only has planks and no logs.
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack plankStack = inventory.getStack(slot);
+            if (plankStack.isEmpty()) continue;
+            String path = net.minecraft.registry.Registries.ITEM.getId(plankStack.getItem()).getPath();
+            if (!path.endsWith("_planks")) continue;
+            String platePath = path.substring(0, path.length() - "_planks".length()) + "_pressure_plate";
+            Item plate = net.minecraft.registry.Registries.ITEM.get(
+                net.minecraft.util.Identifier.of("minecraft", platePath));
+            if (plate == Items.AIR) continue;
+
+            int plateCount = plankStack.getCount() / 2;
+            if (plateCount <= 0 || !hasInventoryCapacityFor(inventory, plate, plateCount)) continue;
+            plankStack.decrement(plateCount * 2);
+            inventory.insertStack(new ItemStack(plate, plateCount));
+        }
+    }
+
+    private static String plankPathForWoodItem(String originalPath) {
+        String path = originalPath.startsWith("stripped_") ? originalPath.substring("stripped_".length()) : originalPath;
+        if (path.equals("bamboo_block")) return "bamboo_planks";
+        String[] suffixes = {"_log", "_wood", "_stem", "_hyphae"};
+        for (String suffix : suffixes) {
+            if (path.endsWith(suffix)) {
+                return path.substring(0, path.length() - suffix.length()) + "_planks";
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasInventoryCapacityFor(net.minecraft.entity.player.PlayerInventory inventory,
+                                                    Item item, int amount) {
+        int capacity = 0;
+        int max = item.getMaxCount();
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack existing = inventory.getStack(slot);
+            if (existing.isEmpty()) capacity += max;
+            else if (existing.getItem() == item) capacity += Math.max(0, max - existing.getCount());
+            if (capacity >= amount) return true;
+        }
+        return false;
+    }
+
     private static boolean isSafeForWindChargeRunInWater(ServerPlayerEntity bot) {
         if (!bot.isTouchingWater() && !bot.isSubmergedInWater()) return true;
         var world = bot.getEntityWorld();
