@@ -994,19 +994,27 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (bot == null || !bot.isAlive()) return false;
         if (pendingManualAction != null || manualActionIndex < manualActionCommands.size() || manualSpearHoldActive) return false;
         if (!List.of("wcbump", "wcrun", "slunge", "shold", "paway", "pearl").contains(action)) return false;
-        if ((action.equals("wcrun") || action.equals("slunge")) && client.level != null
-            && isEntityTouchingAnyCobweb(client.level, bot)) return false;
-        if (action.equals("wcbump")) {
-            Player opponent = findLockedOpponent(client, bot);
-            if (opponent == null || !opponent.isAlive()) return false;
-        }
 
-        manualActionCommands.clear();
-        manualActionIndex = 0;
+        // Read the bot's replicated inventory directly. Avoid /data output parsing:
+        // that chat-text lookup is version/locale sensitive and can silently stall actions.
+        int hotbarSlot = switch (action) {
+            case "wcbump", "wcrun" -> findOrMoveHotbarSlot(bot,
+                stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+            case "slunge", "shold" -> findOrMoveHotbarSlot(bot,
+                stack -> !stack.isEmpty() && (action.equals("shold")
+                    ? stack.getItem() instanceof TridentItem
+                    : isSpearWithLunge(stack)), 2);
+            case "paway", "pearl" -> findOrMoveHotbarSlot(bot,
+                stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL), 5);
+            default -> -1;
+        };
+        if (hotbarSlot < 1) return false;
+
+        Player opponent = findLockedOpponent(client, bot);
+        if (action.equals("wcbump") && (opponent == null || !opponent.isAlive())) return false;
+        if (!queueManualAction(client, bot, opponent, action, hotbarSlot)) return false;
+
         requestActionPriority(client);
-        pendingManualAction = action;
-        manualInventoryLookupTicks = 40;
-        sendCommand(client, "data get entity " + botName + " Inventory");
         return true;
     }
 
