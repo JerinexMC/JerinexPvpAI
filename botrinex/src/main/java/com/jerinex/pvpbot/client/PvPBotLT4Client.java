@@ -464,6 +464,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         botPearlInFlight = false;
         botPearlFlightTicks = 0;
         botPearlJumpedOnLanding = false;
+        pearlTestMode = "";
+        pearlTestSawTargetPearl = false;
         postHitBackStep = 0;
         closeCobwebCooldownTicks = 0;
         if (sneakingForHeadweb && client != null && client.player != null) {
@@ -998,6 +1000,18 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     .then(ClientCommandManager.literal("false").executes(ctx -> {
                         org.stepan1411.pvp_bot.bot.BotSettings.get().setPCritEnabled(false);
                         ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cP-crits disabled."));
+                        return 1;
+                    }))
+                ),
+                .then(ClientCommandManager.literal("pearljump")
+                    .then(ClientCommandManager.literal("true").executes(ctx -> {
+                        pearlJumpEnabled = true;
+                        ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §aPearl landing jump enabled."));
+                        return 1;
+                    }))
+                    .then(ClientCommandManager.literal("false").executes(ctx -> {
+                        pearlJumpEnabled = false;
+                        ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cPearl landing jump disabled."));
                         return 1;
                     }))
                 )
@@ -2306,7 +2320,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         Entity tracked = findProjectileByUuid(level, trackedOpponentPearlUuid, opponent.position(), 64.0);
-        if (tracked != null) {
+        if (tracked != null && !pearlTestMode.equals("chasepearl")) {
             Entity owner = getProjectileOwner(tracked);
             if (owner != null && owner.getUUID().equals(opponent.getUUID())) {
                 trackedPearlLandingPos = predictPearlTrajectoryTarget(level, opponent, tracked);
