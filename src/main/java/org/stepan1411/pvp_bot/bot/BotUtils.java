@@ -77,7 +77,7 @@ public class BotUtils {
      * Starts WCRUN from the authoritative server inventory, then hands control
      * directly to the server-side food routine after a short launch delay.
      * This deliberately avoids relying on the client's possibly incomplete
-     * inventory mirror for remote Carpet fake players.
+     * inventory mirror for HeroBot fake players.
      */
     public static boolean startWindChargeHealing(ServerPlayerEntity bot, MinecraftServer server) {
         if (bot == null || !bot.isAlive()) return false;
@@ -116,6 +116,8 @@ public class BotUtils {
         state.pendingWindHealTicks = 9;
 
         String name = bot.getName().getString();
+        bot.sendMessage(net.minecraft.text.Text.literal("§8[§bBotRinex§8] §eWCRUN started. Server inventory wind charge slot: "
+            + windSlot + ". Food available: " + hasFood(bot) + "."), false);
         executeCommand(server, bot, "player " + name + " stop");
         executeCommand(server, bot, "player " + name + " look down");
         executeCommand(server, bot, "player " + name + " hotbar 2");
@@ -161,6 +163,8 @@ public class BotUtils {
         state.eatingSlot = foodSlot;
         executeCommand(server, bot, "player " + bot.getName().getString() + " use continuous");
         bot.setCurrentHand(Hand.MAIN_HAND);
+        bot.sendMessage(net.minecraft.text.Text.literal("§8[§bBotRinex§8] §aHealing started. Food slot: "
+            + foodSlot + ", item: " + bot.getInventory().getStack(foodSlot).getName().getString() + "."), false);
         return true;
     }
 
@@ -999,7 +1003,13 @@ public class BotUtils {
         try {
             server.getCommandManager().getDispatcher().execute(command, server.getCommandSource());
         } catch (Exception e) {
-
+            String botName = bot == null ? "unknown bot" : bot.getName().getString();
+            String reason = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            System.err.println("[BotRinex] HeroBot command failed for " + botName + ": /" + command + " | " + reason);
+            if (bot != null) {
+                bot.sendMessage(net.minecraft.text.Text.literal("§8[§bBotRinex§8] §cCommand failed: /"
+                    + command + " (" + reason + ")"), false);
+            }
         }
     }
     
