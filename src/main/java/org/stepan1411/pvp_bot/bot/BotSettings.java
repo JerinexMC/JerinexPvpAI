@@ -41,15 +41,15 @@ public class BotSettings {
     private int bowMinDrawTime = 40;
     private boolean rangedEnabled = true;
     private boolean maceEnabled = true;
-    private boolean spearEnabled = false;
+    private boolean spearEnabled = true;
     private boolean crystalPvpEnabled = true;
     private boolean anchorPvpEnabled = true;
     private double spearRange = 4.5;
     private double spearChargeRange = 12.0;
     private boolean autoTotemEnabled = true;
-    private boolean totemPriority = true;
-    private boolean autoEatEnabled = true;
-    private boolean autoShieldEnabled = true;
+    private boolean totemPriority = false;
+    private boolean autoEatEnabled = false;
+    private boolean autoShieldEnabled = false;
     private boolean autoMendEnabled = true;
     private double mendDurabilityThreshold = 0.25;
     private double shieldHealthThreshold = 0.5;
@@ -63,7 +63,7 @@ public class BotSettings {
     private boolean retreatEnabled = false;
     private double retreatHealthPercent = 0.3;
     private double criticalHealthPercent = 0.15;
-    private boolean bhopEnabled = true;
+    private boolean bhopEnabled = false;
     private boolean idleWanderEnabled = false;
     private double idleWanderRadius = 10.0;
     private boolean factionsEnabled = true;
@@ -73,7 +73,7 @@ public class BotSettings {
     private int shieldBreakChance = 40;
     private boolean botsRelogs = true;
     private boolean useSpecialNames = false;
-    private boolean botLeaveOnDeath = true;
+    private boolean botLeaveOnDeath = false;
     private boolean attackInvincible = false;
     private double aimSpeed = 90.0;
     private boolean shieldMace = true;
