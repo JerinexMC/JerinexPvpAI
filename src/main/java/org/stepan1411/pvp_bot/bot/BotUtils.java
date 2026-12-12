@@ -1049,7 +1049,7 @@ public class BotUtils {
                 net.minecraft.util.Identifier.of("minecraft", plankPath));
             if (planks == Items.AIR) continue;
 
-            int logsToCraft = (logs.getCount() + 1) / 2;
+            int logsToCraft = logs.getCount() / 2;
             int plankCount = logsToCraft * 4;
             if (!hasInventoryCapacityFor(inventory, planks, plankCount)) continue;
             logs.decrement(logsToCraft);
