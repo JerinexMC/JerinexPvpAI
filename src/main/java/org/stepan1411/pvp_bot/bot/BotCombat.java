@@ -29,6 +29,12 @@ public class BotCombat {
         public Entity target = null;
         public String forcedTargetName = null;
         public int attackCooldown = 0;
+        public int firstEncounterDelayTicks = 0;
+        public java.util.UUID encounterTargetUuid = null;
+        public float encounterTargetLastHealth = -1.0f;
+        public boolean encounterHadHit = false;
+        public boolean critPriorityChosen = false;
+        public boolean critPriorityForAttack = false;
         public int bowDrawTicks = 0;
         public boolean isDrawingBow = false;
         public Entity lastAttacker = null;
@@ -338,9 +344,41 @@ public class BotCombat {
 
         Entity target = findTarget(bot, state, settings, server);
         state.target = target;
-        
-
-        
+        long encounterTick = bot.getWorld().getTime();
+        if (target == null) {
+            state.encounterTargetUuid = null;
+            state.encounterTargetLastHealth = -1.0f;
+            state.firstEncounterDelayTicks = 0;
+            state.encounterHadHit = false;
+            state.critPriorityChosen = false;
+        } else {
+            boolean targetChanged = !target.getUuid().equals(state.encounterTargetUuid);
+            if (targetChanged) {
+                state.encounterTargetUuid = target.getUuid();
+                state.encounterTargetLastHealth = target instanceof LivingEntity living ? living.getHealth() : -1.0f;
+                state.lastCombatActivityTick = encounterTick;
+                state.encounterHadHit = false;
+                state.firstEncounterDelayTicks = random.nextInt(settings.getFirstEncounterDelayMaxTicks() - settings.getFirstEncounterDelayMinTicks() + 1) + settings.getFirstEncounterDelayMinTicks();
+                state.critPriorityChosen = false;
+            } else {
+                boolean tookDamage = currentHealth < state.lastHealth - 0.001f;
+                if (target instanceof LivingEntity living) {
+                    float targetHealth = living.getHealth();
+                    if (state.encounterTargetLastHealth >= 0.0f && targetHealth < state.encounterTargetLastHealth - 0.001f) tookDamage = true;
+                    state.encounterTargetLastHealth = targetHealth;
+                }
+                if (tookDamage) {
+                    state.lastCombatActivityTick = encounterTick;
+                    state.encounterHadHit = true;
+                } else if (state.encounterHadHit && encounterTick - state.lastCombatActivityTick >= settings.getEncounterResetTicks()) {
+                    state.encounterHadHit = false;
+                    state.lastCombatActivityTick = encounterTick;
+                    state.firstEncounterDelayTicks = random.nextInt(settings.getFirstEncounterDelayMaxTicks() - settings.getFirstEncounterDelayMinTicks() + 1) + settings.getFirstEncounterDelayMinTicks();
+                    state.critPriorityChosen = false;
+                }
+            }
+        }
+        if (state.firstEncounterDelayTicks > 0) state.firstEncounterDelayTicks--;
 
         if (target == null) {
 
@@ -1065,6 +1103,7 @@ public class BotCombat {
         }
 
         if (distance <= meleeRange && state.attackCooldown <= 0) {
+            if (state.firstEncounterDelayTicks > 0) return;
             if (state.hitSelectDelayTicks > 0) {
                 return;
             }
@@ -1096,7 +1135,11 @@ public class BotCombat {
             }
             
 
-            if (settings.isCriticalsEnabled() && !bot.isTouchingWater() && !bot.isSubmergedInWater()) {
+            if (!state.critPriorityChosen) {
+                state.critPriorityForAttack = settings.isPrioritizeCritEnabled() && random.nextInt(100) < settings.getPrioritizeCritChance();
+                state.critPriorityChosen = true;
+            }
+            if (state.critPriorityForAttack && !bot.isTouchingWater() && !bot.isSubmergedInWater()) {
                 if (bot.isOnGround()) {
                     bot.jump();
                     state.critFallTicks = 0;
@@ -1116,12 +1159,16 @@ public class BotCombat {
                         bot.fallDistance = 1.0f;
                         attack(bot, target);
                         state.critFallTicks = 0;
+                        state.critPriorityChosen = false;
+                        state.critPriorityForAttack = false;
                         int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
                         state.attackCooldown = cooldown;
                     }
                 }
             } else {
                 attackWithCarpet(bot, target, server);
+                state.critPriorityChosen = false;
+                state.critPriorityForAttack = false;
                 
                 int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
                 state.attackCooldown = cooldown;
