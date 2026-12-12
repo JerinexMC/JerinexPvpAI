@@ -5177,10 +5177,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // Low-health wind-charge heal: WCRUN is the common choice; WCBUMP is occasional.
         if ((botHealth <= botMax * 0.35F || botActionTestRequested) && windHealCooldownTicks <= 0
             && windChargesEnabled && !botTouchingCobweb && !bot.isInWater()) {
-            int foodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
+            int foodSlot = botActionTestRequested ? -1
+                : findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
             int windSlot = findOrMoveHotbarSlot(bot,
                 stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
-            if (foodSlot > 0 && windSlot > 0) {
+            // /testbot is specifically a WCRUN trigger test: it must not silently
+            // fail just because the bot has no food stack or food cannot be moved.
+            if (windSlot > 0 && (botActionTestRequested || foodSlot > 0)) {
                 boolean useBump = !botActionTestRequested && RANDOM.nextFloat() < 0.25F;
                 boolean started;
                 if (useBump) {
