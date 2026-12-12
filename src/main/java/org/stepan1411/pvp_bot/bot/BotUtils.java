@@ -1103,7 +1103,7 @@ public class BotUtils {
     private static boolean isSafeForWindChargeRunInWater(ServerPlayerEntity bot) {
         if (!bot.isTouchingWater() && !bot.isSubmergedInWater()) return true;
         var world = bot.getEntityWorld();
-        BlockPos feet = bot.getBlockPos();
+        net.minecraft.util.math.BlockPos feet = bot.getBlockPos();
         boolean waterTwoBelow = world.getBlockState(feet.down(2)).isOf(net.minecraft.block.Blocks.WATER);
         boolean waterThreeBelow = world.getBlockState(feet.down(3)).isOf(net.minecraft.block.Blocks.WATER);
         return !waterTwoBelow && !waterThreeBelow;
