@@ -2110,7 +2110,8 @@ public class BotCombat {
             world.playSound(null, placePos, SoundEvents.ITEM_BUCKET_EMPTY, SoundCategory.BLOCKS, 1.0f, 1.0f);
             state.cobwebWaterPos = placePos.toImmutable();
             int denseWebCount = countCobwebsNear(bot, 2);
-            state.cobwebWaterRemoveTicks = denseWebCount >= 2 ? 16 : 8;
+            int nearbyWebCount = countCobwebsNear(bot, 3);
+            state.cobwebWaterRemoveTicks = denseWebCount >= 2 ? 16 : (nearbyWebCount <= 1 ? 8 : 14);
             state.waterBucketRestoreSlot = bucketSlot;
             state.waterBucketRestoreTicks = 14;
             inventory.setStack(bucketSlot, new ItemStack(Items.BUCKET));
