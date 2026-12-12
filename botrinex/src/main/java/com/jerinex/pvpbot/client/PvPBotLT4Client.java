@@ -4470,41 +4470,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             lockedOpponentUuid = null;
         }
 
-        // No current target: acquire one aggressive opponent, choosing the nearest.
-        Player aggressiveTarget = null;
-        double aggressiveDistance = Double.MAX_VALUE;
-        for (Player player : client.level.players()) {
-            if (!isEligibleCombatOpponent(player, bot)
-                || !aggressiveOpponents.contains(player.getUUID())) {
-                continue;
-            }
-            double distance = bot.distanceToSqr(player);
-            if (distance < aggressiveDistance) {
-                aggressiveDistance = distance;
-                aggressiveTarget = player;
-            }
-        }
-        if (aggressiveTarget != null) {
-            lockedOpponentUuid = aggressiveTarget.getUUID();
-            return aggressiveTarget;
-        }
-
-        Player nearest = null;
-        double bestDist = Double.MAX_VALUE;
-        for (Player p : client.level.players()) {
-            if (!isEligibleCombatOpponent(p, bot)) {
-                continue;
-            }
-            double d = bot.distanceToSqr(p);
-            if (d < bestDist) {
-                bestDist = d;
-                nearest = p;
-            }
-        }
-        if (nearest != null) {
-            lockedOpponentUuid = nearest.getUUID();
-        }
-        return nearest;
+        // No target until this bot actually lands a hit. Never guess from proximity
+        // or from the human player's attacks; that caused unrelated players to be webbed.
+        return null;
     }
 
     private void trackIncomingAttackers(Minecraft client, Player bot) {
