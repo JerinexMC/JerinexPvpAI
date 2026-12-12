@@ -186,7 +186,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean customHealSecondEatUsed = false;
 
     private int maceModeTicksRemaining = 0;
-    private int maceModeEntryCooldownTicks = 0;
+    private int maceModeEntryCooldownTicks = 400;
     private int maceModeAttackCooldownTicks = 0;
     private int maceModeLastOpponentHurtTime = 0;
     private boolean maceModeActive = false;
@@ -5682,7 +5682,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Normal mode: one random attempt every 19-40 seconds. Low-health
         // opponents get a separate 75% emergency roll and a shorter retry window.
-        boolean emergency = opponent.getHealth() <= 9.0F && bot.getHealth() >= 12.0F;
+        boolean emergency = opponent.getHealth() <= 9.0F;
         if (emergency) {
             if (RANDOM.nextFloat() >= 0.75F) {
                 maceModeEntryCooldownTicks = randomRange(40, 80);
@@ -5691,7 +5691,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         } else {
             if (maceModeEntryCooldownTicks > 0) return false;
             maceModeEntryCooldownTicks = randomRange(380, 800);
-            if (RANDOM.nextFloat() >= 0.50F) return false;
         }
 
         if (!queueManualAction(client, bot, opponent, "wcrun", windSlot)) return false;
