@@ -123,6 +123,17 @@ public class Pvp_bot implements ModInitializer {
                             if (bot == null) return 0;
                             BotUtils.stopCustomHealing(bot, server);
                             return 1;
+                        }))
+                    .then(CommandManager.literal("windrun")
+                        .executes(ctx -> {
+                            String name = StringArgumentType.getString(ctx, "bot");
+                            if (!BotManager.getAllBots().stream().anyMatch(n -> n.equalsIgnoreCase(name))) return 0;
+                            var server = ctx.getSource().getServer();
+                            var bot = server.getPlayerManager().getPlayer(name);
+                            if (bot == null || !bot.isAlive()) return 0;
+                            boolean started = BotUtils.startWindChargeHealing(bot, server);
+                            if (!started) ctx.getSource().sendFeedback(() -> Text.literal("[BotRinex] " + name + " could not start server-side wind-charge healing."), false);
+                            return started ? 1 : 0;
                         }))));
         });
     }
