@@ -5668,7 +5668,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return true;
         }
 
-        if (maceModeEntryCooldownTicks > 0 || opponent == null || !opponent.isAlive()
+        if (opponent == null || !opponent.isAlive()
             || client.level == null || isEntityTouchingAnyCobweb(client.level, bot)
             || isEntityTouchingAnyCobweb(client.level, opponent) || bot.distanceTo(opponent) > 16.0
             || !bot.hasLineOfSight(opponent) || !hasMaceModeRoofClearance(client.level, bot)
