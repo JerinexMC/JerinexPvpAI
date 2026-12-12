@@ -342,6 +342,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private float prevBotHealth= -1.0F;
     private int clientTicks= 0;
     private static final Random RANDOM = new Random();
+    private static final List<String> RECENT_ACTION_DIAGNOSTICS = new ArrayList<>();
     private static final Set<String> BOTRINEX_ADMINS = new HashSet<>(Set.of("Jerinex", "CasualUser"));
     private boolean botActionTestRequested = false; // retained for compatibility with the existing heal trigger
 
@@ -489,6 +490,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boredWindRunCooldownTicks = randomRange(200, 1200);
         windChargeBumpCooldownTicks = randomRange(300, 460);
         windChargeBumpHitCooldownTicks = 0;
+        lowDurabilityWindBumpCooldownTicks = 0;
         lungeChaseActive = false;
         preGapActiveTicks = 0;
         preGapCooldownTicks = 0;
@@ -758,7 +760,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
                             + bot.getInventory().getSelectedSlot() + " §7| action priority: §f" + actionPriorityTagActive
                             + " §7| WCRUN step: §f" + windChargeTechStep + " §7| WCBUMP step: §f" + windChargeBumpStep
                             + " §7| pending heal: §f" + pendingWindHealTicks + " §7| heal mode: §f" + customHealMode));
-                        ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §7This is a read-only client inventory scan; it does not force an action or claim this mirror is the server inventory."));
+                        ctx.getSource().sendFeedback(Component.literal("§7Recent action commands sent (latest first):"));
+                        int traceStart = Math.max(0, RECENT_ACTION_DIAGNOSTICS.size() - 8);
+                        if (traceStart == RECENT_ACTION_DIAGNOSTICS.size()) {
+                            ctx.getSource().sendFeedback(Component.literal("§8No action commands recorded yet."));
+                        } else {
+                            for (int i = RECENT_ACTION_DIAGNOSTICS.size() - 1; i >= traceStart; i--) {
+                                ctx.getSource().sendFeedback(Component.literal("§8" + RECENT_ACTION_DIAGNOSTICS.get(i)));
+                            }
+                        }
+                        ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §7Read-only scan. Command trace confirms what was sent, not whether HeroBot accepted or completed it."));
                         return 1;
                     })
             );
@@ -5484,6 +5495,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private static void sendCommand(Minecraft client, String commandWithoutSlash) {
+        if (commandWithoutSlash != null && (commandWithoutSlash.startsWith("player ")
+            || commandWithoutSlash.startsWith("pvpbot-heal ")
+            || commandWithoutSlash.startsWith("tag ")
+            || commandWithoutSlash.startsWith("attribute "))) {
+            if (RECENT_ACTION_DIAGNOSTICS.size() >= 24) RECENT_ACTION_DIAGNOSTICS.remove(0);
+            RECENT_ACTION_DIAGNOSTICS.add(commandWithoutSlash);
+        }
         if (client != null && client.getConnection() != null) {
             client.getConnection().sendCommand(commandWithoutSlash);
         }
