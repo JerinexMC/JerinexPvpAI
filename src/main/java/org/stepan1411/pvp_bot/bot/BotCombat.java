@@ -1112,7 +1112,7 @@ public class BotCombat {
                     }
                     state.critFallTicks++;
                     if (state.critFallTicks >= requiredFallTicks) {
-                        if (settings.isPCritEnabled()) bot.setSprinting(false);
+                        if (settings.isPCritEnabled() && distance <= 3.3) bot.setSprinting(false);
                         bot.fallDistance = 1.0f;
                         attack(bot, target);
                         state.critFallTicks = 0;
