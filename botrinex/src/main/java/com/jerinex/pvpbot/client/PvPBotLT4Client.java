@@ -3517,9 +3517,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void tickPressurePlateAimAndSneak(Minecraft client, Player bot, Player opponent) {
         if (client.level == null || opponent == null || !opponent.isAlive()) return;
         BlockPos feet = opponent.blockPosition();
-        boolean plateUnderOpponent = isPressurePlateBlock(client.level.getBlockState(feet));
-        if (plateUnderOpponent && bot.hasLineOfSight(opponent)) {
-            sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(feet)));
+        BlockPos platePos = isPressurePlateBlock(client.level.getBlockState(feet)) ? feet
+            : isPressurePlateBlock(client.level.getBlockState(feet.below())) ? feet.below() : null;
+        if (platePos != null && bot.hasLineOfSight(opponent)) {
+            sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(platePos)));
             if (!sneakingForHeadweb) {
                 sendCommand(client, "player " + botName + " sneak");
                 sneakingForHeadweb = true;
@@ -4319,7 +4320,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
             botCobwebsPlacedAgainstOpponent = 0;
             opponentCobwebSnapshotInitialized = false;
         }
-        botPlacedCobwebBlocks.removeIf(pos -> !client.level.getBlockState(pos).is(Blocks.COBWEB));
+        botPlacedCobwebBlocks.removeIf(pos -> {
+            if (!client.level.getBlockState(pos).is(Blocks.COBWEB)) return true;
+            double dx = pos.getX() + 0.5 - opponent.getX();
+            double dy = pos.getY() + 0.5 - opponent.getY();
+            double dz = pos.getZ() + 0.5 - opponent.getZ();
+            return dx * dx + dy * dy + dz * dz > 64.0;
+        });
+        // Conservation tracks currently existing nearby webs, not every web
+        // the bot has ever placed during a long fight.
+        botCobwebsPlacedAgainstOpponent = botPlacedCobwebBlocks.size();
         Set<BlockPos> currentlyVisibleOpponentWebs = new HashSet<>();
         BlockPos center = opponent.blockPosition();
         for (int x = -4; x <= 4; x++) {
@@ -4338,6 +4348,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
         }
         observedOpponentCobwebBlocks.retainAll(currentlyVisibleOpponentWebs);
+        estimatedOpponentCobwebs = currentlyVisibleOpponentWebs.size();
         opponentCobwebSnapshotInitialized = true;
     }
 
@@ -5606,6 +5617,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 if (windSlot > 0 && queueManualAction(client, bot, opponent, "wcrun", windSlot)) {
                     maceModeWcrunPending = true;
                     maceModeAwaitingHit = false;
+                    automaticWcrunFollowupPending = false;
+                    pendingPostWindChargeSpearTicks = -1;
                     requestActionPriority(client);
                     maceModeWasOnGround = true;
                     return true;
@@ -5640,6 +5653,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // Only give the special food-chase entry a 25% chance.
         if (opponent.isUsingItem() && isHoldingFood(opponent) && RANDOM.nextFloat() >= 0.25F) return false;
         if (!queueManualAction(client, bot, opponent, "wcrun", windSlot)) return false;
+        automaticWcrunFollowupPending = false;
+        pendingPostWindChargeSpearTicks = -1;
 
         maceModeActive = true;
         maceModeWcrunPending = true;
@@ -5656,7 +5671,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean hasMaceModeRoofClearance(Level level, Player bot) {
         if (level == null || bot == null) return false;
         BlockPos base = bot.blockPosition();
-        for (int y = 1; y <= maceModeRoofClearanceBlocks; y++) {
+        for (int y = 1; y < maceModeRoofClearanceBlocks; y++) {
             BlockState above = level.getBlockState(base.above(y));
             if (!above.isAir() && !above.canBeReplaced()) return false;
         }
@@ -5686,7 +5701,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         double[] heights = {0.25, 0.65, 1.0, Math.max(1.15, opponent.getBbHeight() - 0.15)};
         for (double height : heights) {
             Vec3 sample = new Vec3(opponent.getX(), box.minY + height, opponent.getZ());
-            if (!level.getBlockState(BlockPos.containing(sample)).is(Blocks.COBWEB)) return sample;
+            if (!level.getBlockState(BlockPos.containing(sample.x, sample.y, sample.z)).is(Blocks.COBWEB)) return sample;
         }
         return opponent.getEyePosition(1.0F);
     }
