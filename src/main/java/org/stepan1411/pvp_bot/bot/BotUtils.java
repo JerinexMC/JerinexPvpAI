@@ -27,6 +27,8 @@ public class BotUtils {
         public boolean customHealing = false;
         public int customHealingTicks = 0;
         public boolean customHealingAddedPriorityTag = false;
+        public boolean windHealOwnsPriorityTag = false;
+        public int pendingWindHealTicks = -1;
         public int potionCooldown = 0;
         public int buffPotionCooldown = 0;
         public boolean isThrowingPotion = false;
@@ -71,6 +73,57 @@ public class BotUtils {
         state.eatCooldown = Math.max(state.eatCooldown, 2);
     }
 
+    /**
+     * Starts WCRUN from the authoritative server inventory, then hands control
+     * directly to the server-side food routine after a short launch delay.
+     * This deliberately avoids relying on the client's possibly incomplete
+     * inventory mirror for remote Carpet fake players.
+     */
+    public static boolean startWindChargeHealing(ServerPlayerEntity bot, MinecraftServer server) {
+        if (bot == null || !bot.isAlive()) return false;
+        BotState state = getState(bot.getName().getString());
+        if (state.customHealing || state.pendingWindHealTicks >= 0
+                || bot.getCommandTags().contains("botrinex_action_priority")) return false;
+
+        var inventory = bot.getInventory();
+        int windSlot = -1;
+        for (int i = 0; i < 36; i++) {
+            ItemStack stack = inventory.getStack(i);
+            if (!stack.isEmpty() && stack.getItem() == Items.WIND_CHARGE) {
+                windSlot = i;
+                break;
+            }
+        }
+        if (windSlot < 0) {
+            bot.sendMessage(net.minecraft.text.Text.literal("§8[§bBotRinex§8] §cWind-charge heal: no wind charge found in the bot's server inventory."), false);
+            return false;
+        }
+
+        // Reserve hotbar slot 2 and swap, never overwrite the item already there.
+        final int targetHotbarSlot = 1;
+        if (windSlot != targetHotbarSlot) {
+            ItemStack windCharge = inventory.getStack(windSlot);
+            ItemStack displaced = inventory.getStack(targetHotbarSlot);
+            inventory.setStack(targetHotbarSlot, windCharge);
+            inventory.setStack(windSlot, displaced);
+        }
+
+        org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, targetHotbarSlot);
+        state.windHealOwnsPriorityTag = !bot.getCommandTags().contains("botrinex_action_priority");
+        if (state.windHealOwnsPriorityTag) {
+            executeCommand(server, bot, "tag " + bot.getName().getString() + " add botrinex_action_priority");
+        }
+        state.pendingWindHealTicks = 9;
+
+        String name = bot.getName().getString();
+        executeCommand(server, bot, "player " + name + " stop");
+        executeCommand(server, bot, "player " + name + " look down");
+        executeCommand(server, bot, "player " + name + " hotbar 2");
+        executeCommand(server, bot, "player " + name + " use once");
+        executeCommand(server, bot, "player " + name + " jump once");
+        return true;
+    }
+
     /** Starts authoritative healing using the bot's real server-side inventory. */
     public static boolean startCustomHealing(ServerPlayerEntity bot, MinecraftServer server, boolean goldenAppleOnly) {
         if (bot == null || !bot.isAlive()) return false;
@@ -95,8 +148,10 @@ public class BotUtils {
             foodSlot = 8;
         }
         org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, foodSlot);
-        state.customHealingAddedPriorityTag = !bot.getCommandTags().contains("botrinex_action_priority");
-        if (state.customHealingAddedPriorityTag) {
+        state.customHealingAddedPriorityTag = state.windHealOwnsPriorityTag
+            || !bot.getCommandTags().contains("botrinex_action_priority");
+        state.windHealOwnsPriorityTag = false;
+        if (!bot.getCommandTags().contains("botrinex_action_priority")) {
             executeCommand(server, bot, "tag " + bot.getName().getString() + " add botrinex_action_priority");
         }
         state.customHealing = true;
@@ -146,6 +201,24 @@ public class BotUtils {
     public static void tickCustomHealing(ServerPlayerEntity bot, MinecraftServer server) {
         if (bot == null) return;
         BotState state = getState(bot.getName().getString());
+
+        // WCRUN has completed; wait a few server ticks before selecting food.
+        if (state.pendingWindHealTicks >= 0) {
+            if (!bot.isAlive()) {
+                state.pendingWindHealTicks = -1;
+                releaseWindHealPriority(bot, server, state);
+                return;
+            }
+            if (state.pendingWindHealTicks > 0) state.pendingWindHealTicks--;
+            if (state.pendingWindHealTicks == 0) {
+                state.pendingWindHealTicks = -1;
+                if (!startCustomHealing(bot, server, false)) {
+                    releaseWindHealPriority(bot, server, state);
+                    bot.sendMessage(net.minecraft.text.Text.literal("§8[§bBotRinex§8] §cWind-charge heal launched, but no usable food was found in the bot's server inventory."), false);
+                }
+            }
+            return;
+        }
         if (!state.customHealing) return;
         if (!bot.isAlive()) { stopCustomHealing(bot, server); return; }
         state.customHealingTicks++;
@@ -160,6 +233,13 @@ public class BotUtils {
             bot.setCurrentHand(Hand.MAIN_HAND);
         }
         if (state.customHealingTicks >= 32) stopCustomHealing(bot, server);
+    }
+
+    private static void releaseWindHealPriority(ServerPlayerEntity bot, MinecraftServer server, BotState state) {
+        if (state.windHealOwnsPriorityTag) {
+            executeCommand(server, bot, "tag " + bot.getName().getString() + " remove botrinex_action_priority");
+        }
+        state.windHealOwnsPriorityTag = false;
     }
 
     public static void stopCustomHealing(ServerPlayerEntity bot, MinecraftServer server) {
