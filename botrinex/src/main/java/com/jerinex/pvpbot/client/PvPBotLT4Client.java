@@ -7,7 +7,6 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
-import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -21,7 +20,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.ItemTags;
-import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -339,6 +337,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private final Map<UUID, Float> trackedHitHealth = new HashMap<>();
     private final Map<UUID, Integer> trackedHitHurtTime = new HashMap<>();
     private final Map<UUID, Integer> recentAttackerTicks = new HashMap<>();
+    private int secondaryThreatHitCooldownTicks = 0;
     private float prevBotHealth= -1.0F;
     private int clientTicks= 0;
     private static final Random RANDOM = new Random();
@@ -1294,6 +1293,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (axeShieldReleaseCooldownTicks > 0) axeShieldReleaseCooldownTicks--;
             if (critJumpCooldownTicks > 0) critJumpCooldownTicks--;
             if (blockClimbCooldownTicks > 0) blockClimbCooldownTicks--;
+            if (secondaryThreatHitCooldownTicks > 0) secondaryThreatHitCooldownTicks--;
 
             tickTimedCobwebs(client);
 
@@ -1671,6 +1671,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 }
             }
 
+            // In a 2v1, occasionally tag the other attacker for knockback while keeping
+            // the weakest-armored attacker as the main target.
+            tickSecondaryThreatKnockback(client, bot, opponent);
+
             // Single movement arbiter for this tick (no overlapping move / stop fights)
             arbitrateMovementForTick(client, bot, opponent, oppTouchingCobweb);
     }
@@ -1683,6 +1687,26 @@ public class PvPBotLT4Client implements ClientModInitializer {
      */
 
 
+    private void tickSecondaryThreatKnockback(Minecraft client, Player bot, Player mainTarget) {
+        if (secondaryThreatHitCooldownTicks > 0 || mainTarget == null || !mainTarget.isAlive()
+            || actionPriorityTagActive || isSpecialActionLocked() || pendingManualAction != null
+            || manualActionIndex < manualActionCommands.size() || isHoldingFood(bot)) return;
+        List<Player> attackers = getRecentAttackers(client, bot);
+        if (attackers.size() < 2) return;
+        Player secondary = null;
+        double nearest = Double.MAX_VALUE;
+        for (Player attacker : attackers) {
+            if (attacker.getUUID().equals(mainTarget.getUUID()) || !bot.hasLineOfSight(attacker)) continue;
+            double distance = bot.distanceToSqr(attacker);
+            if (distance <= 3.6 * 3.6 && distance < nearest) { secondary = attacker; nearest = distance; }
+        }
+        if (secondary == null) return;
+        float[] rotation = computeLookYawPitch(bot.getEyePosition(1.0F), secondary.getEyePosition(0.65F));
+        sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s "
+            + String.format(Locale.ROOT, "%.1f %.1f", rotation[0], rotation[1]));
+        sendCommand(client, "player " + botName + " attack once");
+        secondaryThreatHitCooldownTicks = 10;
+    }
     private void arbitrateMovementForTick(
         Minecraft client,
         Player bot,
