@@ -3474,9 +3474,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             || pressurePlateTrapCooldown > 0 || bot.distanceTo(opponent) > 10.0
             || !bot.hasLineOfSight(opponent) || !isLookingDirectlyAt(bot, opponent)) return;
 
-        boolean opponentWebbed = isOpponentHeadWebbed(level, opponent)
-            || isEntityTouchingAnyCobweb(level, opponent);
-        if (!opponentWebbed) return;
+        boolean opponentHeadWebbed = isOpponentHeadWebbed(level, opponent);
+        boolean opponentBubbleWebbed = isOpponentBubbleWebbed(level, opponent);
+        if (!opponentHeadWebbed && !opponentBubbleWebbed) return;
 
         BlockPos target = opponent.blockPosition();
         // The plate's support must be a real solid block directly below the feet.
@@ -3484,25 +3484,41 @@ public class PvPBotLT4Client implements ClientModInitializer {
         BlockState existing = level.getBlockState(target);
         if (!existing.isAir() && !existing.is(Blocks.COBWEB)) return;
 
-        int plateSlot = findPressurePlateInventorySlot(bot);
-        if (plateSlot < 0) return;
-        Identifier key = BuiltInRegistries.ITEM.getKey(bot.getInventory().getItem(plateSlot).getItem());
-        if (key == null || !key.getPath().endsWith("_pressure_plate")) return;
-        String id = key.toString();
         String x = Integer.toString(target.getX()), y = Integer.toString(target.getY()), z = Integer.toString(target.getZ());
+        String replaceableBlock = existing.is(Blocks.COBWEB) ? "minecraft:cobweb" : "minecraft:air";
 
         if (existing.is(Blocks.COBWEB)) {
             sendCommand(client, "execute if block " + x + " " + y + " " + z
                 + " minecraft:cobweb run playsound minecraft:block.cobweb.break block @a "
                 + x + " " + y + " " + z + " 1.0 1.0");
         }
-        sendCommand(client, "execute if items entity " + botName + " container.* " + id
-            + " run setblock " + x + " " + y + " " + z + " " + id + " replace");
-        sendCommand(client, "execute if block " + x + " " + y + " " + z + " " + id
-            + " run clear " + botName + " " + id + " 1");
-        sendCommand(client, "execute if block " + x + " " + y + " " + z + " " + id
-            + " run playsound minecraft:block.wood.place block @a " + x + " " + y + " " + z + " 1.0 1.0");
+
+        // Check the HeroBot's authoritative server inventory for each wooden
+        // pressure-plate type; the client inventory mirror can be incomplete.
+        for (net.minecraft.world.item.Item item : BuiltInRegistries.ITEM) {
+            Identifier key = BuiltInRegistries.ITEM.getKey(item);
+            if (key == null || !key.getPath().endsWith("_pressure_plate")) continue;
+            String id = key.toString();
+            sendCommand(client, "execute if block " + x + " " + y + " " + z + " " + replaceableBlock
+                + " if items entity " + botName + " container.* " + id
+                + " run setblock " + x + " " + y + " " + z + " " + id + " replace");
+            sendCommand(client, "execute if block " + x + " " + y + " " + z + " " + id
+                + " run clear " + botName + " " + id + " 1");
+            sendCommand(client, "execute if block " + x + " " + y + " " + z + " " + id
+                + " run playsound minecraft:block.wood.place block @a " + x + " " + y + " " + z + " 1.0 1.0");
+        }
         pressurePlateTrapCooldown = 20;
+    }
+
+    private boolean isOpponentBubbleWebbed(Level level, Player opponent) {
+        if (level == null || opponent == null) return false;
+        AABB box = opponent.getBoundingBox();
+        double x = opponent.getX();
+        double z = opponent.getZ();
+        boolean feetWeb = level.getBlockState(BlockPos.containing(x, box.minY + 0.12, z)).is(Blocks.COBWEB);
+        boolean torsoWeb = level.getBlockState(BlockPos.containing(x, box.minY + 0.90, z)).is(Blocks.COBWEB);
+        boolean headWeb = level.getBlockState(BlockPos.containing(x, box.maxY - 0.12, z)).is(Blocks.COBWEB);
+        return feetWeb && torsoWeb && headWeb;
     }
 
     private boolean isPressurePlateBlock(BlockState state) {
