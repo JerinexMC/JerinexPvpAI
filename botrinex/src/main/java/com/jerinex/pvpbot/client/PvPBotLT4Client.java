@@ -4106,7 +4106,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private boolean hasClearCobPlacementSight(Player bot, Level level, BlockPos pos) {
         if (bot == null || level == null || pos == null) return false;
-        Vec3 from = bot.getEyePosition();
+        Vec3 from = bot.getEyePosition(1.0F);
         Vec3 to = Vec3.atCenter(pos);
         net.minecraft.world.phys.HitResult hit = level.clip(new net.minecraft.world.level.ClipContext(
             from, to,
@@ -5069,7 +5069,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
             double distance = bot.distanceTo(opponent);
             if (customHealMode == CustomHealMode.BAIT || customHealMode == CustomHealMode.SHIELD_BAIT
-                || customHealMode == CustomHealMode.WEB_BAIT) {
+                || customHealMode == CustomHealMode.WEB_BAIT || customHealMode == CustomHealMode.FORCED_GAPPLE) {
                 if (customHealMode == CustomHealMode.WEB_BAIT && distance <= 3.5
                     && cobwebEnabled && getEffectiveCobwebCount(bot) > 0) {
                     // The COB routine rejects a bot holding food, so stop the gapple and
@@ -5119,7 +5119,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 }
             }
             if (customHealMode == CustomHealMode.BAIT || customHealMode == CustomHealMode.SHIELD_BAIT
-                || customHealMode == CustomHealMode.WEB_BAIT) {
+                || customHealMode == CustomHealMode.WEB_BAIT || customHealMode == CustomHealMode.FORCED_GAPPLE) {
                 // Baiting is a slow retreat while watching the opponent, not a real food buff.
                 wasHoldingGapples = false;
                 wasHoldingOtherFood = false;
