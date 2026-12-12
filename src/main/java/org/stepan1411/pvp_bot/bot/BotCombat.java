@@ -60,6 +60,9 @@ public class BotCombat {
         public int cobwebWaterCooldown = 0;
         public int cobwebWaterRemoveTicks = -1;
         public BlockPos cobwebWaterPos = null;
+        public boolean wasTouchingCobwebForWater = false;
+        public int waterBucketRestoreTicks = 0;
+        public int waterBucketRestoreSlot = -1;
         public int headCobwebTicks = 0;
         public boolean headCobwebMiningStopped = false;
         
@@ -2016,7 +2019,9 @@ public class BotCombat {
 
     private static void tickCobwebWaterIllusion(ServerPlayerEntity bot, CombatState state) {
         var world = bot.getEntityWorld();
+        var inventory = bot.getInventory();
 
+        // The temporary water is an escape illusion, not a permanent world edit.
         if (state.cobwebWaterRemoveTicks > 0 && --state.cobwebWaterRemoveTicks == 0) {
             BlockPos pos = state.cobwebWaterPos;
             if (pos != null && world.getBlockState(pos).isOf(Blocks.WATER)) {
@@ -2027,14 +2032,31 @@ public class BotCombat {
             state.cobwebWaterRemoveTicks = -1;
         }
 
-        if (state.cobwebWaterCooldown > 0) state.cobwebWaterCooldown--;
-        if (!touchingCobweb(bot)) {
+        // Fake the normal empty-bucket interval, then restore the water bucket.
+        if (state.waterBucketRestoreTicks > 0 && --state.waterBucketRestoreTicks == 0) {
+            int slot = state.waterBucketRestoreSlot;
+            if (slot >= 0 && slot < 36 && inventory.getStack(slot).isOf(Items.BUCKET)) {
+                inventory.setStack(slot, new ItemStack(Items.WATER_BUCKET));
+            } else {
+                inventory.insertStack(new ItemStack(Items.WATER_BUCKET));
+            }
+            state.waterBucketRestoreSlot = -1;
+        }
+
+        boolean touching = touchingCobweb(bot);
+        if (!touching) {
+            // A new web entry starts a fresh escape attempt; no stale cooldown.
+            state.wasTouchingCobwebForWater = false;
             state.cobwebWaterDelay = -1;
+            state.cobwebWaterCooldown = 0;
             return;
         }
-        if (state.cobwebWaterCooldown > 0) return;
+        if (!state.wasTouchingCobwebForWater) {
+            state.wasTouchingCobwebForWater = true;
+            state.cobwebWaterDelay = -1;
+            state.cobwebWaterCooldown = 0;
+        }
 
-        var inventory = bot.getInventory();
         int bucketSlot = -1;
         for (int i = 0; i < 36; i++) {
             if (inventory.getStack(i).isOf(Items.WATER_BUCKET)) { bucketSlot = i; break; }
@@ -2070,10 +2092,29 @@ public class BotCombat {
             world.setBlockState(placePos, Blocks.WATER.getDefaultState(), 3);
             world.playSound(null, placePos, SoundEvents.ITEM_BUCKET_EMPTY, SoundCategory.BLOCKS, 1.0f, 1.0f);
             state.cobwebWaterPos = placePos.toImmutable();
-            state.cobwebWaterRemoveTicks = 20;
-            state.cobwebWaterCooldown = 100;
+            int denseWebCount = countCobwebsNear(bot, 2);
+            state.cobwebWaterRemoveTicks = denseWebCount >= 2 ? 16 : 8;
+            state.waterBucketRestoreSlot = bucketSlot;
+            state.waterBucketRestoreTicks = 14;
+            inventory.setStack(bucketSlot, new ItemStack(Items.BUCKET));
         }
         state.cobwebWaterDelay = -1;
+    }
+
+    private static int countCobwebsNear(ServerPlayerEntity bot, int radius) {
+        BlockPos center = bot.getBlockPos();
+        var world = bot.getEntityWorld();
+        int count = 0;
+        int radiusSquared = radius * radius;
+        for (int x = -radius; x <= radius; x++) {
+            for (int y = -radius; y <= radius; y++) {
+                for (int z = -radius; z <= radius; z++) {
+                    if (x * x + y * y + z * z > radiusSquared) continue;
+                    if (world.getBlockState(center.add(x, y, z)).isOf(Blocks.COBWEB)) count++;
+                }
+            }
+        }
+        return count;
     }
 
     private static int getCobwebWaterDelay(ServerPlayerEntity bot, CombatState state) {
