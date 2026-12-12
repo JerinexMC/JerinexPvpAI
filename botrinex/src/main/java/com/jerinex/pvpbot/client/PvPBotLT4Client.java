@@ -4437,7 +4437,19 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private Player findLockedOpponent(Minecraft client, Player bot) {
         if (client.level == null) return null;
 
-        // Prioritize a player who has attacked this bot or is actively sprinting/swinging nearby.
+        // Keep one opponent locked. Nearby players (even other aggressive bots)
+        // must never become extra COB targets or steal the current target mid-fight.
+        if (lockedOpponentUuid != null) {
+            for (Player p : client.level.players()) {
+                if (p.getUUID().equals(lockedOpponentUuid) && isEligibleCombatOpponent(p, bot)) {
+                    return p;
+                }
+            }
+            // The locked opponent disappeared or died; only then acquire a new one.
+            lockedOpponentUuid = null;
+        }
+
+        // No current target: acquire one aggressive opponent, choosing the nearest.
         Player aggressiveTarget = null;
         double aggressiveDistance = Double.MAX_VALUE;
         for (Player player : client.level.players()) {
@@ -4454,14 +4466,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (aggressiveTarget != null) {
             lockedOpponentUuid = aggressiveTarget.getUUID();
             return aggressiveTarget;
-        }
-
-        if (lockedOpponentUuid != null) {
-            for (Player p : client.level.players()) {
-                if (p.getUUID().equals(lockedOpponentUuid) && isEligibleCombatOpponent(p, bot)) {
-                    return p;
-                }
-            }
         }
 
         Player nearest = null;
