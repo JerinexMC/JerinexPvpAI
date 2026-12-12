@@ -86,6 +86,18 @@ public class BotCommand {
     private static void registerRoot(CommandDispatcher<ServerCommandSource> dispatcher, String rootLiteral) {
         dispatcher.register(cmd(rootLiteral, "PvP Bot control")
             .requires(s -> true)
+            .then(CommandManager.literal("p-crit")
+                .then(CommandManager.literal("true").executes(ctx -> {
+                    BotSettings.get().setPCritEnabled(true);
+                    ctx.getSource().sendFeedback(() -> Text.literal("P-crits enabled"), false);
+                    return 1;
+                }))
+                .then(CommandManager.literal("false").executes(ctx -> {
+                    BotSettings.get().setPCritEnabled(false);
+                    ctx.getSource().sendFeedback(() -> Text.literal("P-crits disabled"), false);
+                    return 1;
+                }))
+            )
 
             // ========== SPAWN ==========
             .then(CommandManager.literal("spawn")
