@@ -111,6 +111,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean botPearlInFlight= false;
     private int botPearlFlightTicks= 0;
     private boolean botPearlJumpedOnLanding= false;
+    private boolean pearlJumpEnabled = true;
+    private String pearlTestMode = "";
+    private boolean pearlTestSawTargetPearl = false;
 
     // Hitselect state
 
@@ -993,12 +996,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
             dispatcher.register(ClientCommandManager.literal("botrinex")
                 .then(ClientCommandManager.literal("p-crit")
                     .then(ClientCommandManager.literal("true").executes(ctx -> {
-                        org.stepan1411.pvp_bot.bot.BotSettings.get().setPCritEnabled(true);
+                        sendCommand(Minecraft.getInstance(), "pvpbot p-crit true");
                         ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §aP-crits enabled."));
                         return 1;
                     }))
                     .then(ClientCommandManager.literal("false").executes(ctx -> {
-                        org.stepan1411.pvp_bot.bot.BotSettings.get().setPCritEnabled(false);
+                        sendCommand(Minecraft.getInstance(), "pvpbot p-crit false");
                         ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cP-crits disabled."));
                         return 1;
                     }))
@@ -2301,7 +2304,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
             if (nearGround && !botPearlJumpedOnLanding) {
                 botPearlJumpedOnLanding = true;
-                sendCommand(client, "player " + botName + " jump once");
+                if (pearlJumpEnabled) sendCommand(client, "player " + botName + " jump once");
                 botPearlInFlight = false;
                 botPearlFlightTicks = 0;
             } else if (botPearlFlightTicks >= 45) {
