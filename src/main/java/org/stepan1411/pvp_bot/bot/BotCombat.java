@@ -380,7 +380,7 @@ public class BotCombat {
                     state.encounterHadHit = false;
                     state.lastCombatActivityTick = encounterTick;
                     int reactionDelay = random.nextInt(settings.getFirstEncounterDelayMaxTicks() - settings.getFirstEncounterDelayMinTicks() + 1) + settings.getFirstEncounterDelayMinTicks();
-                state.firstEncounterDelayTicks = reactionDelay == 0 ? 0 : reactionDelay + 1;
+                    state.firstEncounterDelayTicks = reactionDelay == 0 ? 0 : reactionDelay + 1;
                     state.critPriorityChosen = false;
                 }
             }
