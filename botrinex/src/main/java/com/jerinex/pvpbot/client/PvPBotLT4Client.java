@@ -1002,7 +1002,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                         ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cP-crits disabled."));
                         return 1;
                     }))
-                ),
+                )
                 .then(ClientCommandManager.literal("pearljump")
                     .then(ClientCommandManager.literal("true").executes(ctx -> {
                         pearlJumpEnabled = true;
