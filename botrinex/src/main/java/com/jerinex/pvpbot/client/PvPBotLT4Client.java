@@ -338,6 +338,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean wasBotSwinging = false;
     private final Map<UUID, Float> trackedHitHealth = new HashMap<>();
     private final Map<UUID, Integer> trackedHitHurtTime = new HashMap<>();
+    private final Map<UUID, Integer> recentAttackerTicks = new HashMap<>();
     private float prevBotHealth= -1.0F;
     private int clientTicks= 0;
     private static final Random RANDOM = new Random();
@@ -596,6 +597,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         wasBotSwinging = false;
         trackedHitHealth.clear();
         trackedHitHurtTime.clear();
+        recentAttackerTicks.clear();
         lastShieldJumpTick = -100;
     }
 
@@ -1251,6 +1253,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             clientTicks++;
             if (bot.swinging && !wasBotSwinging) lastBotSwingTick = clientTicks;
             wasBotSwinging = bot.swinging;
+            trackIncomingAttackers(client, bot);
 
             if (spacingCooldownRemaining > 0) spacingCooldownRemaining--;
             if (cobwebCooldownTicks > 0) cobwebCooldownTicks--;
@@ -4416,6 +4419,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private Player findLockedOpponent(Minecraft client, Player bot) {
         if (client.level == null) return null;
 
+        // When two or more players are actively attacking this bot, focus the one
+        // whose armor has the least remaining durability; resume the normal lock otherwise.
+        Player weakestAttacker = findLowestDurabilityAttacker(client, bot);
+        if (weakestAttacker != null) {
+            lockedOpponentUuid = weakestAttacker.getUUID();
+            return weakestAttacker;
+        }
+
         // Keep one opponent locked. Nearby players (even other aggressive bots)
         // must never become extra COB targets or steal the current target mid-fight.
         if (lockedOpponentUuid != null) {
@@ -4465,6 +4476,54 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return nearest;
     }
 
+    private void trackIncomingAttackers(Minecraft client, Player bot) {
+        if (client.level == null) return;
+        recentAttackerTicks.entrySet().removeIf(entry -> clientTicks - entry.getValue() > 30);
+        if (bot.hurtTime <= 0) return;
+        for (Player candidate : client.level.getEntitiesOfClass(Player.class, bot.getBoundingBox().inflate(6.0),
+            p -> isEligibleCombatOpponent(p, bot))) {
+            if ((candidate.swinging || candidate.isSprinting()) && candidate.distanceTo(bot) <= 5.5
+                && isGenerallyFacing(candidate, bot)) recentAttackerTicks.put(candidate.getUUID(), clientTicks);
+        }
+    }
+
+    private List<Player> getRecentAttackers(Minecraft client, Player bot) {
+        List<Player> result = new ArrayList<>();
+        if (client.level == null) return result;
+        for (Player candidate : client.level.players()) {
+            Integer seen = recentAttackerTicks.get(candidate.getUUID());
+            if (seen != null && clientTicks - seen <= 30 && isEligibleCombatOpponent(candidate, bot)
+                && candidate.distanceTo(bot) <= 9.0) result.add(candidate);
+        }
+        return result;
+    }
+
+    private int getRemainingArmorDurability(Player player) {
+        if (player == null) return Integer.MAX_VALUE;
+        int total = 0;
+        for (EquipmentSlot slot : List.of(EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET)) {
+            ItemStack stack = player.getItemBySlot(slot);
+            if (!stack.isEmpty() && stack.isDamageableItem())
+                total += Math.max(0, stack.getMaxDamage() - stack.getDamageValue());
+        }
+        return total;
+    }
+
+    private Player findLowestDurabilityAttacker(Minecraft client, Player bot) {
+        List<Player> attackers = getRecentAttackers(client, bot);
+        if (attackers.size() < 2) return null;
+        Player weakest = null;
+        int lowest = Integer.MAX_VALUE;
+        double nearest = Double.MAX_VALUE;
+        for (Player attacker : attackers) {
+            int durability = getRemainingArmorDurability(attacker);
+            double distance = bot.distanceToSqr(attacker);
+            if (weakest == null || durability < lowest || (durability == lowest && distance < nearest)) {
+                weakest = attacker; lowest = durability; nearest = distance;
+            }
+        }
+        return weakest;
+    }
     private boolean isGenerallyFacing(Player viewer, Entity target) {
         Vec3 eyePos = viewer.getEyePosition(1.0F);
         Vec3 targetCenter = target.getBoundingBox().getCenter();
