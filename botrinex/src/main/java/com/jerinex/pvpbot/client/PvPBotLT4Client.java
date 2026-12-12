@@ -3487,12 +3487,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         String x = Integer.toString(target.getX()), y = Integer.toString(target.getY()), z = Integer.toString(target.getZ());
         String replaceableBlock = existing.is(Blocks.COBWEB) ? "minecraft:cobweb" : "minecraft:air";
 
-        if (existing.is(Blocks.COBWEB)) {
-            sendCommand(client, "execute if block " + x + " " + y + " " + z
-                + " minecraft:cobweb run playsound minecraft:block.cobweb.break block @a "
-                + x + " " + y + " " + z + " 1.0 1.0");
-        }
-
         // Check the HeroBot's authoritative server inventory for each wooden
         // pressure-plate type; the client inventory mirror can be incomplete.
         for (net.minecraft.world.item.Item item : BuiltInRegistries.ITEM) {
@@ -3502,6 +3496,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             sendCommand(client, "execute if block " + x + " " + y + " " + z + " " + replaceableBlock
                 + " if items entity " + botName + " container.* " + id
                 + " run setblock " + x + " " + y + " " + z + " " + id + " replace");
+            if (existing.is(Blocks.COBWEB)) {
+                sendCommand(client, "execute if block " + x + " " + y + " " + z + " " + id
+                    + " run playsound minecraft:block.cobweb.break block @a " + x + " " + y + " " + z + " 1.0 1.0");
+            }
             sendCommand(client, "execute if block " + x + " " + y + " " + z + " " + id
                 + " run clear " + botName + " " + id + " 1");
             sendCommand(client, "execute if block " + x + " " + y + " " + z + " " + id
