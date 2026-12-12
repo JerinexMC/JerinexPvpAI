@@ -1107,7 +1107,7 @@ public class BotCombat {
                     int requiredFallTicks = settings.getCriticalFallTicks();
                     if (settings.isPCritEnabled()
                         && distance <= 3.3
-                        && state.critFallTicks + 1 >= requiredFallTicks) {
+                        && state.critFallTicks + 2 >= requiredFallTicks) {
                         bot.setSprinting(false);
                     }
                     state.critFallTicks++;
