@@ -32,6 +32,7 @@ public class BotCombat {
         public int firstEncounterDelayTicks = 0;
         public java.util.UUID encounterTargetUuid = null;
         public float encounterTargetLastHealth = -1.0f;
+        public float encounterBotLastHealth = -1.0f;
         public boolean encounterHadHit = false;
         public boolean critPriorityChosen = false;
         public boolean critPriorityForAttack = false;
@@ -348,6 +349,7 @@ public class BotCombat {
         if (target == null) {
             state.encounterTargetUuid = null;
             state.encounterTargetLastHealth = -1.0f;
+            state.encounterBotLastHealth = -1.0f;
             state.firstEncounterDelayTicks = 0;
             state.encounterHadHit = false;
             state.critPriorityChosen = false;
@@ -356,12 +358,15 @@ public class BotCombat {
             if (targetChanged) {
                 state.encounterTargetUuid = target.getUuid();
                 state.encounterTargetLastHealth = target instanceof LivingEntity living ? living.getHealth() : -1.0f;
+                state.encounterBotLastHealth = bot.getHealth();
                 state.lastCombatActivityTick = encounterTick;
                 state.encounterHadHit = false;
                 state.firstEncounterDelayTicks = random.nextInt(settings.getFirstEncounterDelayMaxTicks() - settings.getFirstEncounterDelayMinTicks() + 1) + settings.getFirstEncounterDelayMinTicks();
                 state.critPriorityChosen = false;
             } else {
-                boolean tookDamage = currentHealth < state.lastHealth - 0.001f;
+                boolean tookDamage = state.encounterBotLastHealth >= 0.0f
+                    && bot.getHealth() < state.encounterBotLastHealth - 0.001f;
+                state.encounterBotLastHealth = bot.getHealth();
                 if (target instanceof LivingEntity living) {
                     float targetHealth = living.getHealth();
                     if (state.encounterTargetLastHealth >= 0.0f && targetHealth < state.encounterTargetLastHealth - 0.001f) tookDamage = true;
@@ -1136,7 +1141,9 @@ public class BotCombat {
             
 
             if (!state.critPriorityChosen) {
-                state.critPriorityForAttack = settings.isPrioritizeCritEnabled() && random.nextInt(100) < settings.getPrioritizeCritChance();
+                state.critPriorityForAttack = settings.isCriticalsEnabled()
+                    && settings.isPrioritizeCritEnabled()
+                    && random.nextInt(100) < settings.getPrioritizeCritChance();
                 state.critPriorityChosen = true;
             }
             if (state.critPriorityForAttack && !bot.isTouchingWater() && !bot.isSubmergedInWater()) {
