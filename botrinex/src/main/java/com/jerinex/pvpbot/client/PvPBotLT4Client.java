@@ -5218,37 +5218,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
         double distance = bot.distanceTo(opponent);
         boolean opponentAlsoCritical = botHealth <= botMax * 0.30F && opponentHealth <= opponentMax * 0.30F;
 
-        // Low-health wind-charge heal: WCRUN is the common choice; WCBUMP is occasional.
-        if ((botHealth <= botMax * 0.35F || botActionTestRequested) && windHealCooldownTicks <= 0
+        // The server owns the real Carpet fake-player inventory. Do not use the
+        // client mirror here: remote inventory slots can be missing/stale, which
+        // caused false "no wind charge" results and a WCRUN-without-food handoff.
+        if ((botHealth <= botMax *  0.35F || botActionTestRequested) && windHealCooldownTicks <= 0
             && windChargesEnabled && !botTouchingCobweb && !bot.isInWater()) {
-            int foodSlot = botActionTestRequested ? -1
-                : findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
-            int windSlot = findOrMoveHotbarSlot(bot,
-                stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
-            // /testbot is specifically a WCRUN trigger test: it must not silently
-            // fail just because the bot has no food stack or food cannot be moved.
-            if (windSlot > 0 && (botActionTestRequested || foodSlot > 0)) {
-                boolean useBump = !botActionTestRequested && RANDOM.nextFloat() < 0.25F;
-                boolean started;
-                if (useBump) {
-                    startWindChargeBump(client, bot, opponent, windSlot);
-                    started = windChargeBumpStep > 0;
-                    windBumpIsHeal = started;
-                } else {
-                    started = queueManualAction(client, bot, opponent, "wcrun", windSlot);
-                    if (started) requestActionPriority(client);
-                }
-                if (started) {
-                    boolean wasTest = botActionTestRequested;
-                    botActionTestRequested = false;
-                    pendingWindHealTicks = randomRange(8, 10);
-                    windHealCooldownTicks = 160;
-                    if (wasTest && client.player != null) {
-                        client.player.displayClientMessage(Component.literal("§8[§bBotRinex§8] §eTRIGGER FIRED: automatic low-health logic queued WCRUN. Check that the bot actually launches it; then it should continue into healing."), false);
-                    }
-                    return true;
-                }
+            boolean wasTest = botActionTestRequested;
+            sendCommand(client, "pvpbot-heal " + botName + " windrun");
+            botActionTestRequested = false;
+            windHealCooldownTicks = 160;
+            if (wasTest && client.player != null) {
+                client.player.displayClientMessage(Component.literal(
+                    "§8[§bBotRinex§8] §eRequested server-side WCRUN. The server will check the real inventory, launch the wind charge, wait 9 ticks, then start eating."
+                ), false);
             }
+            return true;
         }
 
         // Gamble heal: a 30% chance in a close trade, but do not gamble against a long food hold.
