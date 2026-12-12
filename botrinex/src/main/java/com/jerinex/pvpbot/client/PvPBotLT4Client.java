@@ -393,6 +393,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (selectedController == null) selectedController = this;
         registerCommands();
         registerAdvancedCommands();
+        registerPearlTestCommands();
         registerActionCommands();
         registerManualInventoryFeedbackListener();
         registerDisconnectCleanup();
@@ -1002,6 +1003,38 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 )
             );
         });
+    }
+
+    private void registerPearlTestCommands() {
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
+            dispatcher.register(ClientCommandManager.literal("pearltest")
+                .then(ClientCommandManager.literal("chasepearl").executes(ctx -> armPearlTest(ctx, "chasepearl")))
+                .then(ClientCommandManager.literal("chaseland").executes(ctx -> armPearlTest(ctx, "chaseland")))
+                .then(ClientCommandManager.literal("chasedirectionpearl").executes(ctx -> armPearlTest(ctx, "chasedirectionpearl")))
+                .then(ClientCommandManager.literal("off").executes(ctx -> {
+                    pearlTestMode = "";
+                    pearlTestSawTargetPearl = false;
+                    pearlReactionTicks = -1;
+                    trackedOpponentPearlUuid = null;
+                    trackedPearlLandingPos = null;
+                    pearlSequenceStep = 0;
+                    ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §7Pearl test mode disabled."));
+                    return 1;
+                }))
+            )
+        );
+    }
+
+    private int armPearlTest(com.mojang.brigadier.context.CommandContext<net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource> ctx, String mode) {
+        pearlTestMode = mode;
+        pearlTestSawTargetPearl = false;
+        pearlReactionTicks = -1;
+        trackedOpponentPearlUuid = null;
+        trackedPearlLandingPos = null;
+        pearlSequenceStep = 0;
+        ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §aPearl test armed: §f" + mode
+            + "§7. It waits for the required health and target-pearl conditions."));
+        return 1;
     }
 
     private void registerActionCommands() {
@@ -2334,21 +2367,64 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         if (pearlAggroCooldownTicks > 0 || botPearlInFlight || isSpecialActionLocked()) return;
 
+        // Explicit pearl test modes are isolated from normal automatic pearl aggro.
+        if (!pearlTestMode.isEmpty()) {
+            boolean healthEligible = switch (pearlTestMode) {
+                case "chasepearl" -> opponent.getHealth() <= 12.0F && bot.getHealth() >= 12.0F;
+                case "chaseland", "chasedirectionpearl" -> opponent.getHealth() <= 10.0F && bot.getHealth() <= 10.0F;
+                default -> false;
+            };
+            if (!healthEligible) return;
+            if (pearlTestMode.equals("chaseland")) {
+                Entity targetPearl = findOpponentThrownPearl(level, opponent, bot);
+                if (targetPearl != null) {
+                    pearlTestSawTargetPearl = true;
+                    trackedOpponentPearlUuid = targetPearl.getUUID();
+                    trackedPearlLandingPos = predictPearlTrajectoryTarget(level, opponent, targetPearl);
+                    return;
+                }
+                if (!pearlTestSawTargetPearl || !opponent.onGround()) return;
+                int landSlot = findOrMoveHotbarSlot(bot,
+                    stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL), 5);
+                if (landSlot < 1) return;
+                trackedPearlLandingPos = opponent.getEyePosition(0.8F).add(opponent.getLookAngle().scale(0.35));
+                trackedOpponentPearlUuid = null;
+                pearlReactionTicks = 1;
+                pearlTestSawTargetPearl = false;
+                return;
+            }
+
+            Entity testPearl = findOpponentThrownPearl(level, opponent, bot);
+            if (testPearl == null) return;
+            int testSlot = findOrMoveHotbarSlot(bot,
+                stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL), 5);
+            if (testSlot < 1) return;
+            trackedOpponentPearlUuid = testPearl.getUUID();
+            if (pearlTestMode.equals("chasepearl")) {
+                BlockPos groundProbe = BlockPos.containing(testPearl.getX(), testPearl.getY() - 1.0, testPearl.getZ());
+                boolean nearGround = !level.getBlockState(groundProbe).isAir()
+                    && testPearl.getY() - groundProbe.getY() <= 1.65;
+                if (!nearGround) return;
+                trackedPearlLandingPos = testPearl.position().add(0.0, 0.25, 0.0);
+                pearlReactionTicks = 1;
+            } else {
+                // Direction mode aims at the predicted impact point, not the target's
+                // current position, so the chase follows the escape trajectory.
+                trackedPearlLandingPos = predictPearlTrajectoryTarget(level, opponent, testPearl);
+                if (trackedPearlLandingPos != null) pearlReactionTicks = 1;
+            }
+            return;
+        }
+
         Entity opponentPearl = findOpponentThrownPearl(level, opponent, bot);
         if (opponentPearl == null) return;
-        // If the target commits to a pearl, always evaluate the chase. The bot's
-        // health should not randomly cancel the only reaction to that reposition.
-
         int pearlSlot = findOrMoveHotbarSlot(bot,
             stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL), 5);
         if (pearlSlot < 1) return;
         trackedOpponentPearlUuid = opponentPearl.getUUID();
         trackedPearlLandingPos = predictPearlTrajectoryTarget(level, opponent, opponentPearl);
-        if (trackedPearlLandingPos != null) {
-            pearlReactionTicks = randomRange(4, 14);
-        } else {
-            trackedOpponentPearlUuid = null;
-        }
+        if (trackedPearlLandingPos != null) pearlReactionTicks = randomRange(4, 14);
+        else trackedOpponentPearlUuid = null;
     }
 
     private Entity findOpponentThrownPearl(Level level, Player opponent, Player bot) {
