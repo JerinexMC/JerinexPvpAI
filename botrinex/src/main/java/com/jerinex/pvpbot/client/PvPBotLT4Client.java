@@ -2970,24 +2970,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private boolean startElytraWindChargeRetreat(Minecraft client, Player bot, int elytraSlot, int windSlot) {
-        boolean alreadyWearingElytra = bot.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
-        int tempSlot = alreadyWearingElytra ? -1 : findEmptyInventorySlot(bot);
-        if (windSlot < 1 || (!alreadyWearingElytra && (tempSlot < 0 || elytraSlot < 0))) return false;
+        // Never hot-swap chest armor during combat: it causes the visible armor
+        // disappearance/reappearance when the bot is hit or the inventory syncs.
+        if (windSlot < 1 || !bot.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA)) return false;
         requestActionPriority(client);
-        elytraRetreatSlot = alreadyWearingElytra ? -1 : elytraSlot;
-        elytraRetreatTempSlot = tempSlot;
+        elytraRetreatSlot = -1;
+        elytraRetreatTempSlot = -1;
         elytraRetreatWindSlot = windSlot;
         elytraRetreatTicks = 0;
-
-        // Preserve the chest item before equipping an inventory Elytra. If already worn,
-        // leave the armor slot untouched and only run the jump/boost sequence.
-        if (!alreadyWearingElytra) {
-            sendCommand(client, "item replace entity " + botName + " container." + tempSlot
-                + " from entity " + botName + " armor.chest");
-            sendCommand(client, "item replace entity " + botName + " armor.chest from entity "
-                + botName + " container." + elytraSlot);
-            sendCommand(client, "item replace entity " + botName + " container." + elytraSlot + " with air");
-        }
         sendCommand(client, "player " + botName + " jump once");
         elytraRetreatStep = 1;
         windChargeTechCooldownRemaining = WINDCHARGE_TECH_COOLDOWN_TICKS;
@@ -3027,14 +3017,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void restoreElytraRetreatArmor(Minecraft client) {
-        if (elytraRetreatSlot >= 0 && elytraRetreatTempSlot >= 0) {
-            // Return Elytra to its original inventory slot and restore the saved chest item.
-            sendCommand(client, "item replace entity " + botName + " container." + elytraRetreatSlot
-                + " from entity " + botName + " armor.chest");
-            sendCommand(client, "item replace entity " + botName + " armor.chest from entity "
-                + botName + " container." + elytraRetreatTempSlot);
-            sendCommand(client, "item replace entity " + botName + " container." + elytraRetreatTempSlot + " with air");
-        }
+        // The sequence never changes armor slots; only clear its timing state.
         elytraRetreatStep = 0;
         elytraRetreatTicks = 0;
         elytraRetreatSlot = -1;
@@ -4054,6 +4037,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Minecraft client, Player bot, Player opponent, BlockPos pos,
         boolean requireSupport, boolean bypassCooldown, boolean allowCloseRange
     ) {
+        return placeOpponentCobweb(client, bot, opponent, pos, requireSupport, bypassCooldown, allowCloseRange, false);
+    }
+
+    private boolean placeOpponentCobweb(
+        Minecraft client, Player bot, Player opponent, BlockPos pos,
+        boolean requireSupport, boolean bypassCooldown, boolean allowCloseRange, boolean headWeb
+    ) {
         boolean inRange = isInCobwebRange(bot, opponent);
         if (client == null || client.level == null || bot == null || opponent == null
             || !opponent.isAlive() || pos == null || !inRange || !isSafeCobwebPos(bot, pos)
@@ -4063,7 +4053,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (lockedOpponentUuid != null && !lockedOpponentUuid.equals(opponent.getUUID())) return false;
 
         Level level = client.level;
-        pos = resolveGroundWebPos(level, pos);
+        // Normal COB targets the opponent's feet. Deliberate HEADWEB keeps the
+        // supplied head cell instead of snapping it down to the floor.
+        pos = headWeb ? pos.immutable() : resolveGroundWebPos(level, pos);
         if (pos == null || !isGroundWebReplaceable(level.getBlockState(pos))
             || !isGroundWebReplaceable(level.getBlockState(pos.above()))) return false;
         // Ray-trace to the exact placement cell. A clear view of the opponent
@@ -4083,7 +4075,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         cobwebCooldownTicks = 40;
         // Aim at the exact placement cell before issuing COB. For a deliberate
         // head-web this naturally aims at the head cell; normal COB aims at feet.
-        sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenter(pos)));
+        sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(pos)));
         // The bot must have a clear view and not be eating/head-webbed before this
         // server-side placement is issued, just like a real player attempting the web.
         String x = Integer.toString(pos.getX()), y = Integer.toString(pos.getY()), z = Integer.toString(pos.getZ());
@@ -4105,7 +4097,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean hasClearCobPlacementSight(Player bot, Level level, BlockPos pos) {
         if (bot == null || level == null || pos == null) return false;
         Vec3 from = bot.getEyePosition(1.0F);
-        Vec3 to = Vec3.atCenter(pos);
+        Vec3 to = Vec3.atCenterOf(pos);
         net.minecraft.world.phys.HitResult hit = level.clip(new net.minecraft.world.level.ClipContext(
             from, to,
             net.minecraft.world.level.ClipContext.Block.COLLIDER,
@@ -4150,7 +4142,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         // STUNWEB may bypass the ordinary 40-tick COB cooldown, but never range/support checks.
-        placeOpponentCobweb(client, bot, opponent, groundPos, false, stunWeb, false);
+        placeOpponentCobweb(client, bot, opponent, type == CobwebType.HEADWEBBING ? targetPos : groundPos,
+            false, stunWeb, false, type == CobwebType.HEADWEBBING);
     }
 
     private void trackOpponentCobwebPlacements(Minecraft client, Player opponent) {
