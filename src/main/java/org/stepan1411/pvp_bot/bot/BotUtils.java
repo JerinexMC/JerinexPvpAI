@@ -245,6 +245,11 @@ public class BotUtils {
     public static void stopCustomHealing(ServerPlayerEntity bot, MinecraftServer server) {
         if (bot == null) return;
         BotState state = getState(bot.getName().getString());
+        if (state.pendingWindHealTicks >= 0) {
+            state.pendingWindHealTicks = -1;
+            executeCommand(server, bot, "player " + bot.getName().getString() + " stop");
+            releaseWindHealPriority(bot, server, state);
+        }
         if (!state.customHealing) return;
         executeCommand(server, bot, "player " + bot.getName().getString() + " stop");
         state.customHealing = false;
