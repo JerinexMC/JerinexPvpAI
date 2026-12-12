@@ -2035,10 +2035,21 @@ public class BotCombat {
         // Fake the normal empty-bucket interval, then restore the water bucket.
         if (state.waterBucketRestoreTicks > 0 && --state.waterBucketRestoreTicks == 0) {
             int slot = state.waterBucketRestoreSlot;
+            boolean restored = false;
             if (slot >= 0 && slot < 36 && inventory.getStack(slot).isOf(Items.BUCKET)) {
                 inventory.setStack(slot, new ItemStack(Items.WATER_BUCKET));
-            } else {
-                inventory.insertStack(new ItemStack(Items.WATER_BUCKET));
+                restored = true;
+            }
+            if (!restored) {
+                // If another action moved the temporary empty bucket, restore
+                // that bucket in its new slot instead of creating a duplicate.
+                for (int i = 0; i < 36; i++) {
+                    if (inventory.getStack(i).isOf(Items.BUCKET)) {
+                        inventory.setStack(i, new ItemStack(Items.WATER_BUCKET));
+                        restored = true;
+                        break;
+                    }
+                }
             }
             state.waterBucketRestoreSlot = -1;
         }
