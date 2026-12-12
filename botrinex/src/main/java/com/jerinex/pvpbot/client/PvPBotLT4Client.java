@@ -5715,11 +5715,20 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (level == null || opponent == null) return null;
         AABB box = opponent.getBoundingBox();
         double[] heights = {0.25, 0.65, 1.0, Math.max(1.15, opponent.getBbHeight() - 0.15)};
+        double[] fractions = {0.2, 0.5, 0.8};
         for (double height : heights) {
-            Vec3 sample = new Vec3(opponent.getX(), box.minY + height, opponent.getZ());
-            if (!level.getBlockState(BlockPos.containing(sample.x, sample.y, sample.z)).is(Blocks.COBWEB)) return sample;
+            for (double xf : fractions) {
+                for (double zf : fractions) {
+                    double x = box.minX + (box.maxX - box.minX) * xf;
+                    double z = box.minZ + (box.maxZ - box.minZ) * zf;
+                    double y = box.minY + height;
+                    if (!level.getBlockState(BlockPos.containing(x, y, z)).is(Blocks.COBWEB)) {
+                        return new Vec3(x, y, z);
+                    }
+                }
+            }
         }
-        return opponent.getEyePosition(1.0F);
+        return null;
     }
 
     private void stopCobwebMaceMode(Minecraft client) {
