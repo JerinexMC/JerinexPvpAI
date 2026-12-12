@@ -98,6 +98,11 @@ public class BotUtils {
             bot.sendMessage(net.minecraft.text.Text.literal("§8[§bBotRinex§8] §cWind-charge heal: no wind charge found in the bot's server inventory."), false);
             return false;
         }
+        if (!hasFood(bot)) {
+            bot.sendMessage(net.minecraft.text.Text.literal("§8[§bBotRinex§8] §cWind-charge heal: no food found in the bot's server inventory."), false);
+            return false;
+        }
+        if (state.windChargeCooldown > 0) return false;
 
         // Reserve hotbar slot 2 and swap, never overwrite the item already there.
         final int targetHotbarSlot = 1;
@@ -114,6 +119,7 @@ public class BotUtils {
             executeCommand(server, bot, "tag " + bot.getName().getString() + " add botrinex_action_priority");
         }
         state.pendingWindHealTicks = 9;
+        state.windChargeCooldown = 100;
 
         String name = bot.getName().getString();
         bot.sendMessage(net.minecraft.text.Text.literal("§8[§bBotRinex§8] §eWCRUN started. Server inventory wind charge slot: "
@@ -177,6 +183,15 @@ public class BotUtils {
 
         var target = BotCombat.getTarget(bot.getName().getString());
         if (!(target instanceof ServerPlayerEntity opponent) || !opponent.isAlive()) return;
+
+        // At critical health, WCRUN is the preferred real heal (not a bait).
+        // Run this on the server first so the older normal-eat trigger cannot
+        // steal priority before BotRinex's client tick sees the low-health state.
+        if (bot.getHealth() <= bot.getMaxHealth() * 0.35F
+                && state.windChargeCooldown <= 0 && hasFood(bot)
+                && isSafeForWindChargeRunInWater(bot)) {
+            if (startWindChargeHealing(bot, server)) return;
+        }
 
         // Universal saturation heal: react to an opponent actively eating at mid-range.
         ItemStack opponentMain = opponent.getMainHandStack();
@@ -1014,6 +1029,15 @@ public class BotUtils {
     }
     
     
+    private static boolean isSafeForWindChargeRunInWater(ServerPlayerEntity bot) {
+        if (!bot.isTouchingWater() && !bot.isSubmergedInWater()) return true;
+        var world = bot.getEntityWorld();
+        BlockPos feet = bot.getBlockPos();
+        boolean waterTwoBelow = world.getBlockState(feet.down(2)).isOf(net.minecraft.block.Blocks.WATER);
+        boolean waterThreeBelow = world.getBlockState(feet.down(3)).isOf(net.minecraft.block.Blocks.WATER);
+        return !waterTwoBelow && !waterThreeBelow;
+    }
+
     public static boolean hasFood(ServerPlayerEntity bot) {
         var inventory = bot.getInventory();
         for (int i = 0; i < 36; i++) {
