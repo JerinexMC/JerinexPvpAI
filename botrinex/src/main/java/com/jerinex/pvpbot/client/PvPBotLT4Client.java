@@ -335,9 +335,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     // Swing & hit tracking
     private int lastBotSwingTick= -100;
-    private UUID lastTrackedHitTargetUuid= null;
-    private float lastTrackedHitTargetHealth= -1.0F;
-    private int lastTrackedHitTargetHurtTime= 0;
+    private boolean wasBotSwinging = false;
+    private final Map<UUID, Float> trackedHitHealth = new HashMap<>();
+    private final Map<UUID, Integer> trackedHitHurtTime = new HashMap<>();
     private float prevBotHealth= -1.0F;
     private int clientTicks= 0;
     private static final Random RANDOM = new Random();
@@ -593,9 +593,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         prevBotHealth = -1.0F;
         clientTicks = 0;
         lastBotSwingTick = -100;
-        lastTrackedHitTargetUuid = null;
-        lastTrackedHitTargetHealth = -1.0F;
-        lastTrackedHitTargetHurtTime = 0;
+        wasBotSwinging = false;
+        trackedHitHealth.clear();
+        trackedHitHurtTime.clear();
         lastShieldJumpTick = -100;
     }
 
@@ -1249,6 +1249,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void processBotTick(Minecraft client, Player bot) {
             clientTicks++;
+            if (bot.swinging && !wasBotSwinging) lastBotSwingTick = clientTicks;
+            wasBotSwinging = bot.swinging;
 
             if (spacingCooldownRemaining > 0) spacingCooldownRemaining--;
             if (cobwebCooldownTicks > 0) cobwebCooldownTicks--;
@@ -4199,36 +4201,29 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private boolean isFreshOpponentHurtEvent(Player candidate) {
         if (candidate == null) return false;
-        UUID candidateId = candidate.getUUID();
+        UUID id = candidate.getUUID();
         float health = candidate.getHealth();
         int hurtTime = candidate.hurtTime;
-        boolean sameTarget = candidateId.equals(lastTrackedHitTargetUuid);
-        boolean fresh = hurtTime > 0 && (!sameTarget
-            || hurtTime > lastTrackedHitTargetHurtTime
-            || health < lastTrackedHitTargetHealth - 0.01F);
-
-        lastTrackedHitTargetUuid = candidateId;
-        lastTrackedHitTargetHealth = health;
-        lastTrackedHitTargetHurtTime = hurtTime;
-        return fresh;
+        Integer previousHurt = trackedHitHurtTime.put(id, hurtTime);
+        Float previousHealth = trackedHitHealth.put(id, health);
+        return hurtTime > 0 && (previousHurt == null || hurtTime > previousHurt
+            || (previousHealth != null && health < previousHealth - 0.01F));
     }
 
     private Player detectBotHitOpponent(Minecraft client, Player bot, Player lockedOpponent, boolean botTouchingCobweb) {
-        if (botTouchingCobweb || client.level == null || (clientTicks - lastBotSwingTick) <= 1
-            || !isEligibleCombatOpponent(lockedOpponent, bot)) {
-            return null;
+        if (botTouchingCobweb || client.level == null || clientTicks - lastBotSwingTick > 4
+            || clientTicks <= lastBotSwingTick) return null;
+        Player hitTarget = null;
+        double nearest = Double.MAX_VALUE;
+        for (Player candidate : client.level.getEntitiesOfClass(Player.class, bot.getBoundingBox().inflate(4.5),
+            p -> isEligibleCombatOpponent(p, bot))) {
+            double distance = bot.distanceToSqr(candidate);
+            if (distance > 3.85 * 3.85 || !isGenerallyFacing(bot, candidate)
+                || !isFreshOpponentHurtEvent(candidate)) continue;
+            if (distance < nearest) { nearest = distance; hitTarget = candidate; }
         }
-
-        // Track only the locked target so one opponent's hurtTime cannot be counted repeatedly
-        // while the fallback scan switches between different nearby players.
-        boolean freshHurt = isFreshOpponentHurtEvent(lockedOpponent);
-        if (freshHurt && bot.distanceTo(lockedOpponent) <= 3.85) {
-            lastBotSwingTick = clientTicks;
-            return lockedOpponent;
-        }
-        return null;
+        return hitTarget;
     }
-
     /**
      * Reads Stepan's existing PvP Bot setting without linking this addon against its classes at compile time.
      * The setting is exposed by /pvpbot settings criticals true|false.
