@@ -379,7 +379,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         registerActionCommands();
         registerManualInventoryFeedbackListener();
         registerDisconnectCleanup();
-        registerHitListener();
         registerTickLoop();
     }
 
@@ -1229,21 +1228,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     return 1;
                 })
             );
-    }
-
-    private void registerHitListener() {
-        AttackEntityCallback.EVENT.register((player, level, hand, target, hitResult) -> {
-            if (!level.isClientSide() || !(target instanceof Player targetPlayer)
-                || isBotEntity(targetPlayer) || !isRealPlayer(targetPlayer)) return InteractionResult.PASS;
-            for (PvPBotLT4Client controller : CONTROLLERS) {
-                controller.lockedOpponentUuid = targetPlayer.getUUID();
-                if (strafeEnabled && controller.strafeTicksRemaining <= 0) {
-                    Player bot = controller.findBotEntity(Minecraft.getInstance());
-                    if (bot != null && bot.distanceTo(targetPlayer) <= 12.0) controller.triggerStrafe(targetPlayer);
-                }
-            }
-            return InteractionResult.PASS;
-        });
     }
 
     private void registerTickLoop() {
