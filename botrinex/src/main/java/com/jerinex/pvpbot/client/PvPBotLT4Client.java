@@ -714,7 +714,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void registerCommands() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
             dispatcher.register(
-                ClientCommandManager.literal("test")
+                ClientCommandManager.literal("testbot")
                     .then(ClientCommandManager.literal("botaction")
                         .executes(ctx -> {
                             Minecraft mc = Minecraft.getInstance();
@@ -2649,9 +2649,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
         int windSlot = findOrMoveHotbarSlot(bot, st -> !st.isEmpty() && st.is(Items.WIND_CHARGE), 1);
         boolean opponentElytra = opponent != null && opponent.isAlive()
             && opponent.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA);
-        if (opponentElytra && (wearingElytra || elytraSlot >= 0) && windSlot > 0
+        // Do not swap a chestplate out for an inventory Elytra during combat: that
+        // makes the bot's armor visibly disappear and reappear when it is hit.
+        // Keep the counter only when the bot is already wearing its Elytra.
+        if (opponentElytra && wearingElytra && windSlot > 0
             && elytraRetreatStep == 0
-            && startElytraWindChargeRetreat(client, bot, elytraSlot, windSlot)) return;
+            && startElytraWindChargeRetreat(client, bot, -1, windSlot)) return;
 
         // Continuous one-second food tech is handled independently of the old edge-trigger path.
         if (opponent == null || !opponent.isAlive()) {
@@ -4065,6 +4068,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         pos = resolveGroundWebPos(level, pos);
         if (pos == null || !isGroundWebReplaceable(level.getBlockState(pos))
             || !isGroundWebReplaceable(level.getBlockState(pos.above()))) return false;
+        // Ray-trace to the exact placement cell. A clear view of the opponent
+        // alone is not enough: a wall may still block the actual COB position.
+        if (!hasClearCobPlacementSight(bot, level, pos)) return false;
         if (requireSupport && !hasWallOrCeilingSupport(level, pos)) return false;
 
         double dx = (pos.getX() + 0.5) - opponent.getX();
@@ -4077,6 +4083,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         cobwebCooldownTicks = 40;
+        // Aim at the exact placement cell before issuing COB. For a deliberate
+        // head-web this naturally aims at the head cell; normal COB aims at feet.
+        sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenter(pos)));
         // The bot must have a clear view and not be eating/head-webbed before this
         // server-side placement is issued, just like a real player attempting the web.
         String x = Integer.toString(pos.getX()), y = Integer.toString(pos.getY()), z = Integer.toString(pos.getZ());
@@ -4093,6 +4102,31 @@ public class PvPBotLT4Client implements ClientModInitializer {
         botPlacedCobwebBlocks.add(pos.immutable());
         botCobwebsPlacedAgainstOpponent++;
         return true;
+    }
+
+    private boolean hasClearCobPlacementSight(Player bot, Level level, BlockPos pos) {
+        if (bot == null || level == null || pos == null) return false;
+        Vec3 from = bot.getEyePosition();
+        Vec3 to = Vec3.atCenter(pos);
+        net.minecraft.world.phys.HitResult hit = level.clip(new net.minecraft.world.level.ClipContext(
+            from, to,
+            net.minecraft.world.level.ClipContext.Block.COLLIDER,
+            net.minecraft.world.level.ClipContext.Fluid.NONE,
+            bot
+        ));
+        // A MISS means the full ray to the requested cell was unobstructed.
+        return hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS
+            || (hit instanceof net.minecraft.world.phys.BlockHitResult blockHit
+                && blockHit.getBlockPos().equals(pos));
+    }
+
+    private void clearGoldenAppleBaitEffects(Minecraft client) {
+        // Baiting is only a fake golden-apple hold. Do not grant apple buffs to
+        // the immortal bot; keep the separate Slowness effect used for retreat.
+        sendCommand(client, "effect clear " + botName + " minecraft:regeneration");
+        sendCommand(client, "effect clear " + botName + " minecraft:absorption");
+        sendCommand(client, "effect clear " + botName + " minecraft:resistance");
+        sendCommand(client, "effect clear " + botName + " minecraft:fire_resistance");
     }
 
     private void executeCob(Minecraft client, Player bot, Player opponent, BlockPos targetPos, CobwebType type) {
@@ -5091,6 +5125,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 wasHoldingOtherFood = false;
                 sendCommand(client, "effect give " + botName + " minecraft:slowness 2 0 true");
                 sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.02");
+                clearGoldenAppleBaitEffects(client);
                 sendCommand(client, "player " + botName + " move backward");
                 sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(0.65F)));
             } else if (customHealMode != CustomHealMode.SHIELD_WAIT) {
@@ -5219,9 +5254,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
             sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(0.65F)));
             sendCommand(client, "effect give " + botName + " minecraft:slowness 2 0 true");
             sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.02");
+            clearGoldenAppleBaitEffects(client);
             sendCommand(client, "player " + botName + " move backward");
         }
         sendCommand(client, "pvpbot-heal " + botName + " start " + (baiting ? "golden" : "food"));
+        if (baiting) clearGoldenAppleBaitEffects(client);
         customHealStartedUse = true;
         if (moveBackward && !baiting) sendCommand(client, "player " + botName + " move backward");
         return true;
