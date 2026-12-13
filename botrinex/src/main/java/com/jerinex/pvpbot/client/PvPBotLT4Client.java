@@ -1288,13 +1288,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 BlockPos target = switch (action) {
                     case "leverleft" -> bot.blockPosition().relative(moleSideDirection(bot, true));
                     case "leverright" -> bot.blockPosition().relative(moleSideDirection(bot, false));
-                    default -> bot.blockPosition().below();
+                    default -> bot.blockPosition();
                 };
                 if (!client.level.getBlockState(target).isAir()) return false;
                 Direction facing = horizontalDirection(bot.getLookAngle());
-                String state = action.equals("leverfeet")
-                    ? "minecraft:lever[face=floor,facing=" + facing.getName() + ",powered=false]"
-                    : "minecraft:lever[face=wall,facing=" + facing.getName() + ",powered=false]";
+                String state = "minecraft:lever[face=floor,facing=" + facing.getName()
+                    + ",powered=false]";
                 addMoleSetblockSequence(bot, target, state, hotbarSlot,
                     "minecraft:block.wood.place", true, true);
             }
@@ -1310,9 +1309,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     case "oppleverback" -> horizontalDirection(opponent.getLookAngle()).getOpposite();
                     default -> horizontalDirection(opponent.getLookAngle());
                 };
-                String blockState = action.equals("oppleverfeet")
-                    ? "minecraft:lever[face=floor,facing=" + facing.getName() + ",powered=false]"
-                    : "minecraft:lever[face=wall,facing=" + facing.getName() + ",powered=false]";
+                String blockState = "minecraft:lever[face=floor,facing=" + facing.getName()
+                    + ",powered=false]";
                 if (!client.level.getBlockState(leverPos).isAir()
                     && !client.level.getBlockState(leverPos).canBeReplaced()) return false;
                 addMoleSetblockSequence(bot, leverPos, blockState, hotbarSlot,
@@ -1441,6 +1439,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
         BlockState targetState = client.level.getBlockState(moleMiningTarget);
         if (targetState.isAir()
             || ("breakweb".equals(activeMoleMiningAction) && !targetState.is(Blocks.COBWEB))) {
+            sendCommand(client, "player " + botName + " stop");
+            sendCommand(client, "setblock " + moleMiningTarget.getX() + " " + moleMiningTarget.getY()
+                + " " + moleMiningTarget.getZ() + " minecraft:air replace");
+            sendCommand(client, "playsound " + ("breakweb".equals(activeMoleMiningAction)
+                ? "minecraft:block.cobweb.break" : "minecraft:block.stone.break")
+                + " master @a " + moleMiningTarget.getX() + " " + moleMiningTarget.getY()
+                + " " + moleMiningTarget.getZ() + " 0.8 1.0");
+            sendCommand(client, "player " + botName + " attack once");
             stopMoleMining(client, true);
             return;
         }
