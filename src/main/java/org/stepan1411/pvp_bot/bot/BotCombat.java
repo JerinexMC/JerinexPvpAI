@@ -97,6 +97,7 @@ public class BotCombat {
         public long shieldBreakStartedAt = 0L;
         public int critFallTicks = 0;
         public int hitSelectDelayTicks = 0;
+        public boolean hitSelectUsed = false;
         public int strafeCooldown = 0;
         public int strafeDir = 1;
         
@@ -314,14 +315,22 @@ public class BotCombat {
             if (attacker != null && attacker != bot && attacker instanceof LivingEntity) {
                 state.lastAttacker = attacker;
                 state.lastAttackTime = System.currentTimeMillis();
-                if (attacker.isAlive() && bot.distanceTo(attacker) <= 4.2) {
-                    state.hitSelectDelayTicks = 3;
+                if (!state.hitSelectUsed && attacker.isAlive() && bot.getHealth() >= 12.0F
+                        && bot.distanceTo(attacker) >= 2.7 && bot.distanceTo(attacker) <= 3.1
+                        && !touchingCobweb(bot)) {
+                    state.hitSelectDelayTicks = 2;
+                    state.hitSelectUsed = true;
+                    BotNavigation.startKnockbackDodge(botName);
                 }
             }
         }
-        if (currentHealth < state.lastHealth && state.target != null && state.target.isAlive()
-            && bot.distanceTo(state.target) <= 4.2) {
-            state.hitSelectDelayTicks = 3;
+        if (currentHealth < state.lastHealth && !state.hitSelectUsed
+            && state.target != null && state.target.isAlive() && bot.getHealth() >= 12.0F
+            && bot.distanceTo(state.target) >= 2.7 && bot.distanceTo(state.target) <= 3.1
+            && !touchingCobweb(bot)) {
+            state.hitSelectDelayTicks = 2;
+            state.hitSelectUsed = true;
+            BotNavigation.startKnockbackDodge(botName);
         }
         state.lastHealth = currentHealth;
         
@@ -361,6 +370,8 @@ public class BotCombat {
                 state.encounterBotLastHealth = bot.getHealth();
                 state.lastCombatActivityTick = encounterTick;
                 state.encounterHadHit = false;
+                state.hitSelectUsed = false;
+                state.hitSelectDelayTicks = 0;
                 int reactionDelay = random.nextInt(settings.getFirstEncounterDelayMaxTicks() - settings.getFirstEncounterDelayMinTicks() + 1) + settings.getFirstEncounterDelayMinTicks();
                 state.firstEncounterDelayTicks = reactionDelay == 0 ? 0 : reactionDelay + 1;
                 state.critPriorityChosen = false;
@@ -1537,7 +1548,7 @@ public class BotCombat {
         
         bot.attack(target);
         bot.swingHand(Hand.MAIN_HAND);
-        BotNavigation.startWtap(bot.getName().getString());
+        BotNavigation.startMeleeTap(bot, target);
     }
     
     
@@ -1588,6 +1599,7 @@ public class BotCombat {
                 "player " + bot.getName().getString() + " attack once", 
                 server.getCommandSource()
             );
+            BotNavigation.startMeleeTap(bot, target);
         } catch (Exception e) {
             bot.swingHand(Hand.MAIN_HAND);
         }
