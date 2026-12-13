@@ -208,6 +208,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int lowHealthEscapeDelayTicks = 0;
     private int lowHealthEscapeCooldownTicks = 0;
     private int postHitMovementPauseTicks = 0;
+    // Experimental W/S tap sequence: release or tap backward for one tick, then resume forward movement.
+    private int movementTapStep = 0;
+    private boolean movementTapIsSTap = false;
+    private int movementTapCooldownTicks = 0;
     private int freshFoodActionCooldownTicks = 0;
     private int foodTechRepeatTicks = 0;
     private int maceMirrorTechCooldownTicks = 0;
@@ -1385,6 +1389,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void processBotTick(Minecraft client, Player bot) {
             clientTicks++;
             if (movementDirectionSwitchCooldownTicks > 0) movementDirectionSwitchCooldownTicks--;
+            if (movementTapCooldownTicks > 0) movementTapCooldownTicks--;
             if (bot.swinging && !wasBotSwinging) lastBotSwingTick = clientTicks;
             wasBotSwinging = bot.swinging;
             trackIncomingAttackers(client, bot);
@@ -1859,6 +1864,19 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Player opponent,
         boolean oppTouchingCobweb
     ) {
+
+        if (movementTapStep == 1) {
+            if (movementTapIsSTap) sendCommand(client, "player " + botName + " move backward");
+            else sendCommand(client, "player " + botName + " stop");
+            movementTapStep = 2;
+            return;
+        }
+        if (movementTapStep == 2) {
+            // HeroBot/PvPBot's move command is the forward input; do not simulate a held W key.
+            sendCommand(client, "player " + botName + " move");
+            movementTapStep = 0;
+            return;
+        }
 
         if (postHitMovementPauseTicks > 0) {
             stopBotMove(client);
@@ -4630,6 +4648,18 @@ public class PvPBotLT4Client implements ClientModInitializer {
     ) {
         if (botTouchingCobweb) {
             return;
+        }
+
+        // Experimental W/S tap after a confirmed grounded melee hit. PvPBot already owns forward
+        // pursuit, so use HeroBot's move command rather than trying to hold a physical W key.
+        if (bot.onGround() && opponent != null && opponent.isAlive()
+            && !isEntityTouchingAnyCobweb(client.level, opponent)
+            && !isHoldingFood(bot) && !isSpecialActionLocked()
+            && movementTapCooldownTicks <= 0 && bot.distanceTo(opponent) >= 1.8
+            && bot.distanceTo(opponent) <= 3.4 && RANDOM.nextFloat() < 0.45F) {
+            movementTapIsSTap = RANDOM.nextBoolean();
+            movementTapStep = 1;
+            movementTapCooldownTicks = randomRange(10, 16);
         }
 
         // Knockback heal: sprint-hit, then immediately eat when critically low and behind in health.
