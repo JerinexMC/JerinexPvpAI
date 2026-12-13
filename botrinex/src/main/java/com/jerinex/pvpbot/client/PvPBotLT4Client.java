@@ -1755,8 +1755,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return true;
         }
 
-        // Auto Pressure Plate: offhand cobweb, crit cycle, and repeated headweb attempts.
-        if (opponentOnPlate) {
+        // Auto Pressure Plate: accept both the plate at the feet cell and a plate
+        // detected immediately above the feet cell. The latter occurs with some
+        // entity-position/block-coordinate combinations while the bot is below.
+        if (opponentOnPlate || opponentUnderPlate) {
             // Keep one cobweb in the offhand for the entire pressure-plate sequence.
             // A setblock headweb can then reuse it instead of requiring another
             // inventory cobweb on every 1-4 tick attempt.
