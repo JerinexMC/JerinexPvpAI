@@ -193,6 +193,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int maceModeTicksRemaining = 0;
     private int maceModeEntryCooldownTicks = 400;
     private int maceModeAttackCooldownTicks = 0;
+    private boolean maceModeAttackedThisFall = false;
     private int maceModeLastOpponentHurtTime = 0;
     private boolean maceModeActive = false;
     private boolean maceModeWcrunPending = false;
@@ -1468,8 +1469,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 && bot.getHealth() <= bot.getMaxHealth() * 0.25F
                 && opponent.getHealth() > bot.getHealth();
             boolean serverStartedUniversalHeal = opponent != null && opponent.isAlive()
-                && bot.getHealth() <= 9.0F && bot.distanceTo(opponent) >= 5.0
-                && bot.distanceTo(opponent) <= 15.0;
+                && bot.getHealth() <= 9.0F && opponent.getHealth() > bot.getHealth()
+                && bot.distanceTo(opponent) >= 5.0 && bot.distanceTo(opponent) <= 15.0
+                && !(bot.distanceTo(opponent) <= 8.0
+                    && isEntityTouchingAnyCobweb(client.level, opponent));
             if (customHealMode == CustomHealMode.NONE && isMainHandFood(bot)
                 && (serverStartedNormalHeal || serverStartedUniversalHeal)) {
                 customHealMode = CustomHealMode.NORMAL;
@@ -1905,36 +1908,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
             spinTicksRemaining = 0; anklesTicksRemaining = 0; anklesMoveDir = null;
             randomWasdTicksRemaining = 0; randomWasdDir = null;
 
-            if (!botAlsoWebbed) {
-                if (webOpponentJumpCooldownTicks <= 0) {
-                    sendCommand(client, "player " + botName + " jump once");
-                    webOpponentJumpCooldownTicks = 3;
-                }
-                boolean currentSideSafe = webCombatSideDir != null
-                    && isWebCombatSideClear(client.level, bot, "move left".equals(webCombatSideDir));
-                if (webCombatSideChangeCooldownTicks <= 0 || !currentSideSafe) {
-                    String nextSide = chooseSafeWebCombatSide(client.level, bot);
-                    if (nextSide != null) {
-                        webCombatSideDir = nextSide;
-                        webCombatSideChangeCooldownTicks = randomRange(8, 14);
-                    } else {
-                        webCombatSideDir = null;
-                    }
-                }
-                double distance = bot.distanceTo(opponent);
-                if (distance < 1.5) sendCommand(client, "player " + botName + " move backward");
-                else sendCommand(client, "player " + botName + " move");
-                if (webCombatSideDir != null) sendCommand(client, "player " + botName + " " + webCombatSideDir);
-            } else {
-                webOpponentJumpCooldownTicks = 0;
-                boolean currentSideSafe = webCombatSideDir != null
-                    && isWebCombatSideClear(client.level, bot, "move left".equals(webCombatSideDir));
-                if (webCombatSideDir == null || !currentSideSafe) {
-                    webCombatSideDir = chooseSafeWebCombatSide(client.level, bot);
-                }
-                sendCommand(client, "player " + botName + " move forward");
-                if (webCombatSideDir != null) sendCommand(client, "player " + botName + " " + webCombatSideDir);
+            // Stop orbiting webbed opponents. Keep direct pursuit instead of
+            // issuing forward + left/right commands every tick.
+            webCombatSideDir = null;
+            if (!botAlsoWebbed && webOpponentJumpCooldownTicks <= 0) {
+                sendCommand(client, "player " + botName + " jump once");
+                webOpponentJumpCooldownTicks = 7;
             }
+            double distance = bot.distanceTo(opponent);
+            if (distance < 1.5) sendCommand(client, "player " + botName + " move backward");
+            else sendCommand(client, "player " + botName + " move forward");
             return;
         } else {
             webCombatSideDir = "move left";
@@ -3667,10 +3650,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // The plate's support must be a real solid block directly below the feet.
         if (!level.getBlockState(target.below()).isSolidRender()) return;
         BlockState existing = level.getBlockState(target);
-        if (!existing.isAir() && !existing.is(Blocks.COBWEB)) return;
+        // Air, cobweb, plants and other replaceable feet-cell blocks are valid targets.
+        if (!existing.canBeReplaced()) return;
 
         String x = Integer.toString(target.getX()), y = Integer.toString(target.getY()), z = Integer.toString(target.getZ());
-        String replaceableBlock = existing.is(Blocks.COBWEB) ? "minecraft:cobweb" : "minecraft:air";
+        String replaceableBlock = existing.is(Blocks.COBWEB) ? "minecraft:cobweb"
+            : existing.isAir() ? "minecraft:air"
+            : BuiltInRegistries.BLOCK.getKey(existing.getBlock()).toString();
 
         // Check the HeroBot's authoritative server inventory for each wooden
         // pressure-plate type; the client inventory mirror can be incomplete.
@@ -5754,10 +5740,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean opponentActivelyEatingFood = opponent.isUsingItem()
             && opponent.getUseItem().has(DataComponents.FOOD);
         if (preGapActiveTicks == 0 && preGapCooldownTicks <= 0
-            && bot.getHealth() <= 18.0F && distance >= 5.0 && distance <= 15.0
+            && bot.getHealth() <= 18.0F && opponent.getHealth() > bot.getHealth()
+            && distance >= 5.0 && distance <= 15.0
+            && !(distance <= 8.0 && isEntityTouchingAnyCobweb(client.level, opponent))
             && opponentActivelyEatingFood) {
             int gappleSlot = findOrMoveHotbarSlot(bot, this::isGoldenApple, 3);
-            if (gappleSlot > 0 && RANDOM.nextFloat() < 0.85F) {
+            float universalHealChance = isEntityTouchingAnyCobweb(client.level, bot) ? 1.0F : 0.86F;
+            if (gappleSlot > 0 && RANDOM.nextFloat() < universalHealChance) {
                 requestActionPriority(client);
                 sendCommand(client, "player " + botName + " hotbar " + gappleSlot);
                 sendCommand(client, "player " + botName + " use continuous");
@@ -5805,6 +5794,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 if (maceSlot > 0) sendCommand(client, "player " + botName + " hotbar " + maceSlot);
                 maceModeWasOnGround = bot.onGround();
                 maceModeAttackCooldownTicks = 0;
+                maceModeAttackedThisFall = false;
                 return true;
             }
             if (maceModeAwaitingHit && opponent.hurtTime > 0 && maceModeLastOpponentHurtTime <= 0) {
@@ -5823,27 +5813,35 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 sendCommand(client, "player " + botName + " hotbar " + maceSlot);
             }
 
-            if (bot.onGround() && !maceModeWasOnGround) {
-                int windSlot = findOrMoveHotbarSlot(bot,
-                    stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
-                if (windSlot > 0 && queueManualAction(client, bot, opponent, "wcrun", windSlot)) {
-                    maceModeWcrunPending = true;
-                    maceModeAwaitingHit = false;
-                    automaticWcrunFollowupPending = false;
-                    pendingPostWindChargeSpearTicks = -1;
-                    requestActionPriority(client);
-                    maceModeWasOnGround = true;
-                    return true;
+            if (bot.onGround()) {
+                maceModeAttackedThisFall = false;
+                if (!maceModeWasOnGround) {
+                    int windSlot = findOrMoveHotbarSlot(bot,
+                        stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+                    if (windSlot > 0 && queueManualAction(client, bot, opponent, "wcrun", windSlot)) {
+                        maceModeWcrunPending = true;
+                        maceModeAwaitingHit = false;
+                        automaticWcrunFollowupPending = false;
+                        pendingPostWindChargeSpearTicks = -1;
+                        requestActionPriority(client);
+                        maceModeWasOnGround = true;
+                        return true;
+                    }
                 }
             }
             maceModeWasOnGround = bot.onGround();
 
-            Vec3 aimPoint = opponent.getEyePosition(0.65F);
-            if (aimPoint != null && maceModeAttackCooldownTicks <= 0) {
+            // One mace swing per real descending arc; never spam while grounded or rising.
+            boolean validMaceFall = !bot.onGround() && bot.getDeltaMovement().y < -0.05
+                && bot.fallDistance >= 0.5F;
+            if (validMaceFall && !maceModeAttackedThisFall
+                && bot.distanceTo(opponent) <= 3.6 && maceModeAttackCooldownTicks <= 0) {
+                Vec3 aimPoint = opponent.getEyePosition(0.65F);
                 sendCommand(client, buildPlayerLookCommand(bot, aimPoint));
                 sendCommand(client, "player " + botName + " attack once");
+                maceModeAttackedThisFall = true;
                 maceModeAwaitingHit = true;
-                maceModeAttackCooldownTicks = 3;
+                maceModeAttackCooldownTicks = 10;
             }
             requestActionPriority(client);
             return true;
@@ -5865,6 +5863,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // opponents get a separate 75% emergency roll and a shorter retry window.
         boolean emergency = opponent.getHealth() <= 9.0F;
         if (emergency) {
+            if (maceModeEntryCooldownTicks > 0) return false;
             if (RANDOM.nextFloat() >= 0.75F) {
                 maceModeEntryCooldownTicks = randomRange(40, 80);
                 return false;
@@ -5944,6 +5943,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         maceModeOpponentUuid = null;
         maceModeAwaitingHit = false;
         maceModeLastOpponentHurtTime = 0;
+        maceModeAttackedThisFall = false;
         if (client != null) sendCommand(client, "player " + botName + " stop");
         if (actionPriorityTagActive && manualActionCommands.isEmpty()
             && pendingManualAction == null && customHealMode == CustomHealMode.NONE

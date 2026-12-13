@@ -50,7 +50,7 @@ public class BotEquipment {
         double bestValue = currentValue;
         
 
-        for (int i = 0; i < inventory.size(); i++) {
+        for (int i = 0; i < 36; i++) {
             ItemStack stack = inventory.getStack(i);
             if (stack.isEmpty()) continue;
             if (!isArmorForSlot(stack.getItem(), slot)) continue;
@@ -83,7 +83,7 @@ public class BotEquipment {
         
 
         if (settings.isDropWorseArmor()) {
-            for (int i = 0; i < inventory.size(); i++) {
+            for (int i = 0; i < 36; i++) {
                 ItemStack stack = inventory.getStack(i);
                 if (stack.isEmpty()) continue;
                 if (!isArmorForSlot(stack.getItem(), slot)) continue;
