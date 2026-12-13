@@ -20,6 +20,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.ItemTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -1739,7 +1740,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 sendCommand(client, "item replace entity " + botName + " weapon.offhand with minecraft:cobweb");
                 sendCommand(client, "clear " + botName + " minecraft:cobweb 1");
             }
-            sendCommand(client, "player " + botName + " stop");
+            sendCommand(client, "player " + botName + " unsprint");
             if (molePressureHeadwebDelayTicks > 0) molePressureHeadwebDelayTicks--;
             else {
                 BlockPos head = opponent.blockPosition().above();
@@ -2344,6 +2345,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 if (!moleTagApplied) {
                     sendCommand(client, "tag " + botName + " add botrinex_mole_mode");
                     moleTagApplied = true;
+                }
+                if (activeMoleAction != null || pendingMoleInventoryAction != null
+                    || moleActionIndex < moleActionCommands.size()) {
+                    tickMoleAction(client, bot);
+                    return;
                 }
                 if (tickMoleMechanics(client, bot)) return;
                 tickMoleAction(client, bot);
