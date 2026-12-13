@@ -55,15 +55,14 @@ public class BotCrystalPvp {
         CrystalState state = getState(bot.getName().getString());
         if (bot.getOffHandStack().getItem() != Items.TOTEM_OF_UNDYING || bot.getHealth() < 12.0F) {
             state.step = 0;
-                        state.lastObsidianPos = null;
-                        state.cooldownTicks = 0;
-                        state.swordAttackDone = false;
+            state.lastObsidianPos = null;
+            state.cooldownTicks = 0;
+            state.swordAttackDone = false;
             return false;
         }
         if (BotUtils.getState(bot.getName().getString()).isEating) {
             return false;
         }
-        CrystalState state = getState(bot.getName().getString());
         World world = bot.getEntityWorld();
         double distance = bot.distanceTo(target);
         
