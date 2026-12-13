@@ -48,6 +48,9 @@ public class BotTicker {
             ServerPlayerEntity bot = BotManager.getBot(server, botName);
             if (bot != null && bot.isAlive()) {
 
+                // Emergency totem restoration outranks every temporary action lock.
+                BotUtils.prioritizeOffhandTotem(bot);
+
                 // Evaluate hunger and execute healing from authoritative server state.
                 BotUtils.tryStartAutomaticHealing(bot, server);
                 BotUtils.tickCustomHealing(bot, server);
