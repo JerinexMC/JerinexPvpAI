@@ -527,6 +527,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         lowHealthEscapeDelayTicks = 0;
         lowHealthEscapeCooldownTicks = 0;
         postHitMovementPauseTicks = 0;
+        movementTapStep = 0;
+        movementTapIsSTap = false;
+        movementTapCooldownTicks = 0;
         freshFoodActionCooldownTicks = 0;
         foodTechRepeatTicks = 0;
         customHealMode = CustomHealMode.NONE;
@@ -4654,7 +4657,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // pursuit, so use HeroBot's move command rather than trying to hold a physical W key.
         if (bot.onGround() && opponent != null && opponent.isAlive()
             && !isEntityTouchingAnyCobweb(client.level, opponent)
-            && !isHoldingFood(bot) && !isSpecialActionLocked()
+            && !isHoldingFood(bot) && !actionPriorityTagActive && !isSpecialActionLocked()
             && movementTapCooldownTicks <= 0 && bot.distanceTo(opponent) >= 1.8
             && bot.distanceTo(opponent) <= 3.4 && RANDOM.nextFloat() < 0.45F) {
             movementTapIsSTap = RANDOM.nextBoolean();
