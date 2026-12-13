@@ -207,12 +207,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int lowHealthEscapeType = 0;
     private int lowHealthEscapeDelayTicks = 0;
     private int lowHealthEscapeCooldownTicks = 0;
-    // Confirmed-hit W/S tap state machine. Delay one tick so the attack tick is never
-    // combined with the movement reset command.
-    private int movementTapStep = 0;
-    private boolean movementTapIsSTap = false;
-    private int movementTapDelayTicks = 0;
-    private int movementTapCooldownTicks = 0;
     private int freshFoodActionCooldownTicks = 0;
     private int foodTechRepeatTicks = 0;
     private int maceMirrorTechCooldownTicks = 0;
@@ -527,10 +521,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         lowHealthEscapeType = 0;
         lowHealthEscapeDelayTicks = 0;
         lowHealthEscapeCooldownTicks = 0;
-        movementTapStep = 0;
-        movementTapIsSTap = false;
-        movementTapDelayTicks = 0;
-        movementTapCooldownTicks = 0;
         freshFoodActionCooldownTicks = 0;
         foodTechRepeatTicks = 0;
         customHealMode = CustomHealMode.NONE;
@@ -1393,7 +1383,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void processBotTick(Minecraft client, Player bot) {
             clientTicks++;
             if (movementDirectionSwitchCooldownTicks > 0) movementDirectionSwitchCooldownTicks--;
-            if (movementTapCooldownTicks > 0) movementTapCooldownTicks--;
             if (bot.swinging && !wasBotSwinging) lastBotSwingTick = clientTicks;
             wasBotSwinging = bot.swinging;
             trackIncomingAttackers(client, bot);
@@ -1867,29 +1856,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Player opponent,
         boolean oppTouchingCobweb
     ) {
-
-        if (movementTapStep > 0 && (actionPriorityTagActive || isSpecialActionLocked()
-            || isHoldingFood(bot) || isEntityTouchingAnyCobweb(client.level, bot))) {
-            movementTapStep = 0;
-            movementTapDelayTicks = 0;
-        }
-        if (movementTapStep == 1) {
-            if (movementTapDelayTicks > 0) {
-                movementTapDelayTicks--;
-                return;
-            }
-            if (movementTapIsSTap) sendCommand(client, "player " + botName + " move backward");
-            else sendCommand(client, "player " + botName + " stop");
-            movementTapStep = 2;
-            return;
-        }
-        if (movementTapStep == 2) {
-            // Resume forward movement one tick after the reset command.
-            sendCommand(client, "player " + botName + " move");
-            movementTapStep = 0;
-            movementTapDelayTicks = 0;
-            return;
-        }
 
         if (webGappleRetreatTicks > 0) {
             // Tap backward briefly, then release, producing a deliberately slow retreat.
@@ -4655,26 +4621,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     ) {
         if (botTouchingCobweb) {
             return;
-        }
-
-        // W/S tap only after a confirmed grounded hit, using the spacing band from the
-        // experiment spec. A one-tick delay preserves the attack tick; the reset and
-        // forward-resume commands then occupy separate server ticks.
-        double hitDistance = opponent == null ? Double.MAX_VALUE : bot.distanceTo(opponent);
-        boolean canTap = bot.onGround() && opponent != null && opponent.isAlive()
-            && !isEntityTouchingAnyCobweb(client.level, opponent)
-            && !isHoldingFood(bot) && !actionPriorityTagActive && !isSpecialActionLocked()
-            && movementTapCooldownTicks <= 0 && bot.getHealth() >= 7.0F;
-        if (canTap && hitDistance >= 2.2 && hitDistance <= 2.95) {
-            movementTapIsSTap = false;
-            movementTapStep = 1;
-            movementTapDelayTicks = 1;
-            movementTapCooldownTicks = 9;
-        } else if (canTap && hitDistance >= 1.2 && hitDistance <= 2.15) {
-            movementTapIsSTap = true;
-            movementTapStep = 1;
-            movementTapDelayTicks = 1;
-            movementTapCooldownTicks = 9;
         }
 
         // Knockback heal: sprint-hit, then immediately eat when critically low and behind in health.
