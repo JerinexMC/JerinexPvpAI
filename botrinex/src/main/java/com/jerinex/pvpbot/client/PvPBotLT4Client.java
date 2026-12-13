@@ -207,10 +207,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int lowHealthEscapeType = 0;
     private int lowHealthEscapeDelayTicks = 0;
     private int lowHealthEscapeCooldownTicks = 0;
-    private int postHitMovementPauseTicks = 0;
-    // Experimental W/S tap sequence: release or tap backward for one tick, then resume forward movement.
+    // Confirmed-hit W/S tap state machine. Delay one tick so the attack tick is never
+    // combined with the movement reset command.
     private int movementTapStep = 0;
     private boolean movementTapIsSTap = false;
+    private int movementTapDelayTicks = 0;
     private int movementTapCooldownTicks = 0;
     private int freshFoodActionCooldownTicks = 0;
     private int foodTechRepeatTicks = 0;
@@ -526,9 +527,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         lowHealthEscapeType = 0;
         lowHealthEscapeDelayTicks = 0;
         lowHealthEscapeCooldownTicks = 0;
-        postHitMovementPauseTicks = 0;
         movementTapStep = 0;
         movementTapIsSTap = false;
+        movementTapDelayTicks = 0;
         movementTapCooldownTicks = 0;
         freshFoodActionCooldownTicks = 0;
         foodTechRepeatTicks = 0;
@@ -1418,7 +1419,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (boredWindRunCooldownTicks > 0) boredWindRunCooldownTicks--;
             if (preGapCooldownTicks > 0) preGapCooldownTicks--;
             if (lowHealthEscapeCooldownTicks > 0) lowHealthEscapeCooldownTicks--;
-            if (postHitMovementPauseTicks > 0) postHitMovementPauseTicks--;
             if (freshFoodActionCooldownTicks > 0) freshFoodActionCooldownTicks--;
             if (foodTechRepeatTicks > 0) foodTechRepeatTicks--;
             if (maceMirrorTechCooldownTicks > 0) maceMirrorTechCooldownTicks--;
@@ -1868,22 +1868,26 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean oppTouchingCobweb
     ) {
 
+        if (movementTapStep > 0 && (actionPriorityTagActive || isSpecialActionLocked()
+            || isHoldingFood(bot) || isEntityTouchingAnyCobweb(client.level, bot))) {
+            movementTapStep = 0;
+            movementTapDelayTicks = 0;
+        }
         if (movementTapStep == 1) {
+            if (movementTapDelayTicks > 0) {
+                movementTapDelayTicks--;
+                return;
+            }
             if (movementTapIsSTap) sendCommand(client, "player " + botName + " move backward");
             else sendCommand(client, "player " + botName + " stop");
             movementTapStep = 2;
             return;
         }
         if (movementTapStep == 2) {
-            // HeroBot/PvPBot's move command is the forward input; do not simulate a held W key.
+            // Resume forward movement one tick after the reset command.
             sendCommand(client, "player " + botName + " move");
             movementTapStep = 0;
-            return;
-        }
-
-        if (postHitMovementPauseTicks > 0) {
-            stopBotMove(client);
-            sendCommand(client, "player " + botName + " move");
+            movementTapDelayTicks = 0;
             return;
         }
 
@@ -4653,16 +4657,24 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        // Experimental W/S tap after a confirmed grounded melee hit. PvPBot already owns forward
-        // pursuit, so use HeroBot's move command rather than trying to hold a physical W key.
-        if (bot.onGround() && opponent != null && opponent.isAlive()
+        // W/S tap only after a confirmed grounded hit, using the spacing band from the
+        // experiment spec. A one-tick delay preserves the attack tick; the reset and
+        // forward-resume commands then occupy separate server ticks.
+        double hitDistance = opponent == null ? Double.MAX_VALUE : bot.distanceTo(opponent);
+        boolean canTap = bot.onGround() && opponent != null && opponent.isAlive()
             && !isEntityTouchingAnyCobweb(client.level, opponent)
             && !isHoldingFood(bot) && !actionPriorityTagActive && !isSpecialActionLocked()
-            && movementTapCooldownTicks <= 0 && bot.distanceTo(opponent) >= 1.8
-            && bot.distanceTo(opponent) <= 3.4 && RANDOM.nextFloat() < 0.45F) {
-            movementTapIsSTap = RANDOM.nextBoolean();
+            && movementTapCooldownTicks <= 0 && bot.getHealth() >= 7.0F;
+        if (canTap && hitDistance >= 2.2 && hitDistance <= 2.95) {
+            movementTapIsSTap = false;
             movementTapStep = 1;
-            movementTapCooldownTicks = randomRange(10, 16);
+            movementTapDelayTicks = 1;
+            movementTapCooldownTicks = 9;
+        } else if (canTap && hitDistance >= 1.2 && hitDistance <= 2.15) {
+            movementTapIsSTap = true;
+            movementTapStep = 1;
+            movementTapDelayTicks = 1;
+            movementTapCooldownTicks = 9;
         }
 
         // Knockback heal: sprint-hit, then immediately eat when critically low and behind in health.
@@ -4676,17 +4688,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             } else {
                 startCustomHeal(client, bot, opponent, CustomHealMode.KNOCKBACK, false);
             }
-        }
-
-        // Briefly break strafing rhythm after a grounded hit against a healthy opponent
-        // who is eating or trying to disengage. This is rolled independently per hit.
-        if (bot.onGround() && opponent != null && opponent.isAlive()
-            && opponent.getHealth() >= 14.0F
-            && (isHoldingFood(opponent) || isOpponentRunningAway(opponent, bot))
-            && RANDOM.nextFloat() < 0.85F) {
-            postHitMovementPauseTicks = randomRange(3, 5);
-            stopBotMove(client);
-            sendCommand(client, "player " + botName + " move");
         }
 
         // Queue the jump for this bot. It fires only after the bot next lands on the ground.
