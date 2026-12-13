@@ -379,6 +379,13 @@ public class BotCombat {
                 state.hitSelectDelayTicks = 0;
                 int reactionDelay = random.nextInt(settings.getFirstEncounterDelayMaxTicks() - settings.getFirstEncounterDelayMinTicks() + 1) + settings.getFirstEncounterDelayMinTicks();
                 state.firstEncounterDelayTicks = reactionDelay == 0 ? 0 : reactionDelay + 1;
+                // A healthy bot entering sword range deliberately gives the opponent
+                // a short first-hit window, but never repeats this delay mid-combo.
+                double openingDistance = bot.distanceTo(target);
+                if (bot.getHealth() >= 12.0F && openingDistance >= 2.7 && openingDistance <= 3.1
+                        && !touchingCobweb(bot)) {
+                    state.firstEncounterDelayTicks = 2;
+                }
                 state.critPriorityChosen = false;
             } else {
                 boolean tookDamage = state.encounterBotLastHealth >= 0.0f
@@ -983,9 +990,10 @@ public class BotCombat {
             return true;
         }
 
-        if (state.midrangeUtilityCooldown > 0 || distance < 3.2 || distance > 6.5
+        if (state.currentMode != CombatState.WeaponMode.MELEE
+                || state.midrangeUtilityCooldown > 0 || distance < 3.2 || distance > 6.5
                 || bot.getHealth() < 7.0F || touchingCobweb(bot)
-                || BotUtils.getState(name).isEating || bot.getOffHandStack().getItem() == Items.SHIELD && bot.isBlocking()) {
+                || BotUtils.getState(name).isEating || (bot.getOffHandStack().getItem() == Items.SHIELD && bot.isBlocking())) {
             return false;
         }
 
