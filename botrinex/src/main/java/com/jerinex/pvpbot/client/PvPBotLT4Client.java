@@ -388,6 +388,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int moleMiningAttemptTicks = 0;
     private int moleMiningRetryTicks = 0;
     private int moleMiningBreakTicks = 0;
+    private int moleAutoDecisionCooldownTicks = 0;
+    private int moleAutoAimRefreshTicks = 0;
 
     private final List<String> manualActionCommands = new ArrayList<>();
     private int manualActionIndex = 0;
@@ -1204,6 +1206,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         activeMoleAction = null;
         pendingMoleInventoryAction = null;
         moleInventoryLookupTicks = 0;
+        moleAutoDecisionCooldownTicks = 0;
+        moleAutoAimRefreshTicks = 0;
         if (shouldEnable) {
             resetAllState(client);
             sendCommand(client, "player " + botName + " stop");
@@ -1417,6 +1421,68 @@ public class PvPBotLT4Client implements ClientModInitializer {
             moleActionIndex = 0;
             sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
         }
+        if (activeMoleAction == null && pendingMoleInventoryAction == null
+            && moleActionIndex >= moleActionCommands.size()) {
+            tickMoleCombatAI(client, bot);
+        }
+    }
+
+    private void tickMoleCombatAI(Minecraft client, Player bot) {
+        if (bot == null || !bot.isAlive() || client.level == null) return;
+        if (moleAutoDecisionCooldownTicks > 0) {
+            moleAutoDecisionCooldownTicks--;
+            return;
+        }
+
+        Player opponent = findMoleOpponent(client, bot);
+        if (opponent == null || !opponent.isAlive()) return;
+
+        double distance = bot.distanceTo(opponent);
+        boolean botWebbed = isEntityTouchingAnyCobweb(client.level, bot);
+        boolean opponentWebbed = isEntityTouchingAnyCobweb(client.level, opponent);
+
+        // Keep the bot's view deliberately locked to the current interaction target
+        // while no placement/mining sequence owns its rotation.
+        if (moleAutoAimRefreshTicks-- <= 0) {
+            sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(0.65F)));
+            moleAutoAimRefreshTicks = 4;
+        }
+
+        // Escape priority: pulse water into an adjacent air block before attempting
+        // any offensive placement. The action handler performs the one-tick water pulse.
+        if (botWebbed) {
+            if (startMoleAction(client, "water")) {
+                moleAutoDecisionCooldownTicks = 24;
+                return;
+            }
+            moleAutoDecisionCooldownTicks = 8;
+            return;
+        }
+
+        // In close cave fights, try to head-web an exposed opponent. The placement
+        // action aims at the exact head block before issuing setblock.
+        if (!opponentWebbed && distance <= 4.5
+            && client.level.getBlockState(opponent.blockPosition().above()).isAir()) {
+            if (startMoleAction(client, "headweb")) {
+                moleAutoDecisionCooldownTicks = 36;
+                return;
+            }
+        }
+
+        // If head-webbing is unavailable, use a side/feet lever placement to contest
+        // the opponent's immediate space. Randomize the side to avoid a fixed pattern.
+        if (distance >= 1.5 && distance <= 4.0) {
+            String action = RANDOM.nextBoolean() ? "leverleft" : "leverright";
+            if (!client.level.getBlockState(bot.blockPosition().above()).is(Blocks.COBWEB)
+                && startMoleAction(client, action)) {
+                moleAutoDecisionCooldownTicks = 30;
+                return;
+            }
+        }
+
+        // Avoid hammering inventory queries or setblock attempts when the target
+        // position is obstructed; retry after a short pause.
+        moleAutoDecisionCooldownTicks = 6;
     }
 
     private net.minecraft.world.phys.BlockHitResult getMoleLookedBlock(Minecraft client, Player bot) {
