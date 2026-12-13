@@ -29,6 +29,9 @@ public class BotCombat {
         public Entity target = null;
         public String forcedTargetName = null;
         public int attackCooldown = 0;
+        public int backstabCooldownTicks = 0;
+        public boolean backstabAttemptActive = false;
+        public java.util.UUID backstabTargetUuid = null;
         public int firstEncounterDelayTicks = 0;
         public java.util.UUID encounterTargetUuid = null;
         public float encounterTargetLastHealth = -1.0f;
@@ -329,6 +332,9 @@ public class BotCombat {
 
         if (state.attackCooldown > 0) {
             state.attackCooldown--;
+        }
+        if (state.backstabCooldownTicks > 0) {
+            state.backstabCooldownTicks--;
         }
         if (state.hitSelectDelayTicks > 0) {
             state.hitSelectDelayTicks--;
@@ -942,9 +948,23 @@ public class BotCombat {
     }
     
     
-    private static boolean tryBackstabPositioning(ServerPlayerEntity bot, Entity target, BotSettings settings) {
+    private static boolean tryBackstabPositioning(ServerPlayerEntity bot, Entity target, CombatState state, BotSettings settings) {
         if (!bot.getCommandTags().contains("botrinex_backstab")
-                || !(target instanceof PlayerEntity opponent) || !opponent.isAlive()) return false;
+                || !(target instanceof PlayerEntity opponent) || !opponent.isAlive()) {
+            state.backstabAttemptActive = false;
+            state.backstabTargetUuid = null;
+            return false;
+        }
+
+        if (!opponent.getUuid().equals(state.backstabTargetUuid)) {
+            state.backstabTargetUuid = opponent.getUuid();
+            state.backstabAttemptActive = false;
+        }
+        if (!state.backstabAttemptActive) {
+            if (state.backstabCooldownTicks > 0
+                    || random.nextInt(100) >= settings.getBackstabChance()) return false;
+            state.backstabAttemptActive = true;
+        }
 
         Vec3d facing = opponent.getRotationVec(1.0f);
         Vec3d flatFacing = new Vec3d(facing.x, 0.0, facing.z);
@@ -957,7 +977,11 @@ public class BotCombat {
         double behindDot = flatFacing.dotProduct(fromTargetToBot.normalize());
 
         // A negative dot means the bot is behind the opponent's facing direction.
-        if (behindDot <= -0.62) return false;
+        if (behindDot <= -0.62) {
+            state.backstabAttemptActive = false;
+            state.backstabCooldownTicks = settings.getBackstabCooldownTicks();
+            return false;
+        }
 
         Vec3d backPosition = new Vec3d(
             opponent.getX() - flatFacing.x * 1.15,
@@ -987,7 +1011,7 @@ public class BotCombat {
             return;
         }
 
-        if (tryBackstabPositioning(bot, target, settings)) return;
+        if (tryBackstabPositioning(bot, target, state, settings)) return;
 
         var inventory = bot.getInventory();
 
@@ -1198,9 +1222,14 @@ public class BotCombat {
                     }
                     state.critFallTicks++;
                     if (state.critFallTicks >= requiredFallTicks) {
-                        if (settings.isPCritEnabled() && distance <= 3.3) bot.setSprinting(false);
-                        bot.fallDistance = 1.0f;
-                        attack(bot, target);
+                        // A real critical requires an actual descending fall and no sprint.
+                        // Never manufacture fall distance: wait for vanilla's real fall state.
+                        if (bot.isSprinting()) bot.setSprinting(false);
+                        if (bot.fallDistance >= 0.1f) {
+                            attack(bot, target);
+                        } else {
+                            return;
+                        }
                         state.critFallTicks = 0;
                         state.critPriorityChosen = false;
                         state.critPriorityForAttack = false;
@@ -1658,21 +1687,8 @@ public class BotCombat {
     
     
     private static void lookAtTarget(ServerPlayerEntity bot, Entity target) {
-        Vec3d targetPos = target.getEyePos();
-        Vec3d botPos = bot.getEyePos();
-        
-        double dx = targetPos.x - botPos.x;
-        double dy = targetPos.y - botPos.y;
-        double dz = targetPos.z - botPos.z;
-        
-        double horizontalDist = Math.sqrt(dx * dx + dz * dz);
-        
-        float yaw = (float) (MathHelper.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0f;
-        float pitch = (float) -(MathHelper.atan2(dy, horizontalDist) * (180.0 / Math.PI));
-        
-        bot.setYaw(yaw);
-        bot.setPitch(pitch);
-        bot.setHeadYaw(yaw);
+        // Shared smooth upper-chest aim; BotNavigation lowers the aim point for head-webs.
+        BotNavigation.lookAt(bot, target);
     }
     
     

@@ -42,6 +42,8 @@ public class BotSettings {
     private boolean criticalsEnabled = true;
     private boolean prioritizeCritEnabled = true;
     private int prioritizeCritChance = 100;
+    private int backstabChance = 20;
+    private int backstabCooldownTicks = 160;
     private boolean pCritEnabled = true;
     private int criticalFallTicks = 2;
     private int bowMinDrawTime = 40;
@@ -173,6 +175,8 @@ public class BotSettings {
     public boolean isCriticalsEnabled() { return criticalsEnabled; }
     public boolean isPrioritizeCritEnabled() { return prioritizeCritEnabled; }
     public int getPrioritizeCritChance() { return prioritizeCritChance; }
+    public int getBackstabChance() { return backstabChance; }
+    public int getBackstabCooldownTicks() { return backstabCooldownTicks; }
     public boolean isPCritEnabled() { return pCritEnabled; }
     public int getCriticalFallTicks() { return criticalFallTicks; }
     public int getBowMinDrawTime() { return bowMinDrawTime; }
@@ -293,6 +297,8 @@ public class BotSettings {
     public void setEncounterResetTicks(int value) { this.encounterResetTicks = Math.max(20, Math.min(1200, value)); save(); }
     public void setPrioritizeCritEnabled(boolean value) { this.prioritizeCritEnabled = value; save(); }
     public void setPrioritizeCritChance(int value) { this.prioritizeCritChance = Math.max(0, Math.min(100, value)); save(); }
+    public void setBackstabChance(int value) { this.backstabChance = Math.max(0, Math.min(100, value)); save(); }
+    public void setBackstabCooldownTicks(int value) { this.backstabCooldownTicks = Math.max(20, Math.min(1200, value)); save(); }
     public void setMoveSpeed(double value) { 
         this.moveSpeed = Math.max(0.1, Math.min(2.0, value)); 
         save(); 
