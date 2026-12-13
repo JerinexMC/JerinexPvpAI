@@ -1691,17 +1691,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 BlockPos ceiling = bot.blockPosition().above(2);
                 if (!isMoleBlockState(client.level.getBlockState(ceiling))) {
                     int moleSlot = findMoleBlockSlot(bot);
-                    if (moleSlot > 0) {
-                        ItemStack stack = bot.getInventory().getItem(moleSlot - 1);
-                        String blockId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-                        sendCommand(client, "player " + botName + " hotbar " + moleSlot);
-                        sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(ceiling)));
-                        sendCommand(client, "setblock " + ceiling.getX() + " " + ceiling.getY() + " "
-                            + ceiling.getZ() + " " + blockId + " replace");
-                        sendCommand(client, "clear " + botName + " " + blockId + " 1");
-                        sendCommand(client, "playsound minecraft:block.stone.place master @a "
-                            + ceiling.getX() + " " + ceiling.getY() + " " + ceiling.getZ() + " 0.8 1.0");
-                    }
+                    if (moleSlot <= 0) return true;
+                    ItemStack stack = bot.getInventory().getItem(moleSlot - 1);
+                    String blockId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+                    sendCommand(client, "player " + botName + " hotbar " + moleSlot);
+                    sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(ceiling)));
+                    sendCommand(client, "setblock " + ceiling.getX() + " " + ceiling.getY() + " "
+                        + ceiling.getZ() + " " + blockId + " replace");
+                    sendCommand(client, "clear " + botName + " " + blockId + " 1");
+                    sendCommand(client, "playsound minecraft:block.stone.place master @a "
+                        + ceiling.getX() + " " + ceiling.getY() + " " + ceiling.getZ() + " 0.8 1.0");
                 }
                 molePressureSetupDelayTicks = 0;
                 molePressureSetupPending = true;
@@ -1718,8 +1717,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
             if (!molePressureMoleBlockStage) {
                 BlockPos ceiling = bot.blockPosition().above(2);
-                int moleSlot = findMoleBlockSlot(bot);
-                if (moleSlot > 0) {
+                if (!isMoleBlockState(client.level.getBlockState(ceiling))) {
+                    int moleSlot = findMoleBlockSlot(bot);
+                    if (moleSlot <= 0) return true;
                     ItemStack moleStack = bot.getInventory().getItem(moleSlot - 1);
                     String blockId = BuiltInRegistries.ITEM.getKey(moleStack.getItem()).toString();
                     sendCommand(client, "player " + botName + " hotbar " + moleSlot);
@@ -1734,23 +1734,22 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 molePressureSetupDelayTicks = 1;
                 return true;
             }
-            molePressureSetupPending = false;
             if (opponent.isAlive() && (molePressureOpponentUuid == null
                 || molePressureOpponentUuid.equals(opponent.getUUID()))) {
                 BlockPos platePos = opponent.blockPosition();
                 int plateSlot = findPressurePlateInventorySlot(bot);
-                if (plateSlot >= 0) {
-                    ItemStack plateStack = bot.getInventory().getItem(plateSlot);
-                    String plateId = BuiltInRegistries.ITEM.getKey(plateStack.getItem()).toString();
-                    sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(platePos)));
-                    sendCommand(client, "setblock " + platePos.getX() + " " + platePos.getY() + " "
-                        + platePos.getZ() + " " + plateId + " replace");
-                    sendCommand(client, "clear " + botName + " " + plateId + " 1");
-                    sendCommand(client, "playsound minecraft:block.wood.place master @a "
-                        + platePos.getX() + " " + platePos.getY() + " " + platePos.getZ() + " 0.8 1.0");
-                    molePressureHeadwebDelayTicks = randomRange(1, 4);
-                }
+                if (plateSlot < 0) return true;
+                ItemStack plateStack = bot.getInventory().getItem(plateSlot);
+                String plateId = BuiltInRegistries.ITEM.getKey(plateStack.getItem()).toString();
+                sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(platePos)));
+                sendCommand(client, "setblock " + platePos.getX() + " " + platePos.getY() + " "
+                    + platePos.getZ() + " " + plateId + " replace");
+                sendCommand(client, "clear " + botName + " " + plateId + " 1");
+                sendCommand(client, "playsound minecraft:block.wood.place master @a "
+                    + platePos.getX() + " " + platePos.getY() + " " + platePos.getZ() + " 0.8 1.0");
+                molePressureHeadwebDelayTicks = randomRange(1, 4);
             }
+            molePressureSetupPending = false;
             return true;
         }
 
