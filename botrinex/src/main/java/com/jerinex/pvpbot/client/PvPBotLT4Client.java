@@ -1603,16 +1603,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     }
                     if (--moleWebEscapeTicks <= 0) {
                         sendCommand(client, "player " + botName + " stop");
-                        if (client.level.getBlockState(moleWebEscapeTarget).is(Blocks.COBWEB)) {
-                            sendCommand(client, "setblock " + moleWebEscapeTarget.getX() + " "
-                                + moleWebEscapeTarget.getY() + " " + moleWebEscapeTarget.getZ()
-                                + " minecraft:air replace");
-                            sendCommand(client, "playsound minecraft:block.cobweb.break master @a "
-                                + moleWebEscapeTarget.getX() + " " + moleWebEscapeTarget.getY() + " "
-                                + moleWebEscapeTarget.getZ() + " 0.8 1.0");
+                        if (client.level.getBlockState(moleWebEscapeTarget).isAir()) {
+                            moleAutoLeverTarget = moleWebEscapeTarget;
+                            moleAutoLeverDelayTicks = randomRange(2, 6);
                         }
-                        moleAutoLeverTarget = moleWebEscapeTarget;
-                        moleAutoLeverDelayTicks = randomRange(2, 6);
                         moleWebEscapeTarget = null;
                     }
                     return true;
@@ -1749,7 +1743,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                         && stack.is(Items.COBWEB), 0);
                     if (webSlot > 0) {
                         sendCommand(client, "player " + botName + " hotbar " + webSlot);
-                        sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenter(head)));
+                        sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(head)));
                         sendCommand(client, "setblock " + head.getX() + " " + head.getY() + " "
                             + head.getZ() + " minecraft:cobweb replace");
                         sendCommand(client, "clear " + botName + " minecraft:cobweb 1");
