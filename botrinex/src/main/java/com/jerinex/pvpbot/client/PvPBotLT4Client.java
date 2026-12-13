@@ -457,6 +457,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 controller.moleActionIndex = 0;
                 controller.moleBodySpaceBlockedLastTick.clear();
                 controller.moleAutoLeverTarget = null;
+                controller.moleAutoLeverQueue.clear();
                 controller.moleWebEscapeTarget = null;
                 controller.moleWebEscapeTicks = 0;
                 controller.moleWebEscapeEatTicks = 0;
@@ -1169,7 +1170,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (id.equals("dirt") || id.equals("coarse_dirt") || id.equals("rooted_dirt")
             || id.equals("gravel") || id.equals("grass_block") || id.equals("podzol")
             || id.equals("mycelium") || id.equals("sand") || id.equals("red_sand")) return false;
-        return id.contains("stone") || id.contains("deepslate") || id.contains("andesite")
+        return isMoleBlockState(state) || id.contains("stone") || id.contains("deepslate") || id.contains("andesite")
             || id.contains("diorite") || id.contains("granite") || id.contains("tuff")
             || id.contains("calcite") || id.contains("ore") || id.contains("copper")
             || id.contains("amethyst") || id.contains("dripstone") || id.contains("basalt")
@@ -1454,6 +1455,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int moleWaterPulseTicks = 0;
     private int moleAutoLeverDelayTicks = 0;
     private BlockPos moleAutoLeverTarget = null;
+    private final List<BlockPos> moleAutoLeverQueue = new ArrayList<>();
     private int molePressureSetupDelayTicks = 0;
     private boolean molePressureSetupPending = false;
     private boolean molePressureMoleBlockStage = false;
@@ -1505,13 +1507,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         BlockPos bodyHead = BlockPos.containing(bot.getX(), bot.getEyeY() - 0.12, bot.getZ());
         BlockPos[] bodyCells = {bodyFeet, bodyTorso, bodyHead};
         for (BlockPos cell : bodyCells) {
-            boolean blockedNow = !client.level.getBlockState(cell).isAir()
-                && !client.level.getBlockState(cell).canBeReplaced();
+            BlockState bodyState = client.level.getBlockState(cell);
+            // Cobwebs are replaceable, but they still occupy the bot's body space.
+            boolean blockedNow = !bodyState.isAir();
             Boolean blockedBefore = moleBodySpaceBlockedLastTick.put(cell.immutable(), blockedNow);
             if (blockedBefore != null && blockedBefore && !blockedNow
-                && moleAutoLeverTarget == null && moleWebEscapeTicks <= 0) {
-                moleAutoLeverTarget = cell.immutable();
-                moleAutoLeverDelayTicks = randomRange(2, 6);
+                && moleWebEscapeTicks <= 0 && !moleAutoLeverQueue.contains(cell)) {
+                moleAutoLeverQueue.add(cell.immutable());
             }
         }
         boolean feetCaught = client.level.getBlockState(feetWeb).is(Blocks.COBWEB);
@@ -1595,6 +1597,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
             moleWebEscapeTarget = null;
         }
 
+        // Queue every newly opened body cell; several cells can open on the same tick.
+        if (moleAutoLeverTarget == null && !moleAutoLeverQueue.isEmpty()) {
+            moleAutoLeverTarget = moleAutoLeverQueue.remove(0).immutable();
+            moleAutoLeverDelayTicks = randomRange(2, 6);
+        }
+
         // Place a lever into the newly opened body-space after a short reaction delay.
         if (moleAutoLeverTarget != null) {
             if (moleAutoLeverDelayTicks > 0) {
@@ -1607,15 +1615,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 int leverSlot = findOrMoveHotbarSlot(bot, this::isMoleLeverItem, 0);
                 if (leverSlot > 0) {
                     String state = getMoleAutoLeverState(client, bot, target);
-                    if (state == null) return true;
-                    sendCommand(client, "player " + botName + " hotbar " + leverSlot);
-                    sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(target)));
-                    sendCommand(client, "setblock " + target.getX() + " " + target.getY() + " "
-                        + target.getZ() + " " + state + " replace");
-                    sendCommand(client, "clear " + botName + " minecraft:lever 1");
-                    sendCommand(client, "playsound minecraft:block.wood.place master @a "
-                        + target.getX() + " " + target.getY() + " " + target.getZ() + " 0.8 1.0");
-                    return true;
+                    if (state != null) {
+                        sendCommand(client, "player " + botName + " hotbar " + leverSlot);
+                        // Turn toward the exact placement cell before issuing setblock.
+                        sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(target)));
+                        sendCommand(client, "setblock " + target.getX() + " " + target.getY() + " "
+                            + target.getZ() + " " + state + " replace");
+                        sendCommand(client, "clear " + botName + " minecraft:lever 1");
+                        sendCommand(client, "playsound minecraft:block.wood.place master @a "
+                            + target.getX() + " " + target.getY() + " " + target.getZ() + " 0.8 1.0");
+                    }
                 }
             }
         }
@@ -1625,9 +1634,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
         BlockPos opponentFeet = opponent.blockPosition();
         BlockPos opponentPlate = opponentFeet;
         boolean opponentOnPlate = isPressurePlateBlock(client.level.getBlockState(opponentPlate));
+        boolean opponentUnderPlate = isPressurePlateBlock(client.level.getBlockState(opponentFeet.above()))
+            || isPressurePlateBlock(client.level.getBlockState(opponentFeet.above(2)));
 
-        // Lower-Y universal rule: sneak while the opponent is on/under a pressure plate.
-        if (opponentOnPlate && bot.getY() < opponent.getY()) {
+        // Lower-Y universal rule: sneak while the opponent stands on a plate or is below one.
+        if ((opponentOnPlate || opponentUnderPlate) && bot.getY() < opponent.getY()) {
             if (!molePressureSneakActive) {
                 sendCommand(client, "player " + botName + " sneak");
                 molePressureSneakActive = true;
@@ -1636,13 +1647,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
             sendCommand(client, "player " + botName + " unsneak");
             molePressureSneakActive = false;
         }
-        if (opponentHeadWebbed || opponentOnPlate) {
+        if (opponentHeadWebbed || opponentOnPlate || opponentUnderPlate) {
             sendCommand(client, "player " + botName + " unsprint");
         }
 
         // Offensive setup: head-webbed target with a solid floor and ceiling.
         boolean solidFloor = client.level.getBlockState(opponentFeet.below()).isSolidRender();
-        boolean solidCeiling = !client.level.getBlockState(opponentFeet.above(2)).isAir();
+        boolean solidCeiling = client.level.getBlockState(opponentFeet.above(2))
+            .isSolidRender(client.level, opponentFeet.above(2));
         if (opponentHeadWebbed && solidFloor && solidCeiling && molePressureSetupDelayTicks <= 0
             && !molePressureSetupPending) {
             if (bot.blockPosition().getY() == opponentFeet.getY()) {
@@ -1680,6 +1692,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                         ItemStack stack = bot.getInventory().getItem(moleSlot - 1);
                         String blockId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
                         sendCommand(client, "player " + botName + " hotbar " + moleSlot);
+                        sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(ceiling)));
                         sendCommand(client, "setblock " + ceiling.getX() + " " + ceiling.getY() + " "
                             + ceiling.getZ() + " " + blockId + " replace");
                         sendCommand(client, "clear " + botName + " " + blockId + " 1");
@@ -1726,6 +1739,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 if (plateSlot >= 0) {
                     ItemStack plateStack = bot.getInventory().getItem(plateSlot);
                     String plateId = BuiltInRegistries.ITEM.getKey(plateStack.getItem()).toString();
+                    sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(platePos)));
                     sendCommand(client, "setblock " + platePos.getX() + " " + platePos.getY() + " "
                         + platePos.getZ() + " " + plateId + " replace");
                     sendCommand(client, "clear " + botName + " " + plateId + " 1");
