@@ -29,6 +29,13 @@ public class BotCombat {
         public Entity target = null;
         public String forcedTargetName = null;
         public int attackCooldown = 0;
+        public int firstEncounterDelayTicks = 0;
+        public java.util.UUID encounterTargetUuid = null;
+        public float encounterTargetLastHealth = -1.0f;
+        public float encounterBotLastHealth = -1.0f;
+        public boolean encounterHadHit = false;
+        public boolean critPriorityChosen = false;
+        public boolean critPriorityForAttack = false;
         public int bowDrawTicks = 0;
         public boolean isDrawingBow = false;
         public Entity lastAttacker = null;
@@ -60,6 +67,10 @@ public class BotCombat {
         public int cobwebWaterCooldown = 0;
         public int cobwebWaterRemoveTicks = -1;
         public BlockPos cobwebWaterPos = null;
+        public boolean wasTouchingCobwebForWater = false;
+        public boolean waterEscapeAttemptedThisWeb = false;
+        public int waterBucketRestoreTicks = 0;
+        public int waterBucketRestoreSlot = -1;
         public int headCobwebTicks = 0;
         public boolean headCobwebMiningStopped = false;
         
@@ -222,9 +233,8 @@ public class BotCombat {
             if (pendingElytra != null && !pendingElytra.isEmpty()) {
                 storeItemSafely(bot, pendingElytra);
             }
-            // A weak opponent within three blocks takes priority over head-web mining/escape.
-            // Let the normal combat AI attack; do not issue a manual player attack command.
-            if (!shouldFightFromCobweb(bot, contactState)) return;
+            // Being webbed must not suppress the normal combat loop. Head-web mining
+            // has its own bounded handler above; otherwise keep targeting and fighting.
         }
 
         if (handleAntiElytraMaceEscape(bot, server)) return;
@@ -335,9 +345,47 @@ public class BotCombat {
 
         Entity target = findTarget(bot, state, settings, server);
         state.target = target;
-        
-
-        
+        long encounterTick = bot.getWorld().getTime();
+        if (target == null) {
+            state.encounterTargetUuid = null;
+            state.encounterTargetLastHealth = -1.0f;
+            state.encounterBotLastHealth = -1.0f;
+            state.firstEncounterDelayTicks = 0;
+            state.encounterHadHit = false;
+            state.critPriorityChosen = false;
+        } else {
+            boolean targetChanged = !target.getUuid().equals(state.encounterTargetUuid);
+            if (targetChanged) {
+                state.encounterTargetUuid = target.getUuid();
+                state.encounterTargetLastHealth = target instanceof LivingEntity living ? living.getHealth() : -1.0f;
+                state.encounterBotLastHealth = bot.getHealth();
+                state.lastCombatActivityTick = encounterTick;
+                state.encounterHadHit = false;
+                int reactionDelay = random.nextInt(settings.getFirstEncounterDelayMaxTicks() - settings.getFirstEncounterDelayMinTicks() + 1) + settings.getFirstEncounterDelayMinTicks();
+                state.firstEncounterDelayTicks = reactionDelay == 0 ? 0 : reactionDelay + 1;
+                state.critPriorityChosen = false;
+            } else {
+                boolean tookDamage = state.encounterBotLastHealth >= 0.0f
+                    && bot.getHealth() < state.encounterBotLastHealth - 0.001f;
+                state.encounterBotLastHealth = bot.getHealth();
+                if (target instanceof LivingEntity living) {
+                    float targetHealth = living.getHealth();
+                    if (state.encounterTargetLastHealth >= 0.0f && targetHealth < state.encounterTargetLastHealth - 0.001f) tookDamage = true;
+                    state.encounterTargetLastHealth = targetHealth;
+                }
+                if (tookDamage) {
+                    state.lastCombatActivityTick = encounterTick;
+                    state.encounterHadHit = true;
+                } else if (state.encounterHadHit && encounterTick - state.lastCombatActivityTick >= settings.getEncounterResetTicks()) {
+                    state.encounterHadHit = false;
+                    state.lastCombatActivityTick = encounterTick;
+                    int reactionDelay = random.nextInt(settings.getFirstEncounterDelayMaxTicks() - settings.getFirstEncounterDelayMinTicks() + 1) + settings.getFirstEncounterDelayMinTicks();
+                    state.firstEncounterDelayTicks = reactionDelay == 0 ? 0 : reactionDelay + 1;
+                    state.critPriorityChosen = false;
+                }
+            }
+        }
+        if (state.firstEncounterDelayTicks > 0) state.firstEncounterDelayTicks--;
 
         if (target == null) {
 
@@ -755,31 +803,11 @@ public class BotCombat {
         boolean hasMace = findMace(inventory) >= 0;
         boolean hasSpear = findSpear(inventory) >= 0;
 
-        // When the opponent is visibly holding a mace, answer with mace combat.
-        // If they are grounded, make one stable 50/50 choice between mace mode
-        // and ordinary ground melee for this opponent (no per-tick rerolling).
-        if (target instanceof PlayerEntity opponentPlayer
-                && opponentPlayer.getMainHandStack().isOf(Items.MACE)
-                && hasMace && settings.isMaceEnabled()) {
-            String targetKey = opponentPlayer.getUuid().toString();
-            if (!targetKey.equals(state.maceGroundChoiceTarget)) {
-                state.maceGroundChoiceTarget = targetKey;
-                state.useGroundMeleeAgainstMace = opponentPlayer.isOnGround()
-                        && Math.random() < 0.50;
-            }
-            if (!opponentPlayer.isOnGround()) {
-                state.useGroundMeleeAgainstMace = false;
-            }
-            if (!state.useGroundMeleeAgainstMace) {
-                state.currentMode = CombatState.WeaponMode.MACE;
-                return;
-            }
-            state.currentMode = CombatState.WeaponMode.MELEE;
-            return;
-        } else {
-            state.maceGroundChoiceTarget = null;
-            state.useGroundMeleeAgainstMace = false;
-        }
+        // Ordinary weapon selection never chooses a mace. Ground mace attempts
+        // are reserved for BotRinex's explicitly timed WCRUN -> mace sequence.
+        // Elytra mace remains handled by the independent ElytraMace state machine.
+        state.maceGroundChoiceTarget = null;
+        state.useGroundMeleeAgainstMace = false;
 
         double meleeRange = settings.getMeleeRange();
         double rangedMinRange = settings.getRangedMinRange();
@@ -791,8 +819,8 @@ public class BotCombat {
             state.currentMode = CombatState.WeaponMode.CRYSTAL;
         } else if (target != null && BotAnchorPvp.canUseAnchorPvp(bot, target, settings)) {
             state.currentMode = CombatState.WeaponMode.ANCHOR;
-        } else if (hasMace && distance <= maceRange && settings.isMaceEnabled()) {
-            state.currentMode = CombatState.WeaponMode.MACE;
+        } else if (hasMelee && distance <= meleeRange * 2) {
+            state.currentMode = CombatState.WeaponMode.MELEE;
         } else if (hasSpear && distance <= spearRange && settings.isSpearEnabled()) {
             state.currentMode = CombatState.WeaponMode.SPEAR;
         } else if (!settings.isRangedRetreatOnClose() && hasMelee && distance <= meleeRange * 2) {
@@ -1082,6 +1110,7 @@ public class BotCombat {
         }
 
         if (distance <= meleeRange && state.attackCooldown <= 0) {
+            if (state.firstEncounterDelayTicks > 0) return;
             if (state.hitSelectDelayTicks > 0) {
                 return;
             }
@@ -1113,26 +1142,42 @@ public class BotCombat {
             }
             
 
-            if (settings.isCriticalsEnabled() && !bot.isTouchingWater() && !bot.isSubmergedInWater()) {
+            if (!state.critPriorityChosen) {
+                state.critPriorityForAttack = settings.isCriticalsEnabled()
+                    && settings.isPrioritizeCritEnabled()
+                    && random.nextInt(100) < settings.getPrioritizeCritChance();
+                state.critPriorityChosen = true;
+            }
+            if (state.critPriorityForAttack && !bot.isTouchingWater() && !bot.isSubmergedInWater()) {
                 if (bot.isOnGround()) {
-                    bot.setSprinting(false);
                     bot.jump();
                     state.critFallTicks = 0;
                     return;
                 } else if (bot.getVelocity().y < 0) {
-                    // Critical hits require descending, non-sprinting airtime.
-                    bot.setSprinting(false);
+                    // Keep sprint until the final critical window. Release it only
+                    // on the descending tick immediately before the configured hit.
+                    int requiredFallTicks = settings.getCriticalFallTicks();
+                    if (settings.isPCritEnabled()
+                        && distance <= 3.3
+                        && state.critFallTicks + 2 >= requiredFallTicks) {
+                        bot.setSprinting(false);
+                    }
                     state.critFallTicks++;
-                    if (state.critFallTicks >= settings.getCriticalFallTicks()) {
+                    if (state.critFallTicks >= requiredFallTicks) {
+                        if (settings.isPCritEnabled() && distance <= 3.3) bot.setSprinting(false);
                         bot.fallDistance = 1.0f;
                         attack(bot, target);
                         state.critFallTicks = 0;
+                        state.critPriorityChosen = false;
+                        state.critPriorityForAttack = false;
                         int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
                         state.attackCooldown = cooldown;
                     }
                 }
             } else {
                 attackWithCarpet(bot, target, server);
+                state.critPriorityChosen = false;
+                state.critPriorityForAttack = false;
                 
                 int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
                 state.attackCooldown = cooldown;
@@ -2016,7 +2061,9 @@ public class BotCombat {
 
     private static void tickCobwebWaterIllusion(ServerPlayerEntity bot, CombatState state) {
         var world = bot.getEntityWorld();
+        var inventory = bot.getInventory();
 
+        // The temporary water is an escape illusion, not a permanent world edit.
         if (state.cobwebWaterRemoveTicks > 0 && --state.cobwebWaterRemoveTicks == 0) {
             BlockPos pos = state.cobwebWaterPos;
             if (pos != null && world.getBlockState(pos).isOf(Blocks.WATER)) {
@@ -2027,14 +2074,47 @@ public class BotCombat {
             state.cobwebWaterRemoveTicks = -1;
         }
 
-        if (state.cobwebWaterCooldown > 0) state.cobwebWaterCooldown--;
-        if (!touchingCobweb(bot)) {
+        // Fake the normal empty-bucket interval, then restore the water bucket.
+        if (state.waterBucketRestoreTicks > 0 && --state.waterBucketRestoreTicks == 0) {
+            int slot = state.waterBucketRestoreSlot;
+            boolean restored = false;
+            if (slot >= 0 && slot < 36 && inventory.getStack(slot).isOf(Items.BUCKET)) {
+                inventory.setStack(slot, new ItemStack(Items.WATER_BUCKET));
+                restored = true;
+            }
+            if (!restored) {
+                // If another action moved the temporary empty bucket, restore
+                // that bucket in its new slot instead of creating a duplicate.
+                for (int i = 0; i < 36; i++) {
+                    if (inventory.getStack(i).isOf(Items.BUCKET)) {
+                        inventory.setStack(i, new ItemStack(Items.WATER_BUCKET));
+                        restored = true;
+                        break;
+                    }
+                }
+            }
+            state.waterBucketRestoreSlot = -1;
+        }
+
+        boolean touching = touchingCobweb(bot);
+        if (!touching) {
+            // A new web entry starts a fresh escape attempt; no stale cooldown.
+            state.wasTouchingCobwebForWater = false;
+            state.waterEscapeAttemptedThisWeb = false;
             state.cobwebWaterDelay = -1;
+            state.cobwebWaterCooldown = 0;
             return;
         }
-        if (state.cobwebWaterCooldown > 0) return;
+        if (!state.wasTouchingCobwebForWater) {
+            state.wasTouchingCobwebForWater = true;
+            state.waterEscapeAttemptedThisWeb = false;
+            state.cobwebWaterDelay = -1;
+            state.cobwebWaterCooldown = 0;
+        }
+        // One water-out attempt per web entry. It can trigger again only after
+        // the bot has escaped and later becomes webbed again.
+        if (state.waterEscapeAttemptedThisWeb) return;
 
-        var inventory = bot.getInventory();
         int bucketSlot = -1;
         for (int i = 0; i < 36; i++) {
             if (inventory.getStack(i).isOf(Items.WATER_BUCKET)) { bucketSlot = i; break; }
@@ -2070,10 +2150,31 @@ public class BotCombat {
             world.setBlockState(placePos, Blocks.WATER.getDefaultState(), 3);
             world.playSound(null, placePos, SoundEvents.ITEM_BUCKET_EMPTY, SoundCategory.BLOCKS, 1.0f, 1.0f);
             state.cobwebWaterPos = placePos.toImmutable();
-            state.cobwebWaterRemoveTicks = 20;
-            state.cobwebWaterCooldown = 100;
+            int denseWebCount = countCobwebsNear(bot, 2);
+            int nearbyWebCount = countCobwebsNear(bot, 3);
+            state.cobwebWaterRemoveTicks = denseWebCount >= 2 ? 16 : (nearbyWebCount <= 1 ? 8 : 14);
+            state.waterBucketRestoreSlot = bucketSlot;
+            state.waterBucketRestoreTicks = 14;
+            inventory.setStack(bucketSlot, new ItemStack(Items.BUCKET));
+            state.waterEscapeAttemptedThisWeb = true;
         }
         state.cobwebWaterDelay = -1;
+    }
+
+    private static int countCobwebsNear(ServerPlayerEntity bot, int radius) {
+        BlockPos center = bot.getBlockPos();
+        var world = bot.getEntityWorld();
+        int count = 0;
+        int radiusSquared = radius * radius;
+        for (int x = -radius; x <= radius; x++) {
+            for (int y = -radius; y <= radius; y++) {
+                for (int z = -radius; z <= radius; z++) {
+                    if (x * x + y * y + z * z > radiusSquared) continue;
+                    if (world.getBlockState(center.add(x, y, z)).isOf(Blocks.COBWEB)) count++;
+                }
+            }
+        }
+        return count;
     }
 
     private static int getCobwebWaterDelay(ServerPlayerEntity bot, CombatState state) {
@@ -2143,7 +2244,9 @@ public class BotCombat {
         // Do not turn toward/mining-tap the web when a low-health opponent is in melee range.
         // Returning false lets BotCombat's existing automatic attack logic handle the fight.
         if (shouldFightFromCobweb(bot, state)) return false;
-        if (bot.getHealth() < 10.0f || state.headCobwebMiningStopped) return true;
+        // Low health or a completed mining attempt must release control to combat AI.
+        // Never keep returning true forever while the head remains webbed.
+        if (bot.getHealth() < 10.0f || state.headCobwebMiningStopped) return false;
 
         state.headCobwebTicks++;
         BotNavigation.lookAtPosition(bot, Vec3d.ofCenter(webPos));

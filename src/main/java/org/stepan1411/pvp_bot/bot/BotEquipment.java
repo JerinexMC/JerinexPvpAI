@@ -28,6 +28,10 @@ public class BotEquipment {
     }
 
     private static void equipBestArmor(ServerPlayerEntity bot) {
+        // Avoid swapping equipment during the damage/hurt animation. The server
+        // can otherwise briefly replicate an empty armor slot before the new
+        // stack is synchronized, making the armor visibly blink off and on.
+        if (bot == null || bot.hurtTime > 0) return;
         equipBestForSlot(bot, EquipmentSlot.HEAD);
         equipBestForSlot(bot, EquipmentSlot.CHEST);
         equipBestForSlot(bot, EquipmentSlot.LEGS);

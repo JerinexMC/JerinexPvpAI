@@ -86,6 +86,18 @@ public class BotCommand {
     private static void registerRoot(CommandDispatcher<ServerCommandSource> dispatcher, String rootLiteral) {
         dispatcher.register(cmd(rootLiteral, "PvP Bot control")
             .requires(s -> true)
+            .then(CommandManager.literal("p-crit")
+                .then(CommandManager.literal("true").executes(ctx -> {
+                    BotSettings.get().setPCritEnabled(true);
+                    ctx.getSource().sendFeedback(() -> Text.literal("P-crits enabled"), false);
+                    return 1;
+                }))
+                .then(CommandManager.literal("false").executes(ctx -> {
+                    BotSettings.get().setPCritEnabled(false);
+                    ctx.getSource().sendFeedback(() -> Text.literal("P-crits disabled"), false);
+                    return 1;
+                }))
+            )
 
             // ========== SPAWN ==========
             .then(CommandManager.literal("spawn")
@@ -387,6 +399,11 @@ public class BotCommand {
         settings.then(boolSetting("shield-mace", "Auto-shield against mace", () -> BotSettings.get().isShieldMace(), v -> BotSettings.get().setShieldMace(v), BotSettings.DEFAULTS::isShieldMace));
         settings.then(intSetting("attack-cooldown", "Ticks between melee attacks", () -> BotSettings.get().getAttackCooldown(), v -> BotSettings.get().setAttackCooldown(v), 1, 40, BotSettings.DEFAULTS::getAttackCooldown));
         settings.then(doubleSetting("melee-range", "Melee attack range", () -> BotSettings.get().getMeleeRange(), v -> BotSettings.get().setMeleeRange(v), 2.0, 6.0, BotSettings.DEFAULTS::getMeleeRange));
+        settings.then(intSetting("first-hit-min", "Minimum first-encounter hit delay (ticks)", () -> BotSettings.get().getFirstEncounterDelayMinTicks(), v -> BotSettings.get().setFirstEncounterDelayMinTicks(v), 0, 40, BotSettings.DEFAULTS::getFirstEncounterDelayMinTicks));
+        settings.then(intSetting("first-hit-max", "Maximum first-encounter hit delay (ticks)", () -> BotSettings.get().getFirstEncounterDelayMaxTicks(), v -> BotSettings.get().setFirstEncounterDelayMaxTicks(v), 0, 40, BotSettings.DEFAULTS::getFirstEncounterDelayMaxTicks));
+        settings.then(intSetting("encounter-reset", "No-damage time before new encounter (ticks)", () -> BotSettings.get().getEncounterResetTicks(), v -> BotSettings.get().setEncounterResetTicks(v), 20, 1200, BotSettings.DEFAULTS::getEncounterResetTicks));
+        settings.then(boolSetting("prioritize-crit", "Wait for falling critical hits", () -> BotSettings.get().isPrioritizeCritEnabled(), v -> BotSettings.get().setPrioritizeCritEnabled(v), BotSettings.DEFAULTS::isPrioritizeCritEnabled));
+        settings.then(intSetting("prioritize-crit-chance", "Chance to wait for falling crit (%)", () -> BotSettings.get().getPrioritizeCritChance(), v -> BotSettings.get().setPrioritizeCritChance(v), 0, 100, BotSettings.DEFAULTS::getPrioritizeCritChance));
         settings.then(doubleSetting("move-speed", "Movement speed multiplier", () -> BotSettings.get().getMoveSpeed(), v -> BotSettings.get().setMoveSpeed(v), 0.1, 2.0, BotSettings.DEFAULTS::getMoveSpeed));
         settings.then(boolSetting("auto-totem", "Auto-equip totem to offhand", () -> BotSettings.get().isAutoTotemEnabled(), v -> BotSettings.get().setAutoTotemEnabled(v), BotSettings.DEFAULTS::isAutoTotemEnabled));
         settings.then(boolSetting("totem-priority", "Keep totem over shield in offhand", () -> BotSettings.get().isTotemPriority(), v -> BotSettings.get().setTotemPriority(v), BotSettings.DEFAULTS::isTotemPriority));

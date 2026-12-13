@@ -35,8 +35,14 @@ public class BotSettings {
     private double rangedMaxRange = 60.0;
     private double maceRange = 6.0;
     private int attackCooldown = 10;
+    private int firstEncounterDelayMinTicks = 3;
+    private int firstEncounterDelayMaxTicks = 7;
+    private int encounterResetTicks = 120;
     private double moveSpeed = 1.0;
     private boolean criticalsEnabled = true;
+    private boolean prioritizeCritEnabled = true;
+    private int prioritizeCritChance = 100;
+    private boolean pCritEnabled = true;
     private int criticalFallTicks = 2;
     private int bowMinDrawTime = 40;
     private boolean rangedEnabled = true;
@@ -160,8 +166,14 @@ public class BotSettings {
     public double getRangedMaxRange() { return rangedMaxRange; }
     public double getMaceRange() { return maceRange; }
     public int getAttackCooldown() { return attackCooldown; }
+    public int getFirstEncounterDelayMinTicks() { return firstEncounterDelayMinTicks; }
+    public int getFirstEncounterDelayMaxTicks() { return firstEncounterDelayMaxTicks; }
+    public int getEncounterResetTicks() { return encounterResetTicks; }
     public double getMoveSpeed() { return moveSpeed; }
     public boolean isCriticalsEnabled() { return criticalsEnabled; }
+    public boolean isPrioritizeCritEnabled() { return prioritizeCritEnabled; }
+    public int getPrioritizeCritChance() { return prioritizeCritChance; }
+    public boolean isPCritEnabled() { return pCritEnabled; }
     public int getCriticalFallTicks() { return criticalFallTicks; }
     public int getBowMinDrawTime() { return bowMinDrawTime; }
     public boolean isRangedEnabled() { return rangedEnabled; }
@@ -276,11 +288,17 @@ public class BotSettings {
         this.attackCooldown = Math.max(1, Math.min(40, value)); 
         save(); 
     }
+    public void setFirstEncounterDelayMinTicks(int value) { this.firstEncounterDelayMinTicks = Math.max(0, Math.min(40, value)); if (firstEncounterDelayMaxTicks < firstEncounterDelayMinTicks) firstEncounterDelayMaxTicks = firstEncounterDelayMinTicks; save(); }
+    public void setFirstEncounterDelayMaxTicks(int value) { this.firstEncounterDelayMaxTicks = Math.max(firstEncounterDelayMinTicks, Math.min(40, value)); save(); }
+    public void setEncounterResetTicks(int value) { this.encounterResetTicks = Math.max(20, Math.min(1200, value)); save(); }
+    public void setPrioritizeCritEnabled(boolean value) { this.prioritizeCritEnabled = value; save(); }
+    public void setPrioritizeCritChance(int value) { this.prioritizeCritChance = Math.max(0, Math.min(100, value)); save(); }
     public void setMoveSpeed(double value) { 
         this.moveSpeed = Math.max(0.1, Math.min(2.0, value)); 
         save(); 
     }
     public void setCriticalsEnabled(boolean value) { this.criticalsEnabled = value; save(); }
+    public void setPCritEnabled(boolean value) { this.pCritEnabled = value; save(); }
     public void setCriticalFallTicks(int value) {
         this.criticalFallTicks = Math.max(1, Math.min(10, value));
         save();
