@@ -380,6 +380,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int moleActionIndex = 0;
     private String activeMoleAction = null;
     private boolean moleTagApplied = false;
+    private String pendingMoleInventoryAction = null;
+    private int moleInventoryLookupTicks = 0;
 
     private final List<String> manualActionCommands = new ArrayList<>();
     private int manualActionIndex = 0;
@@ -1111,6 +1113,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     .then(ClientCommandManager.literal("oppleverleft").executes(ctx -> runMoleAction(ctx.getSource(), "oppleverleft")))
                     .then(ClientCommandManager.literal("oppleverright").executes(ctx -> runMoleAction(ctx.getSource(), "oppleverright")))
                     .then(ClientCommandManager.literal("oppleverfeet").executes(ctx -> runMoleAction(ctx.getSource(), "oppleverfeet")))
+                    .then(ClientCommandManager.literal("oppleverback").executes(ctx -> runMoleAction(ctx.getSource(), "oppleverback")))
                 )
         ));
     }
@@ -1176,24 +1179,39 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean startMoleAction(Minecraft client, String action) {
         Player bot = findBotEntity(client);
         if (bot == null || !bot.isAlive() || !moleModeEnabled) return false;
-        if (activeMoleAction != null || moleActionIndex < moleActionCommands.size()) return false;
+        if (activeMoleAction != null || pendingMoleInventoryAction != null || pendingManualAction != null
+            || moleActionIndex < moleActionCommands.size()) return false;
 
         Player opponent = findMoleOpponent(client, bot);
+        boolean needsInventory = List.of("water", "leverplace", "placeblock",
+            "leverleft", "leverright", "leverfeet").contains(action);
+        if (needsInventory) {
+            pendingMoleInventoryAction = action;
+            moleInventoryLookupTicks = 60;
+            sendCommand(client, "data get entity " + botName + " Inventory");
+            return true;
+        }
+        return queueMoleAction(action, opponent, -1, new ArrayList<>());
+    }
+
+    private boolean queueMoleAction(String action, Player opponent, int hotbarSlot, List<String> moveCommands) {
+        Minecraft client = Minecraft.getInstance();
+        Player bot = findBotEntity(client);
+        if (bot == null || !bot.isAlive()) return false;
         moleActionCommands.clear();
         moleActionIndex = 0;
+        if (moveCommands != null) moleActionCommands.addAll(moveCommands);
 
         switch (action) {
             case "water" -> {
-                int slot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WATER_BUCKET), 0);
-                if (slot < 1) return false;
-                moleActionCommands.add("player " + botName + " hotbar " + slot);
+                if (hotbarSlot < 1) return false;
+                moleActionCommands.add("player " + botName + " hotbar " + hotbarSlot);
                 moleActionCommands.add("player " + botName + " use once");
                 moleActionCommands.add("player " + botName + " use once");
             }
             case "leverplace" -> {
-                int slot = findOrMoveHotbarSlot(bot, this::isMoleLeverOrButton, 0);
-                if (slot < 1) return false;
-                moleActionCommands.add("player " + botName + " hotbar " + slot);
+                if (hotbarSlot < 1) return false;
+                moleActionCommands.add("player " + botName + " hotbar " + hotbarSlot);
                 moleActionCommands.add("player " + botName + " use once");
             }
             case "headweb" -> {
@@ -1207,44 +1225,80 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     + headPos.getX() + " " + headPos.getY() + " " + headPos.getZ() + " 0.8 0.9");
             }
             case "placeblock" -> {
-                int slot = findMoleBlockSlot(bot);
-                if (slot < 1) return false;
-                moleActionCommands.add("player " + botName + " hotbar " + slot);
+                if (hotbarSlot < 1) return false;
+                moleActionCommands.add("player " + botName + " hotbar " + hotbarSlot);
                 moleActionCommands.add("player " + botName + " use once");
             }
             case "leverleft", "leverright", "leverfeet" -> {
-                int slot = findOrMoveHotbarSlot(bot, this::isMoleLeverItem, 0);
-                if (slot < 1) return false;
+                if (hotbarSlot < 1) return false;
                 Vec3 aim = switch (action) {
                     case "leverleft" -> moleSideAim(bot, true, 2.0);
                     case "leverright" -> moleSideAim(bot, false, 2.0);
                     default -> bot.position().add(0.0, -1.0, 0.0);
                 };
                 moleActionCommands.add(buildPlayerLookCommand(bot, aim));
-                moleActionCommands.add("player " + botName + " hotbar " + slot);
+                moleActionCommands.add("player " + botName + " hotbar " + hotbarSlot);
                 moleActionCommands.add("player " + botName + " use once");
             }
-            case "oppleverleft", "oppleverright", "oppleverfeet" -> {
+            case "oppleverleft", "oppleverright", "oppleverfeet", "oppleverback" -> {
                 if (opponent == null || !opponent.isAlive()) return false;
-                int slot = findOrMoveHotbarSlot(bot, this::isMoleLeverItem, 0);
-                if (slot < 1) return false;
-                Vec3 aim = switch (action) {
-                    case "oppleverleft" -> moleSideAim(opponent, true, 1.0);
-                    case "oppleverright" -> moleSideAim(opponent, false, 1.0);
-                    default -> opponent.position().add(0.0, -0.5, 0.0);
-                };
-                moleActionCommands.add(buildPlayerLookCommand(bot, aim));
-                moleActionCommands.add("player " + botName + " hotbar " + slot);
-                moleActionCommands.add("player " + botName + " use once");
+                BlockPos leverPos;
+                String blockState;
+                if (action.equals("oppleverfeet")) {
+                    leverPos = opponent.blockPosition();
+                    blockState = "minecraft:lever[face=floor,facing=north,powered=false]";
+                } else {
+                    Direction towardOpponent;
+                    if (action.equals("oppleverback")) {
+                        Direction opponentForward = horizontalDirection(opponent.getLookAngle());
+                        leverPos = opponent.blockPosition().relative(opponentForward);
+                        towardOpponent = opponentForward.getOpposite();
+                    } else {
+                        Direction opponentSide = moleSideDirection(opponent, action.equals("oppleverleft"));
+                        leverPos = opponent.blockPosition().relative(opponentSide);
+                        towardOpponent = opponentSide.getOpposite();
+                    }
+                    blockState = "minecraft:lever[face=wall,facing=" + towardOpponent.getName()
+                        + ",powered=false]";
+                }
+                if (!client.level.getBlockState(leverPos).isAir()
+                    && !client.level.getBlockState(leverPos).canBeReplaced()) return false;
+                moleActionCommands.add("setblock " + leverPos.getX() + " " + leverPos.getY() + " "
+                    + leverPos.getZ() + " " + blockState + " replace");
+                moleActionCommands.add("playsound minecraft:block.wood.place master @a "
+                    + leverPos.getX() + " " + leverPos.getY() + " " + leverPos.getZ() + " 0.8 1.0");
             }
             default -> { return false; }
         }
-
         activeMoleAction = action;
         return true;
     }
 
+    private Direction moleSideDirection(Player player, boolean left) {
+        Vec3 look = player.getLookAngle();
+        Vec3 side = new Vec3(look.z, 0.0, -look.x).normalize();
+        if (!left) side = side.scale(-1.0);
+        return horizontalDirection(side);
+    }
+
+    private Direction horizontalDirection(Vec3 vector) {
+        if (Math.abs(vector.x) >= Math.abs(vector.z)) {
+            return vector.x >= 0.0 ? Direction.EAST : Direction.WEST;
+        }
+        return vector.z >= 0.0 ? Direction.SOUTH : Direction.NORTH;
+    }
+
     private void tickMoleAction(Minecraft client, Player bot) {
+        if (pendingMoleInventoryAction != null) {
+            if (--moleInventoryLookupTicks <= 0) {
+                String failed = pendingMoleInventoryAction;
+                pendingMoleInventoryAction = null;
+                if (client.player != null) client.player.displayClientMessage(Component.literal(
+                    "§8[§6Mole§8] §cInventory lookup timed out for " + botName
+                        + ". Check permission for /data get entity."), false);
+            }
+            return;
+        }
         if (bot == null || !bot.isAlive()) {
             moleActionCommands.clear();
             moleActionIndex = 0;
@@ -1370,9 +1424,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
             String output = message.getString();
             if (output == null || !output.toLowerCase(Locale.ROOT).contains("following entity data")) return;
             for (PvPBotLT4Client controller : new ArrayList<>(CONTROLLERS)) {
-                if (controller.pendingManualAction == null
+                if ((controller.pendingManualAction == null && controller.pendingMoleInventoryAction == null)
                     || !output.toLowerCase(Locale.ROOT).contains(controller.botName.toLowerCase(Locale.ROOT))) continue;
-                controller.handleManualInventoryResponse(Minecraft.getInstance(), output);
+                if (controller.pendingManualAction != null) {
+                    controller.handleManualInventoryResponse(Minecraft.getInstance(), output);
+                } else {
+                    controller.handleMoleInventoryResponse(Minecraft.getInstance(), output);
+                }
             }
         });
     }
@@ -1381,36 +1439,29 @@ public class PvPBotLT4Client implements ClientModInitializer {
         String action = pendingManualAction;
         pendingManualAction = null;
         manualInventoryLookupTicks = 0;
-        String wantedItem = switch (action) {
-            case "wcbump", "wcrun" -> "minecraft:wind_charge";
-            case "slunge", "shold" -> "spear";
-            case "paway", "pearl" -> "minecraft:ender_pearl";
+        String wantedPath = switch (action) {
+            case "wcbump", "wcrun" -> "wind_charge";
+            case "slunge" -> "spear";
+            case "shold" -> "trident";
+            case "paway", "pearl" -> "ender_pearl";
             default -> null;
         };
-        int hotbarSlot = -1;
-        Matcher matcher = INVENTORY_ITEM_PATTERN.matcher(output);
-        while (matcher.find()) {
-            int inventorySlot;
-            try {
-                inventorySlot = Integer.parseInt(matcher.group(1));
-            } catch (NumberFormatException ignored) {
-                continue;
-            }
-            if (inventorySlot < 0 || inventorySlot > 8) continue;
-            String itemId = matcher.group(2);
-            boolean matches = wantedItem != null
-                && (wantedItem.equals("spear") ? itemId.contains("spear") : wantedItem.equals(itemId));
-            if (matches) {
-                hotbarSlot = inventorySlot + 1;
-                break;
-            }
-        }
-
+        Map<Integer, String> inventory = parseServerInventory(output);
+        int sourceSlot = findServerInventorySlot(inventory,
+            itemId -> wantedPath != null && itemId.substring(itemId.indexOf(':') + 1).contains(wantedPath));
+        List<String> moveCommands = new ArrayList<>();
+        int preferred = switch (action) {
+            case "wcbump", "wcrun" -> 1;
+            case "slunge", "shold" -> 2;
+            case "paway", "pearl" -> 5;
+            default -> 0;
+        };
+        int hotbarSlot = moveServerInventoryItemToHotbar(sourceSlot, inventory, preferred, moveCommands);
         Player bot = findBotEntity(client);
         if (hotbarSlot < 1 || bot == null || !bot.isAlive()) {
             if (client.player != null) client.player.displayClientMessage(Component.literal(
-                "§8[§bBotRinex§8] §cCouldn't find " + (wantedItem == null ? "the required item" : wantedItem)
-                    + " in " + botName + "'s hotbar (slots 1-9)."), false);
+                "§8[§bBotRinex§8] §cCouldn't find " + (wantedPath == null ? "the required item" : wantedPath)
+                    + " in " + botName + "'s server inventory (slots 0-35), or there is no safe hotbar space."), false);
             return;
         }
 
@@ -1420,36 +1471,129 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 "§8[§bBotRinex§8] §cAction cancelled: required target is unavailable."), false);
             return;
         }
+        if (!moveCommands.isEmpty()) manualActionCommands.addAll(0, moveCommands);
         if (client.player != null) client.player.displayClientMessage(Component.literal(
-            "§8[§bBotRinex§8] §aFound item in hotbar slot " + hotbarSlot + "."), false);
+            "§8[§bBotRinex§8] §aFound " + wantedPath + " in inventory slot " + sourceSlot
+                + "; preparing hotbar slot " + hotbarSlot + "."), false);
+    }
+
+    private Map<Integer, String> parseServerInventory(String output) {
+        Map<Integer, String> inventory = new LinkedHashMap<>();
+        Matcher matcher = INVENTORY_ITEM_PATTERN.matcher(output);
+        while (matcher.find()) {
+            try {
+                int slot = Integer.parseInt(matcher.group(1));
+                if (slot >= 0 && slot <= 35) inventory.put(slot, matcher.group(2));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return inventory;
+    }
+
+    private int findServerInventorySlot(Map<Integer, String> inventory,
+            java.util.function.Predicate<String> matcher) {
+        if (inventory == null || matcher == null) return -1;
+        for (Map.Entry<Integer, String> entry : inventory.entrySet()) {
+            if (matcher.test(entry.getValue())) return entry.getKey();
+        }
+        return -1;
+    }
+
+    private int moveServerInventoryItemToHotbar(int sourceSlot, Map<Integer, String> inventory,
+            int preferredHotbarIndex, List<String> commands) {
+        if (sourceSlot < 0 || sourceSlot > 35 || inventory == null || commands == null) return -1;
+        if (sourceSlot < 9) return sourceSlot + 1;
+
+        int destination = -1;
+        if (preferredHotbarIndex >= 0 && preferredHotbarIndex < 9
+            && !inventory.containsKey(preferredHotbarIndex)) {
+            destination = preferredHotbarIndex;
+        } else {
+            for (int i = 0; i < 9; i++) {
+                if (!inventory.containsKey(i)) {
+                    destination = i;
+                    break;
+                }
+            }
+        }
+
+        if (destination >= 0) {
+            commands.add("item replace entity " + botName + " container." + destination
+                + " from entity " + botName + " container." + sourceSlot);
+            commands.add("item replace entity " + botName + " container." + sourceSlot + " with air");
+            return destination + 1;
+        }
+
+        // If every hotbar slot is occupied, swap through a genuinely empty storage slot.
+        int temporary = -1;
+        for (int i = 9; i < 36; i++) {
+            if (!inventory.containsKey(i)) {
+                temporary = i;
+                break;
+            }
+        }
+        if (temporary < 0) return -1;
+        int target = preferredHotbarIndex >= 0 && preferredHotbarIndex < 9 ? preferredHotbarIndex : 0;
+        commands.add("item replace entity " + botName + " container." + temporary
+            + " from entity " + botName + " container." + target);
+        commands.add("item replace entity " + botName + " container." + target
+            + " from entity " + botName + " container." + sourceSlot);
+        commands.add("item replace entity " + botName + " container." + sourceSlot
+            + " from entity " + botName + " container." + temporary);
+        commands.add("item replace entity " + botName + " container." + temporary + " with air");
+        return target + 1;
+    }
+
+    private void handleMoleInventoryResponse(Minecraft client, String output) {
+        String action = pendingMoleInventoryAction;
+        pendingMoleInventoryAction = null;
+        moleInventoryLookupTicks = 0;
+        Map<Integer, String> inventory = parseServerInventory(output);
+        int sourceSlot = -1;
+        if ("placeblock".equals(action)) {
+            sourceSlot = findServerInventorySlot(inventory, id -> id.endsWith(":obsidian"));
+            if (sourceSlot < 0) sourceSlot = findServerInventorySlot(inventory, id -> id.endsWith("_wool"));
+            if (sourceSlot < 0) sourceSlot = findServerInventorySlot(inventory, id -> id.endsWith(":nether_wart_block"));
+        } else {
+            java.util.function.Predicate<String> matcher = switch (action) {
+                case "water" -> id -> id.endsWith(":water_bucket");
+                case "leverplace" -> id -> id.endsWith(":lever") || id.endsWith("_button");
+                case "leverleft", "leverright", "leverfeet" -> id -> id.endsWith(":lever");
+                default -> id -> false;
+            };
+            sourceSlot = findServerInventorySlot(inventory, matcher);
+        }
+        List<String> moveCommands = new ArrayList<>();
+        int preferred = "placeblock".equals(action) ? 0 : 0;
+        int hotbarSlot = moveServerInventoryItemToHotbar(sourceSlot, inventory, preferred, moveCommands);
+        Player bot = findBotEntity(client);
+        if (hotbarSlot < 1 || bot == null || !bot.isAlive()) {
+            if (client.player != null) client.player.displayClientMessage(Component.literal(
+                "§8[§6Mole§8] §cCouldn't find the required item in " + botName
+                    + "'s server inventory (slots 0-35), or there is no safe hotbar space."), false);
+            return;
+        }
+        Player opponent = findMoleOpponent(client, bot);
+        if (!queueMoleAction(action, opponent, hotbarSlot, moveCommands)) {
+            if (client.player != null) client.player.displayClientMessage(Component.literal(
+                "§8[§6Mole§8] §cAction cancelled: target or placement position is unavailable."), false);
+        }
     }
 
     private boolean startManualAction(Minecraft client, String action) {
         Player bot = findBotEntity(client);
         if (bot == null || !bot.isAlive()) return false;
-        if (pendingManualAction != null || manualActionIndex < manualActionCommands.size() || manualSpearHoldActive) return false;
+        if (pendingManualAction != null || pendingMoleInventoryAction != null
+            || manualActionIndex < manualActionCommands.size() || manualSpearHoldActive) return false;
         if (!List.of("wcbump", "wcrun", "slunge", "shold", "paway", "pearl").contains(action)) return false;
-
-        // Read the bot's replicated inventory directly. Avoid /data output parsing:
-        // that chat-text lookup is version/locale sensitive and can silently stall actions.
-        int hotbarSlot = switch (action) {
-            case "wcbump", "wcrun" -> findOrMoveHotbarSlot(bot,
-                stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
-            case "slunge", "shold" -> findOrMoveHotbarSlot(bot,
-                stack -> !stack.isEmpty() && (action.equals("shold")
-                    ? stack.getItem() instanceof TridentItem
-                    : isSpearWithLunge(stack)), 2);
-            case "paway", "pearl" -> findOrMoveHotbarSlot(bot,
-                stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL), 5);
-            default -> -1;
-        };
-        if (hotbarSlot < 1) return false;
-
-        Player opponent = findLockedOpponent(client, bot);
-        if (action.equals("wcbump") && (opponent == null || !opponent.isAlive())) return false;
-        if (!queueManualAction(client, bot, opponent, action, hotbarSlot)) return false;
-
+        if (action.equals("wcbump")) {
+            Player opponent = findLockedOpponent(client, bot);
+            if (opponent == null || !opponent.isAlive()) return false;
+        }
+        pendingManualAction = action;
+        manualInventoryLookupTicks = 60;
         requestActionPriority(client);
+        sendCommand(client, "data get entity " + botName + " Inventory");
         return true;
     }
 
@@ -1543,7 +1687,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 pendingManualAction = null;
                 if (client.player != null) client.player.displayClientMessage(Component.literal(
                     "§8[§bBotRinex§8] §cInventory lookup timed out for " + botName
-                        + ". Make sure you have permission to use /data get entity."), false);
+                        + ". Check permission for /data get entity."), false);
             }
             return true;
         }

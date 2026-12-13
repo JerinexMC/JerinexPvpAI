@@ -48,12 +48,15 @@ public class BotTicker {
             ServerPlayerEntity bot = BotManager.getBot(server, botName);
             if (bot != null && bot.isAlive()) {
 
-                // Mole mode suppresses BotRinex's server-side healing automation while
-                // leaving the original PvPBot combat/navigation systems running.
+                // Mole mode disables BotRinex automation. Original PvPBot combat and
+                // navigation below remain active and continue to control the bot.
                 boolean moleMode = bot.getCommandTags().contains("botrinex_mole_mode");
                 if (!moleMode) {
                     BotUtils.tryStartAutomaticHealing(bot, server);
                     BotUtils.tickCustomHealing(bot, server);
+                    if (BotRegear.update(bot, server)) continue;
+                    BotUtils.update(bot, server);
+                    org.stepan1411.pvp_bot.fixes.EatingMovementFix.apply(bot);
                 }
 
                 // BotRinex special actions (wind charge, spear, pearl, etc.) temporarily
@@ -64,15 +67,8 @@ public class BotTicker {
                     continue;
                 }
 
-                if (BotRegear.update(bot, server)) continue;
-
                 boolean isElytraMacing = BotCombat.isElytraMaceActive(botName);
                 boolean isWindBursting = BotCombat.isWindBurstActive(botName);
-
-                if (!isElytraMacing && !isWindBursting) {
-                    BotUtils.update(bot, server);
-                    org.stepan1411.pvp_bot.fixes.EatingMovementFix.apply(bot);
-                }
 
                 boolean isFollowingWithoutAttack = BotPath.isFollowing(botName) && !BotPath.shouldAttack(botName);
                 if (!isFollowingWithoutAttack) {
@@ -139,7 +135,7 @@ public class BotTicker {
                 }
                 
 
-                if (tickCounter >= interval) {
+                if (!moleMode && tickCounter >= interval) {
                     var utilsState = BotUtils.getState(botName);
                     if (!utilsState.isEating && !BotCombat.isElytraMaceActive(botName) && !BotCombat.isWindBurstActive(botName)) {
                         BotEquipment.autoEquip(bot);
