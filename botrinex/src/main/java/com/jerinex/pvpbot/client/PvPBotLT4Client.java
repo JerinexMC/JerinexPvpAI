@@ -1471,6 +1471,31 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (client.level == null || bot == null || !bot.isAlive()) return false;
         Player opponent = findMoleOpponent(client, bot);
 
+        // Mole healing is intentionally simple: eat at 3 hearts or lower.
+        // GAMBLE is allowed only when the bot itself is not headwebbed.
+        if (opponent != null && opponent.isAlive()) {
+            if (customHealMode == CustomHealMode.NORMAL || customHealMode == CustomHealMode.GAMBLE) {
+                if (tickCustomHealing(client, bot, opponent,
+                    isEntityTouchingAnyCobweb(client.level, bot))) return true;
+            } else if (customHealMode == CustomHealMode.NONE && customHealCooldownTicks <= 0
+                && bot.getHealth() <= 6.0F) {
+                boolean botHeadwebbed = isBotHeadWebbed(client.level, bot);
+                boolean bothCritical = opponent.getHealth() <= 6.0F;
+                if (!botHeadwebbed && bothCritical && bot.distanceTo(opponent) <= 6.0
+                    && opponentFoodHoldTicks <= 20
+                    && RANDOM.nextFloat() < (opponentWindChargeUses > 0 ? 0.15F : 0.30F)) {
+                    startCustomHeal(client, bot, opponent, CustomHealMode.GAMBLE, false);
+                } else {
+                    startCustomHeal(client, bot, opponent, CustomHealMode.NORMAL, false);
+                }
+                if (customHealMode != CustomHealMode.NONE) {
+                    tickCustomHealing(client, bot, opponent,
+                        isEntityTouchingAnyCobweb(client.level, bot));
+                    return true;
+                }
+            }
+        }
+
         // Water pulse owns the bot until its 0.7-second lifetime completes.
         if (moleWaterPulseTicks > 0 && moleWaterPulseTarget != null) {
             if (--moleWaterPulseTicks == 0) {
@@ -1667,10 +1692,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             molePressureSetupPending = true;
             molePressureMoleBlockStage = false;
             if (bot.blockPosition().getY() == opponentFeet.getY()) {
+                sendCommand(client, "player " + botName + " look down");
                 int pickaxe = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
                     && BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().endsWith("_pickaxe"), 0);
                 if (pickaxe > 0) sendCommand(client, "player " + botName + " hotbar " + pickaxe);
-                sendCommand(client, "player " + botName + " look down");
                 BlockPos belowBot = bot.blockPosition().below();
                 sendCommand(client, "setblock " + belowBot.getX() + " " + belowBot.getY() + " "
                     + belowBot.getZ() + " minecraft:air replace");
@@ -1730,7 +1755,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 molePressureSetupDelayTicks = 1;
                 return true;
             }
-            BlockPos platePos = opponent.blockPosition().below();
+            // Pressure plates occupy the opponent's feet cell, not the block below it.
+            BlockPos platePos = opponent.blockPosition();
             int plateSlot = findPressurePlateInventorySlot(bot);
             if (plateSlot < 0) return true;
             ItemStack plateStack = bot.getInventory().getItem(plateSlot);
@@ -1763,7 +1789,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             sendCommand(client, "player " + botName + " unsprint");
             if (molePressureHeadwebDelayTicks > 0) molePressureHeadwebDelayTicks--;
             else {
-                BlockPos head = opponent.blockPosition().above();
+                // Match BotRinex headweb detection: target the upper player hitbox cell.
+                BlockPos head = BlockPos.containing(opponent.getX(),
+                    Math.max(opponent.getBoundingBox().minY, opponent.getBoundingBox().maxY - 0.20),
+                    opponent.getZ());
                 if (client.level.getBlockState(head).isAir() && offhandCobwebAvailable) {
                     sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(head)));
                     sendCommand(client, "setblock " + head.getX() + " " + head.getY() + " "
@@ -1948,7 +1977,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private int findMoleBlockSlot(Player bot) {
+        // Mole blocks are specifically white wool; prefer it over every fallback block.
         int slot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
+            && BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().equals("white_wool"), 0);
+        if (slot > 0) return slot;
+        slot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
             && BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().equals("obsidian"), 0);
         if (slot > 0) return slot;
         slot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
@@ -4644,9 +4677,20 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private boolean isOpponentHeadWebbed(Level level, Player opponent) {
         if (level == null || opponent == null) return false;
-        BlockPos headPos = opponent.blockPosition().above();
-        return level.getBlockState(headPos).is(Blocks.COBWEB)
-            || level.getBlockState(BlockPos.containing(opponent.getX(), opponent.getEyeY(), opponent.getZ())).is(Blocks.COBWEB);
+        // Use the same upper-hitbox scan as BotRinex's own headweb detector.
+        AABB box = opponent.getBoundingBox();
+        double headY = Math.max(box.minY, box.maxY - 0.20);
+        int minX = (int) Math.floor(box.minX + 0.02);
+        int maxX = (int) Math.floor(box.maxX - 0.02);
+        int minZ = (int) Math.floor(box.minZ + 0.02);
+        int maxZ = (int) Math.floor(box.maxZ - 0.02);
+        int y = (int) Math.floor(headY);
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                if (level.getBlockState(new BlockPos(x, y, z)).is(Blocks.COBWEB)) return true;
+            }
+        }
+        return false;
     }
 
     private void tryHeadwebPressurePlateTrap(Minecraft client, Player bot, Player opponent) {
