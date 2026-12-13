@@ -400,6 +400,10 @@ public class BotUtils {
     }
     
     
+    public static void prioritizeOffhandTotem(ServerPlayerEntity bot) {
+        if (bot != null && bot.isAlive() && BotSettings.get().isAutoTotemEnabled()) handleAutoTotem(bot);
+    }
+
     private static void handleAutoTotem(ServerPlayerEntity bot) {
         BotState state = getState(bot.getName().getString());
         
