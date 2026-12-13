@@ -387,6 +387,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private BlockPos moleMiningTarget = null;
     private int moleMiningAttemptTicks = 0;
     private int moleMiningRetryTicks = 0;
+    private int moleMiningBreakTicks = 0;
 
     private final List<String> manualActionCommands = new ArrayList<>();
     private int manualActionIndex = 0;
@@ -1273,11 +1274,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     new Vec3(target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5)));
                 moleActionCommands.add("setblock " + target.getX() + " " + target.getY() + " "
                     + target.getZ() + " minecraft:water replace");
-                moleActionCommands.add("clear " + botName + " minecraft:water_bucket 1");
-                moleActionCommands.add("give " + botName + " minecraft:bucket 1");
+                // A null queue entry is one full bot tick of delay.
+                moleActionCommands.add(null);
+                moleActionCommands.add("setblock " + target.getX() + " " + target.getY() + " "
+                    + target.getZ() + " minecraft:air replace");
                 moleActionCommands.add("playsound minecraft:item.bucket.empty master @a "
                     + target.getX() + " " + target.getY() + " " + target.getZ() + " 0.8 1.0");
-                moleActionCommands.add("player " + botName + " attack once");
             }
             case "leverplace" -> {
                 if (hotbarSlot < 1) return false;
@@ -1401,7 +1403,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
         if (moleActionIndex < moleActionCommands.size()) {
             String command = moleActionCommands.get(moleActionIndex++);
-            sendCommand(client, command);
+            if (command != null) sendCommand(client, command);
             return;
         }
         if (activeMoleAction != null) {
@@ -1442,10 +1444,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
         moleMiningTarget = target.immutable();
         moleMiningAttemptTicks = 0;
         moleMiningRetryTicks = 0;
+        // Simulate mining time instead of deleting instantly: harder blocks take longer.
+        float hardness = state.getDestroySpeed(client.level, target);
+        moleMiningBreakTicks = "breakweb".equals(action) ? 12
+            : Math.max(8, Math.min(60, Math.round(Math.max(0.1F, hardness) * 12.0F)));
         activeMoleMiningAction = action;
         activeMoleAction = action;
         sendCommand(client, "tag " + botName + " add botrinex_action_priority");
         sendCommand(client, "player " + botName + " hotbar " + toolSlot);
+        sendCommand(client, buildPlayerLookCommand(bot,
+            new Vec3(target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5)));
         sendCommand(client, "player " + botName + " attack continuous");
         return true;
     }
@@ -1455,47 +1463,41 @@ public class PvPBotLT4Client implements ClientModInitializer {
             stopMoleMining(client, true);
             return;
         }
-        if ("breakblock".equals(activeMoleMiningAction) && isEntityTouchingAnyCobweb(client.level, bot)) {
+        if ("breakblock".equals(activeMoleMiningAction)
+            && isEntityTouchingAnyCobweb(client.level, bot)) {
             stopMoleMining(client, true);
             return;
         }
+
         BlockState targetState = client.level.getBlockState(moleMiningTarget);
         if (targetState.isAir()
             || ("breakweb".equals(activeMoleMiningAction) && !targetState.is(Blocks.COBWEB))) {
-            sendCommand(client, "player " + botName + " stop");
-            sendCommand(client, "setblock " + moleMiningTarget.getX() + " " + moleMiningTarget.getY()
-                + " " + moleMiningTarget.getZ() + " minecraft:air replace");
-            sendCommand(client, "playsound " + ("breakweb".equals(activeMoleMiningAction)
-                ? "minecraft:block.cobweb.break" : "minecraft:block.stone.break")
-                + " master @a " + moleMiningTarget.getX() + " " + moleMiningTarget.getY()
-                + " " + moleMiningTarget.getZ() + " 0.8 1.0");
-            sendCommand(client, "player " + botName + " attack once");
-            stopMoleMining(client, true);
+            finishMoleMining(client);
             return;
         }
+
+        // Keep the correct tool selected and attack continuously for the full
+        // simulated mining duration, then replace the block with air.
         if (moleMiningRetryTicks > 0) {
             moleMiningRetryTicks--;
-            if (moleMiningRetryTicks == 0) {
-                net.minecraft.world.phys.BlockHitResult hit = getMoleLookedBlock(client, bot);
-                if (hit == null || !hit.getBlockPos().equals(moleMiningTarget)) {
-                    stopMoleMining(client, true);
-                    return;
-                }
-                String suffix = "breakweb".equals(activeMoleMiningAction) ? "_sword" : "_pickaxe";
-                int slot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
-                    && BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().endsWith(suffix), 0);
-                if (slot < 1) { stopMoleMining(client, true); return; }
-                sendCommand(client, "player " + botName + " hotbar " + slot);
-                sendCommand(client, "player " + botName + " attack continuous");
-                moleMiningAttemptTicks = 0;
-            }
             return;
         }
-        if ("breakblock".equals(activeMoleMiningAction) && ++moleMiningAttemptTicks >= 48) {
-            sendCommand(client, "player " + botName + " stop");
-            moleMiningRetryTicks = 100;
-            moleMiningAttemptTicks = 0;
+        if (--moleMiningBreakTicks <= 0) {
+            finishMoleMining(client);
         }
+    }
+
+    private void finishMoleMining(Minecraft client) {
+        if (moleMiningTarget == null) return;
+        sendCommand(client, "player " + botName + " stop");
+        sendCommand(client, "setblock " + moleMiningTarget.getX() + " " + moleMiningTarget.getY()
+            + " " + moleMiningTarget.getZ() + " minecraft:air replace");
+        sendCommand(client, "playsound " + ("breakweb".equals(activeMoleMiningAction)
+            ? "minecraft:block.cobweb.break" : "minecraft:block.stone.break")
+            + " master @a " + moleMiningTarget.getX() + " " + moleMiningTarget.getY()
+            + " " + moleMiningTarget.getZ() + " 0.8 1.0");
+        sendCommand(client, "player " + botName + " attack once");
+        stopMoleMining(client, true);
     }
 
     private void stopMoleMining(Minecraft client, boolean clearAction) {
@@ -1503,6 +1505,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         moleMiningTarget = null;
         moleMiningAttemptTicks = 0;
         moleMiningRetryTicks = 0;
+        moleMiningBreakTicks = 0;
         activeMoleMiningAction = null;
         if (clearAction) {
             activeMoleAction = null;
