@@ -379,6 +379,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private final List<String> moleActionCommands = new ArrayList<>();
     private int moleActionIndex = 0;
     private String activeMoleAction = null;
+    private boolean moleTagApplied = false;
 
     private final List<String> manualActionCommands = new ArrayList<>();
     private int manualActionIndex = 0;
@@ -440,7 +441,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void registerDisconnectCleanup() {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
-            for (PvPBotLT4Client controller : new ArrayList<>(CONTROLLERS)) controller.resetAllState(client);
+            moleModeEnabled = false;
+            for (PvPBotLT4Client controller : new ArrayList<>(CONTROLLERS)) {
+                controller.moleTagApplied = false;
+                controller.moleActionCommands.clear();
+                controller.moleActionIndex = 0;
+                controller.activeMoleAction = null;
+                controller.resetAllState(client);
+            }
             CONTROLLERS.clear();
             CONTROLLERS.add(this);
             this.botName = "Bot";
@@ -1116,6 +1124,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             controller.moleActionCommands.clear();
             controller.moleActionIndex = 0;
             controller.activeMoleAction = null;
+            controller.moleTagApplied = false;
             if (enabled) {
                 // Cancel every BotRinex movement/action sequence before handing control to Mole.
                 controller.resetAllState(client);
@@ -1123,10 +1132,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 if (bot != null) {
                     sendCommand(client, "player " + controller.botName + " stop");
                     sendCommand(client, "tag " + controller.botName + " add botrinex_mole_mode");
+                    controller.moleTagApplied = true;
                 }
             } else {
                 sendCommand(client, "player " + controller.botName + " stop");
                 sendCommand(client, "tag " + controller.botName + " remove botrinex_mole_mode");
+                controller.moleTagApplied = false;
             }
         }
         source.sendFeedback(Component.literal(enabled
@@ -1622,6 +1633,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void processBotTick(Minecraft client, Player bot) {
             if (moleModeEnabled) {
+                if (!moleTagApplied) {
+                    sendCommand(client, "tag " + botName + " add botrinex_mole_mode");
+                    moleTagApplied = true;
+                }
                 tickMoleAction(client, bot);
                 return;
             }
