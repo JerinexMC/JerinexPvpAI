@@ -319,22 +319,21 @@ public class BotCombat {
             if (attacker != null && attacker != bot && attacker instanceof LivingEntity) {
                 state.lastAttacker = attacker;
                 state.lastAttackTime = System.currentTimeMillis();
-                if (!state.hitSelectUsed && attacker.isAlive() && bot.getHealth() >= 12.0F
-                        && bot.distanceTo(attacker) >= 2.7 && bot.distanceTo(attacker) <= 3.1
-                        && !touchingCobweb(bot)) {
-                    state.hitSelectDelayTicks = 2;
-                    state.hitSelectUsed = true;
+            }
+            Entity hitSource = attacker != null && attacker.isAlive() ? attacker : state.target;
+            if (hitSource != null && hitSource.isAlive() && !touchingCobweb(bot)) {
+                double hitDistance = bot.distanceTo(hitSource);
+                // Diagonal recovery is allowed from 4.5 hearts; it is cancelled in webs.
+                if (bot.getHealth() >= 9.0F && hitDistance >= 1.8 && hitDistance <= 3.0) {
                     BotNavigation.startKnockbackDodge(botName);
                 }
+                // Initial hit-select is stricter and only fires once per target.
+                if (!state.hitSelectUsed && bot.getHealth() >= 12.0F
+                        && hitDistance >= 2.7 && hitDistance <= 3.1) {
+                    state.hitSelectDelayTicks = 2;
+                    state.hitSelectUsed = true;
+                }
             }
-        }
-        if (currentHealth < state.lastHealth && !state.hitSelectUsed
-            && state.target != null && state.target.isAlive() && bot.getHealth() >= 12.0F
-            && bot.distanceTo(state.target) >= 2.7 && bot.distanceTo(state.target) <= 3.1
-            && !touchingCobweb(bot)) {
-            state.hitSelectDelayTicks = 2;
-            state.hitSelectUsed = true;
-            BotNavigation.startKnockbackDodge(botName);
         }
         state.lastHealth = currentHealth;
         
