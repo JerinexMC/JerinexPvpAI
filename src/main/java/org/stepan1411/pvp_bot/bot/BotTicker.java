@@ -48,9 +48,13 @@ public class BotTicker {
             ServerPlayerEntity bot = BotManager.getBot(server, botName);
             if (bot != null && bot.isAlive()) {
 
-                // Evaluate hunger and execute healing from authoritative server state.
-                BotUtils.tryStartAutomaticHealing(bot, server);
-                BotUtils.tickCustomHealing(bot, server);
+                // Mole mode suppresses BotRinex's server-side healing automation while
+                // leaving the original PvPBot combat/navigation systems running.
+                boolean moleMode = bot.getCommandTags().contains("botrinex_mole_mode");
+                if (!moleMode) {
+                    BotUtils.tryStartAutomaticHealing(bot, server);
+                    BotUtils.tickCustomHealing(bot, server);
+                }
 
                 // BotRinex special actions (wind charge, spear, pearl, etc.) temporarily
                 // own the hotbar and use input. Do not let server-side systems steal them.

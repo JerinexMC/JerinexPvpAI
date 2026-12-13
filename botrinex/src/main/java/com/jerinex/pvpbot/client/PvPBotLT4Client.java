@@ -85,6 +85,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static int cobwebExtraAllowance = 4;
     private static int actionDelayMinTicks = 1;
     private static int actionDelayMaxTicks = 1;
+    private static boolean moleModeEnabled = false;
 
     private static final int MAX_CONTROLLED_BOTS = 3;
     // The command-selected name is stable; botName is only the bot whose tick is running.
@@ -375,6 +376,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean botActionTestRequested = false; // retained for compatibility with the existing heal trigger
 
     // User-triggered sequences; one queued command is sent per bot tick.
+    private final List<String> moleActionCommands = new ArrayList<>();
+    private int moleActionIndex = 0;
+    private String activeMoleAction = null;
+
     private final List<String> manualActionCommands = new ArrayList<>();
     private int manualActionIndex = 0;
     private static boolean inventoryFeedbackListenerRegistered = false;
@@ -409,6 +414,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         registerAdvancedCommands();
         registerPearlTestCommands();
         registerActionCommands();
+        registerMoleCommands();
         registerManualInventoryFeedbackListener();
         registerDisconnectCleanup();
         registerTickLoop();
@@ -1080,6 +1086,222 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return 1;
     }
 
+
+    private void registerMoleCommands() {
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(
+            ClientCommandManager.literal("mole")
+                .then(ClientCommandManager.literal("true").executes(ctx -> setMoleMode(ctx.getSource(), true)))
+                .then(ClientCommandManager.literal("false").executes(ctx -> setMoleMode(ctx.getSource(), false)))
+                .then(ClientCommandManager.literal("action")
+                    .then(ClientCommandManager.literal("water").executes(ctx -> runMoleAction(ctx.getSource(), "water")))
+                    .then(ClientCommandManager.literal("leverplace").executes(ctx -> runMoleAction(ctx.getSource(), "leverplace")))
+                    .then(ClientCommandManager.literal("headweb").executes(ctx -> runMoleAction(ctx.getSource(), "headweb")))
+                    .then(ClientCommandManager.literal("placeblock").executes(ctx -> runMoleAction(ctx.getSource(), "placeblock")))
+                    .then(ClientCommandManager.literal("leverleft").executes(ctx -> runMoleAction(ctx.getSource(), "leverleft")))
+                    .then(ClientCommandManager.literal("leverright").executes(ctx -> runMoleAction(ctx.getSource(), "leverright")))
+                    .then(ClientCommandManager.literal("leverfeet").executes(ctx -> runMoleAction(ctx.getSource(), "leverfeet")))
+                    .then(ClientCommandManager.literal("oppleverleft").executes(ctx -> runMoleAction(ctx.getSource(), "oppleverleft")))
+                    .then(ClientCommandManager.literal("oppleverright").executes(ctx -> runMoleAction(ctx.getSource(), "oppleverright")))
+                    .then(ClientCommandManager.literal("oppleverfeet").executes(ctx -> runMoleAction(ctx.getSource(), "oppleverfeet")))
+                )
+        ));
+    }
+
+    private static int setMoleMode(net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource source, boolean enabled) {
+        Minecraft client = Minecraft.getInstance();
+        moleModeEnabled = enabled;
+        List<PvPBotLT4Client> controllers = new ArrayList<>(CONTROLLERS);
+        if (controllers.isEmpty() && selectedController != null) controllers.add(selectedController);
+        for (PvPBotLT4Client controller : controllers) {
+            controller.moleActionCommands.clear();
+            controller.moleActionIndex = 0;
+            controller.activeMoleAction = null;
+            if (enabled) {
+                // Cancel every BotRinex movement/action sequence before handing control to Mole.
+                controller.resetAllState(client);
+                Player bot = controller.findBotEntity(client);
+                if (bot != null) {
+                    sendCommand(client, "player " + controller.botName + " stop");
+                    sendCommand(client, "tag " + controller.botName + " add botrinex_mole_mode");
+                }
+            } else {
+                sendCommand(client, "player " + controller.botName + " stop");
+                sendCommand(client, "tag " + controller.botName + " remove botrinex_mole_mode");
+            }
+        }
+        source.sendFeedback(Component.literal(enabled
+            ? "§8[§6Mole§8] §aMole mode enabled. BotRinex automation is paused."
+            : "§8[§6Mole§8] §cMole mode disabled. BotRinex automation is restored."));
+        return 1;
+    }
+
+    private static int runMoleAction(net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource source, String action) {
+        Minecraft client = Minecraft.getInstance();
+        if (!moleModeEnabled) {
+            source.sendFeedback(Component.literal("§8[§6Mole§8] §cEnable Mole first with /mole true."));
+            return 0;
+        }
+        PvPBotLT4Client controller = selectedController;
+        if (controller == null || controller.findBotEntity(client) == null) {
+            controller = null;
+            for (PvPBotLT4Client candidate : CONTROLLERS) {
+                if (candidate.findBotEntity(client) != null) {
+                    controller = candidate;
+                    break;
+                }
+            }
+        }
+        if (controller == null || !controller.startMoleAction(client, action)) {
+            source.sendFeedback(Component.literal("§8[§6Mole§8] §cCould not queue " + action
+                + ". Check the bot, target, required item, and whether another Mole action is still running."));
+            return 0;
+        }
+        selectedController = controller;
+        source.sendFeedback(Component.literal("§8[§6Mole§8] §aQueued action: §f" + action
+            + " §7(bot: " + controller.botName + ")"));
+        return 1;
+    }
+
+    private boolean startMoleAction(Minecraft client, String action) {
+        Player bot = findBotEntity(client);
+        if (bot == null || !bot.isAlive() || !moleModeEnabled) return false;
+        if (activeMoleAction != null || moleActionIndex < moleActionCommands.size()) return false;
+
+        Player opponent = findMoleOpponent(client, bot);
+        moleActionCommands.clear();
+        moleActionIndex = 0;
+
+        switch (action) {
+            case "water" -> {
+                int slot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WATER_BUCKET), 0);
+                if (slot < 1) return false;
+                moleActionCommands.add("player " + botName + " hotbar " + slot);
+                moleActionCommands.add("player " + botName + " use once");
+                moleActionCommands.add("player " + botName + " use once");
+            }
+            case "leverplace" -> {
+                int slot = findOrMoveHotbarSlot(bot, this::isMoleLeverOrButton, 0);
+                if (slot < 1) return false;
+                moleActionCommands.add("player " + botName + " hotbar " + slot);
+                moleActionCommands.add("player " + botName + " use once");
+            }
+            case "headweb" -> {
+                if (opponent == null || !opponent.isAlive() || bot.distanceTo(opponent) > 8.0) return false;
+                BlockPos headPos = opponent.blockPosition().above();
+                if (!client.level.getBlockState(headPos).isAir()
+                    && !client.level.getBlockState(headPos).canBeReplaced()) return false;
+                moleActionCommands.add("setblock " + headPos.getX() + " " + headPos.getY() + " "
+                    + headPos.getZ() + " minecraft:cobweb replace");
+                moleActionCommands.add("playsound minecraft:block.wool.place master @a "
+                    + headPos.getX() + " " + headPos.getY() + " " + headPos.getZ() + " 0.8 0.9");
+            }
+            case "placeblock" -> {
+                int slot = findMoleBlockSlot(bot);
+                if (slot < 1) return false;
+                moleActionCommands.add("player " + botName + " hotbar " + slot);
+                moleActionCommands.add("player " + botName + " use once");
+            }
+            case "leverleft", "leverright", "leverfeet" -> {
+                int slot = findOrMoveHotbarSlot(bot, this::isMoleLeverItem, 0);
+                if (slot < 1) return false;
+                Vec3 aim = switch (action) {
+                    case "leverleft" -> moleSideAim(bot, true, 2.0);
+                    case "leverright" -> moleSideAim(bot, false, 2.0);
+                    default -> bot.position().add(0.0, -1.0, 0.0);
+                };
+                moleActionCommands.add(buildPlayerLookCommand(bot, aim));
+                moleActionCommands.add("player " + botName + " hotbar " + slot);
+                moleActionCommands.add("player " + botName + " use once");
+            }
+            case "oppleverleft", "oppleverright", "oppleverfeet" -> {
+                if (opponent == null || !opponent.isAlive()) return false;
+                int slot = findOrMoveHotbarSlot(bot, this::isMoleLeverItem, 0);
+                if (slot < 1) return false;
+                Vec3 aim = switch (action) {
+                    case "oppleverleft" -> moleSideAim(opponent, true, 1.0);
+                    case "oppleverright" -> moleSideAim(opponent, false, 1.0);
+                    default -> opponent.position().add(0.0, -0.5, 0.0);
+                };
+                moleActionCommands.add(buildPlayerLookCommand(bot, aim));
+                moleActionCommands.add("player " + botName + " hotbar " + slot);
+                moleActionCommands.add("player " + botName + " use once");
+            }
+            default -> { return false; }
+        }
+
+        activeMoleAction = action;
+        return true;
+    }
+
+    private void tickMoleAction(Minecraft client, Player bot) {
+        if (bot == null || !bot.isAlive()) {
+            moleActionCommands.clear();
+            moleActionIndex = 0;
+            activeMoleAction = null;
+            return;
+        }
+        if (moleActionIndex < moleActionCommands.size()) {
+            String command = moleActionCommands.get(moleActionIndex++);
+            sendCommand(client, command);
+            return;
+        }
+        if (activeMoleAction != null) {
+            if (client.player != null) {
+                client.player.displayClientMessage(Component.literal(
+                    "§8[§6Mole§8] §aFinished sending action: §f" + activeMoleAction
+                    + " §7(check whether the server accepted it)"), false);
+            }
+            activeMoleAction = null;
+            moleActionCommands.clear();
+            moleActionIndex = 0;
+        }
+    }
+
+    private Player findMoleOpponent(Minecraft client, Player bot) {
+        Player locked = findLockedOpponent(client, bot);
+        if (locked != null && locked.isAlive()) return locked;
+        Player nearest = null;
+        double nearestDistance = Double.MAX_VALUE;
+        for (Player candidate : client.level.players()) {
+            if (!isEligibleCombatOpponent(candidate, bot)) continue;
+            double distance = bot.distanceTo(candidate);
+            if (distance < nearestDistance) {
+                nearestDistance = distance;
+                nearest = candidate;
+            }
+        }
+        return nearest;
+    }
+
+    private boolean isMoleLeverItem(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        return BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().equals("lever");
+    }
+
+    private boolean isMoleLeverOrButton(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        String path = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+        return path.equals("lever") || path.endsWith("_button");
+    }
+
+    private int findMoleBlockSlot(Player bot) {
+        int slot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
+            && BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().equals("obsidian"), 0);
+        if (slot > 0) return slot;
+        slot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
+            && BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().endsWith("_wool"), 0);
+        if (slot > 0) return slot;
+        return findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
+            && BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().equals("nether_wart_block"), 0);
+    }
+
+    private Vec3 moleSideAim(Player player, boolean left, double distance) {
+        Vec3 look = player.getLookAngle();
+        Vec3 side = new Vec3(look.z, 0.0, -look.x).normalize();
+        if (!left) side = side.scale(-1.0);
+        return player.position().add(side.scale(distance)).add(0.0, 0.65, 0.0);
+    }
+
     private void registerActionCommands() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(
             ClientCommandManager.literal("action")
@@ -1115,6 +1337,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                                     target = new PvPBotLT4Client(requestedName);
                                     CONTROLLERS.add(target);
                                     target.registerTickLoop();
+                                }
+                                selectedController = target;
                                 }
                                 if (!target.startManualAction(mc, action)) {
                                     ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cUnknown action, bot unavailable, or required item is not in the hotbar (slots 1-9)."));
@@ -1397,6 +1621,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
 
     private void processBotTick(Minecraft client, Player bot) {
+            if (moleModeEnabled) {
+                tickMoleAction(client, bot);
+                return;
+            }
             clientTicks++;
             if (movementDirectionSwitchCooldownTicks > 0) movementDirectionSwitchCooldownTicks--;
             if (movementTapCooldownTicks > 0) movementTapCooldownTicks--;
