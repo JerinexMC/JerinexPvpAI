@@ -45,9 +45,12 @@ public class BotNavigation {
 
         // W-tap
         public boolean wtapActive = false;
+        public boolean stapActive = false;
+        public int tapCooldownTicks = 0;
 
-        // Knockback
+        // Short lateral recovery after a confirmed incoming hit.
         public int knockbackTicks = 0;
+        public int knockbackDirection = 1;
         public int recoveryCooldown = 0;
     }
 
@@ -62,6 +65,32 @@ public class BotNavigation {
     public static void startWtap(String botName) {
         NavigationState state = navStates.get(botName);
         if (state != null) state.wtapActive = true;
+    }
+
+    /** Select a one-tick sprint reset or spacing tap after a real melee hit. */
+    public static void startMeleeTap(ServerPlayerEntity bot, Entity target) {
+        if (bot == null || target == null || !bot.isOnGround()) return;
+        String name = bot.getName().getString();
+        NavigationState state = getState(name);
+        if (state.tapCooldownTicks > 0 || BotUtils.getState(name).isInCobweb) return;
+        double dx = bot.getX() - target.getX();
+        double dz = bot.getZ() - target.getZ();
+        double distance = Math.sqrt(dx * dx + dz * dz);
+        if (distance >= 2.2 && distance <= 2.95) {
+            state.wtapActive = true;
+            state.stapActive = false;
+            state.tapCooldownTicks = 9;
+        } else if (distance >= 1.2 && distance <= 2.15) {
+            state.stapActive = true;
+            state.wtapActive = false;
+            state.tapCooldownTicks = 9;
+        }
+    }
+
+    public static void startKnockbackDodge(String botName) {
+        NavigationState state = getState(botName);
+        state.knockbackTicks = 2;
+        state.knockbackDirection = Math.random() < 0.5 ? -1 : 1;
     }
 
     public static void moveToward(ServerPlayerEntity bot, Entity target, double speed) {
@@ -118,9 +147,10 @@ public class BotNavigation {
                 state.pathHistory.removeFirst();
         }
 
-        // Do not freeze the bot for ten ticks after knockback. Keep steering
-        // toward the target while normal Minecraft knockback physics resolve.
-        state.knockbackTicks = 0;
+        if (state.tapCooldownTicks > 0) state.tapCooldownTicks--;
+        boolean sTapThisTick = state.stapActive && bot.isOnGround();
+        if (sTapThisTick) state.stapActive = false;
+        boolean knockbackDodgeThisTick = state.knockbackTicks > 0;
 
         boolean wasStuck = state.stuckTicks >= 4;
         checkIfStuck(bot, state);
@@ -150,6 +180,15 @@ public class BotNavigation {
             double tempDx = dx;
             dx = dx + dz * state.strafeDir * 0.4;
             dz = dz - tempDx * state.strafeDir * 0.4;
+            double len = Math.sqrt(dx * dx + dz * dz);
+            if (len > 0) { dx /= len; dz /= len; }
+        }
+
+        if (knockbackDodgeThisTick) {
+            double sideX = -dz * state.knockbackDirection * 0.65;
+            double sideZ = dx * state.knockbackDirection * 0.65;
+            dx += sideX;
+            dz += sideZ;
             double len = Math.sqrt(dx * dx + dz * dz);
             if (len > 0) { dx /= len; dz /= len; }
         }
@@ -219,6 +258,15 @@ public class BotNavigation {
         }
 
         // === JUMPING ===
+        if (knockbackDodgeThisTick && bot.isOnGround() && !webAhead
+                && !world.getBlockState(bot.getBlockPos()).isOf(Blocks.LAVA)
+                && !world.getBlockState(bot.getBlockPos().down()).isOf(Blocks.LAVA)) {
+            bot.jump();
+            state.knockbackTicks--;
+        } else if (knockbackDodgeThisTick) {
+            state.knockbackTicks--;
+        }
+
         if (bot.isOnGround() && state.jumpCooldown <= 0) {
             if (canJumpUp) { bot.jump(); bot.addVelocity(dx * 0.2, 0, dz * 0.2); state.jumpCooldown = 8; }
             else if (onLadder) { bot.jump(); state.jumpCooldown = 5; }
@@ -254,7 +302,8 @@ public class BotNavigation {
         bot.sidewaysSpeed = combat ? state.strafeDir * 0.3f : 0;
 
         double moveForce = bot.isOnGround() ? 0.1 : 0.02;
-        bot.addVelocity(dx * speed * moveForce, 0, dz * speed * moveForce);
+        double tapDirection = sTapThisTick ? -0.45 : 1.0;
+        bot.addVelocity(dx * speed * moveForce * tapDirection, 0, dz * speed * moveForce * tapDirection);
 
         state.lastPosition = botPos;
     }
