@@ -331,7 +331,6 @@ public class BotCombat {
                 // Initial hit-select is stricter and only fires once per target.
                 if (!state.hitSelectUsed && bot.getHealth() >= 12.0F
                         && hitDistance >= 2.7 && hitDistance <= 3.1) {
-                    state.hitSelectDelayTicks = 2;
                     state.hitSelectUsed = true;
                 }
             }
@@ -384,7 +383,7 @@ public class BotCombat {
                 double openingDistance = bot.distanceTo(target);
                 if (bot.getHealth() >= 12.0F && openingDistance >= 2.7 && openingDistance <= 3.1
                         && !touchingCobweb(bot)) {
-                    state.firstEncounterDelayTicks = 2;
+                    state.firstEncounterDelayTicks = 3;
                 }
                 state.critPriorityChosen = false;
             } else {
