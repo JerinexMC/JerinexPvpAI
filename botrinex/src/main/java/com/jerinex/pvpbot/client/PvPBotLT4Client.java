@@ -1620,6 +1620,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             sendCommand(client, "player " + botName + " unsneak");
             molePressureSneakActive = false;
         }
+        if (opponentHeadWebbed || opponentOnPlate) {
+            sendCommand(client, "player " + botName + " unsprint");
+        }
 
         // Offensive setup: head-webbed target with a solid floor and ceiling.
         boolean solidFloor = client.level.getBlockState(opponentFeet.below()).isSolidRender();
