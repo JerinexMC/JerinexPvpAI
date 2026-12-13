@@ -54,6 +54,10 @@ public class BotCombat {
         
 
         public int cobwebCooldown = 0;
+        public int midrangeUtilityCooldown = 0;
+        public int midrangeUtilityRestoreTicks = 0;
+        public int midrangeUtilityPreviousSlot = -1;
+        public boolean midrangeUtilityIsRod = false;
         
 
         public boolean isUsingShield = false;
@@ -347,6 +351,7 @@ public class BotCombat {
         if (state.cobwebCooldown > 0) {
             state.cobwebCooldown--;
         }
+        if (state.midrangeUtilityCooldown > 0) state.midrangeUtilityCooldown--;
         if (state.crystalCooldown > 0) {
             state.crystalCooldown--;
         }
@@ -550,8 +555,7 @@ public class BotCombat {
             return;
         }
 
-
-
+        if (tickMidrangeSetup(bot, target, distance, state, server)) return;
 
         selectWeaponMode(bot, state, distance, settings);
         
@@ -952,6 +956,74 @@ public class BotCombat {
     }
     
     
+    /**
+     * Small mid-range setup action. Snowballs are thrown once; rods are cast and
+     * reeled after a short delay. Only hotbar items are used, and the prior slot
+     * is restored by this same state machine.
+     */
+    private static boolean tickMidrangeSetup(ServerPlayerEntity bot, Entity target, double distance,
+                                             CombatState state, net.minecraft.server.MinecraftServer server) {
+        var inventory = bot.getInventory();
+        String name = bot.getName().getString();
+        if (state.midrangeUtilityRestoreTicks > 0) {
+            state.midrangeUtilityRestoreTicks--;
+            if (state.midrangeUtilityIsRod && state.midrangeUtilityRestoreTicks == 1) {
+                try {
+                    server.getCommandManager().getDispatcher().execute("player " + name + " use once", server.getCommandSource());
+                } catch (Exception ignored) {}
+            }
+            if (state.midrangeUtilityRestoreTicks == 0) {
+                if (state.midrangeUtilityPreviousSlot >= 0 && state.midrangeUtilityPreviousSlot < 9) {
+                    org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, state.midrangeUtilityPreviousSlot);
+                }
+                state.midrangeUtilityPreviousSlot = -1;
+                state.midrangeUtilityIsRod = false;
+                state.midrangeUtilityCooldown = 15;
+            }
+            return true;
+        }
+
+        if (state.midrangeUtilityCooldown > 0 || distance < 3.2 || distance > 6.5
+                || bot.getHealth() < 7.0F || touchingCobweb(bot)
+                || BotUtils.getState(name).isEating || bot.getOffHandStack().getItem() == Items.SHIELD && bot.isBlocking()) {
+            return false;
+        }
+
+        int utilitySlot = -1;
+        boolean rod = false;
+        for (int i = 0; i < 9; i++) {
+            if (inventory.getStack(i).isOf(Items.SNOWBALL)) { utilitySlot = i; break; }
+        }
+        if (utilitySlot < 0) {
+            for (int i = 0; i < 9; i++) {
+                if (inventory.getStack(i).getItem() instanceof FishingRodItem) {
+                    utilitySlot = i;
+                    rod = true;
+                    break;
+                }
+            }
+        }
+        if (utilitySlot < 0) return false;
+
+        state.midrangeUtilityPreviousSlot = org.stepan1411.pvp_bot.utils.InventoryHelper.getSelectedSlot(inventory);
+        state.midrangeUtilityIsRod = rod;
+        org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, utilitySlot);
+        lookAtTarget(bot, target);
+        try {
+            server.getCommandManager().getDispatcher().execute("player " + name + " use once", server.getCommandSource());
+            state.midrangeUtilityRestoreTicks = rod ? 7 : 1;
+            return true;
+        } catch (Exception ignored) {
+            if (state.midrangeUtilityPreviousSlot >= 0 && state.midrangeUtilityPreviousSlot < 9) {
+                org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, state.midrangeUtilityPreviousSlot);
+            }
+            state.midrangeUtilityPreviousSlot = -1;
+            state.midrangeUtilityIsRod = false;
+            state.midrangeUtilityCooldown = 8;
+            return false;
+        }
+    }
+
     private static void handleMeleeCombat(ServerPlayerEntity bot, Entity target, CombatState state, double distance, BotSettings settings, net.minecraft.server.MinecraftServer server) {
         var utilsState = BotUtils.getState(bot.getName().getString());
         
