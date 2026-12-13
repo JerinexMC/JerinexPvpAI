@@ -1707,12 +1707,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 return true;
             }
             if (!molePressureMoleBlockStage) {
-                sendCommand(client, "player " + botName + " look up");
-                BlockPos aboveBot = bot.blockPosition().above();
+                // Resolve the block before changing the bot's view. If no valid Mole
+                // block exists, abort this setup instead of issuing LOOK UP forever.
                 int moleSlot = findMoleBlockSlot(bot);
-                if (moleSlot <= 0) return true;
+                if (moleSlot <= 0) {
+                    molePressureSetupPending = false;
+                    molePressureSetupDelayTicks = 0;
+                    molePressureMoleBlockStage = false;
+                    molePressureOpponentUuid = null;
+                    sendCommand(client, "player " + botName + " look upon Jerinex closest");
+                    return true;
+                }
                 ItemStack stack = bot.getInventory().getItem(moleSlot - 1);
                 String blockId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+                BlockPos aboveBot = bot.blockPosition().above();
+                sendCommand(client, "player " + botName + " look up");
                 sendCommand(client, "player " + botName + " hotbar " + moleSlot);
                 sendCommand(client, "setblock " + aboveBot.getX() + " " + aboveBot.getY() + " "
                     + aboveBot.getZ() + " " + blockId + " replace");
