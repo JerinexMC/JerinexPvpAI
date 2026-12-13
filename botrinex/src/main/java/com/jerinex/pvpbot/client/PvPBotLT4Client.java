@@ -1441,12 +1441,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
         Player opponent = findMoleOpponent(client, bot);
         if (opponent == null || !opponent.isAlive()) return;
-        if (moleAutoAimRefreshTicks-- <= 0) {
-            sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(0.65F)));
-            moleAutoAimRefreshTicks = 4;
-        }
-        // Automatic Mole behavior is handled by tickMoleMechanics; do not spam the
-        // older random side-lever/headweb loop here.
+        // Do not run a generic eye-level aim here. tickMoleMechanics owns aiming
+        // and must keep its exact feet/head/block target; a generic aim sent from
+        // this fallback was overwriting those target directions on following ticks.
+        // Automatic Mole behavior is handled by tickMoleMechanics.
         moleAutoDecisionCooldownTicks = 2;
     }
 
@@ -1785,13 +1783,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 molePressureHeadwebDelayTicks = randomRange(1, 4);
             }
 
-            // Refresh aim at the opponent while the pressure-plate crit loop owns the bot.
-            if (moleAutoAimRefreshTicks <= 0) {
-                sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(0.65F)));
-                moleAutoAimRefreshTicks = 2;
-            } else {
-                moleAutoAimRefreshTicks--;
-            }
+            // Aim at the opponent's feet for the pressure-plate attack loop.
+            // The head-cell aim above is used only for the headweb placement; do not
+            // overwrite it with an eye-level aim from the generic combat fallback.
+            sendCommand(client, buildPlayerLookCommand(bot,
+                new Vec3(opponent.getX(), opponent.getBoundingBox().minY + 0.08, opponent.getZ())));
             sendCommand(client, "player " + botName + " unsprint");
 
             // Jump once, wait 1-2 ticks, then keep attacking for repeated tight-space crits.
