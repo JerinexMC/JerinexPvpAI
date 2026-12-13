@@ -1497,6 +1497,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private BlockPos moleAutoLeverTarget = null;
     private int molePressureSetupDelayTicks = 0;
     private boolean molePressureSetupPending = false;
+    private boolean molePressureMoleBlockStage = false;
     private int molePressureHeadwebDelayTicks = 0;
     private int molePressureJumpDelayTicks = 0;
     private boolean molePressureSneakActive = false;
@@ -1677,6 +1678,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 }
                 molePressureSetupDelayTicks = randomRange(2, 3);
                 molePressureSetupPending = true;
+                molePressureMoleBlockStage = false;
                 molePressureOpponentUuid = opponent.getUUID();
                 return true;
             }
@@ -1695,8 +1697,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
                             + ceiling.getX() + " " + ceiling.getY() + " " + ceiling.getZ() + " 0.8 1.0");
                     }
                 }
-                molePressureSetupDelayTicks = 1;
+                molePressureSetupDelayTicks = 0;
                 molePressureSetupPending = true;
+                molePressureMoleBlockStage = true;
                 molePressureOpponentUuid = opponent.getUUID();
                 return true;
             }
@@ -1705,6 +1708,24 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (molePressureSetupPending) {
             if (molePressureSetupDelayTicks > 0) {
                 molePressureSetupDelayTicks--;
+                if (molePressureSetupDelayTicks > 0) return true;
+            }
+            if (!molePressureMoleBlockStage) {
+                BlockPos ceiling = bot.blockPosition().above(2);
+                int moleSlot = findMoleBlockSlot(bot);
+                if (moleSlot > 0) {
+                    ItemStack moleStack = bot.getInventory().getItem(moleSlot - 1);
+                    String blockId = BuiltInRegistries.ITEM.getKey(moleStack.getItem()).toString();
+                    sendCommand(client, "player " + botName + " hotbar " + moleSlot);
+                    sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(ceiling)));
+                    sendCommand(client, "setblock " + ceiling.getX() + " " + ceiling.getY() + " "
+                        + ceiling.getZ() + " " + blockId + " replace");
+                    sendCommand(client, "clear " + botName + " " + blockId + " 1");
+                    sendCommand(client, "playsound minecraft:block.stone.place master @a "
+                        + ceiling.getX() + " " + ceiling.getY() + " " + ceiling.getZ() + " 0.8 1.0");
+                }
+                molePressureMoleBlockStage = true;
+                molePressureSetupDelayTicks = 1;
                 return true;
             }
             molePressureSetupPending = false;
