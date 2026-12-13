@@ -34,6 +34,7 @@ public class BotCombat {
         public float encounterTargetLastHealth = -1.0f;
         public float encounterBotLastHealth = -1.0f;
         public boolean encounterHadHit = false;
+        public long lastCombatActivityTick = 0L;
         public boolean critPriorityChosen = false;
         public boolean critPriorityForAttack = false;
         public int bowDrawTicks = 0;
@@ -345,7 +346,7 @@ public class BotCombat {
 
         Entity target = findTarget(bot, state, settings, server);
         state.target = target;
-        long encounterTick = bot.getWorld().getTime();
+        long encounterTick = bot.getEntityWorld().getTime();
         if (target == null) {
             state.encounterTargetUuid = null;
             state.encounterTargetLastHealth = -1.0f;
@@ -548,7 +549,7 @@ public class BotCombat {
 
         boolean shouldLookAt = !utilsState.isThrowingPotion;
         
-        if (shouldLookAt) {
+        if (shouldLookAt && bot.canSee(target)) {
             BotNavigation.lookAt(bot, target);
         }
         
@@ -1049,14 +1050,18 @@ public class BotCombat {
         // Automatic cobweb placement is disabled; the separate /bot cobweb command is untouched.
 
         if (distance > meleeRange) {
-            // Use the combat steering path so the bot closes distance while
-            // actively circling instead of running in a predictable straight line.
-            BotNavigation.moveTowardCombat(
-                bot,
-                new Vec3d(target.getX(), target.getY(), target.getZ()),
-                settings.getMoveSpeed(),
-                0.0f
-            );
+            // Do not orbit a target trapped in cobwebs; approach directly so the
+            // bot keeps its crosshair on the exposed hitbox instead of circling.
+            if (touchingCobweb(target)) {
+                BotNavigation.moveToward(bot, target, settings.getMoveSpeed());
+            } else {
+                BotNavigation.moveTowardCombat(
+                    bot,
+                    new Vec3d(target.getX(), target.getY(), target.getZ()),
+                    settings.getMoveSpeed(),
+                    0.0f
+                );
+            }
         } else if (distance < 1.5) {
             // Stay in the fight at point-blank range; use a lateral correction,
             // not a backward retreat that gives the opponent free space.
@@ -1138,6 +1143,7 @@ public class BotCombat {
         }
 
         if (distance <= meleeRange && state.attackCooldown <= 0) {
+            if (!bot.canSee(target)) return;
             if (state.firstEncounterDelayTicks > 0) return;
             if (state.hitSelectDelayTicks > 0) {
                 return;
@@ -1990,7 +1996,7 @@ public class BotCombat {
         state.lastHitOpponentTime = System.currentTimeMillis();
     }
 
-    private static boolean touchingCobweb(ServerPlayerEntity bot) {
+    private static boolean touchingCobweb(Entity bot) {
         Box box = bot.getBoundingBox();
         int minX = MathHelper.floor(box.minX);
         int minY = MathHelper.floor(box.minY);

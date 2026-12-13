@@ -440,8 +440,8 @@ public class BotNavigation {
         // deliberately lower the aim point to the opponent's feet.
         boolean headWebbed = bot.getCommandTags().contains("botrinex_target_headwebbed");
         Vec3d targetPos = headWebbed
-            ? target.getPos().add(0.0, 0.12, 0.0)
-            : target.getPos().add(0.0, Math.max(0.2, target.getHeight() * 0.70), 0.0);
+            ? new Vec3d(target.getX(), target.getY() + 0.12, target.getZ())
+            : new Vec3d(target.getX(), target.getY() + Math.max(0.2, target.getHeight() * 0.70), target.getZ());
         Vec3d botPos = bot.getEyePos();
         double dx = targetPos.x - botPos.x;
         double dy = targetPos.y - botPos.y;

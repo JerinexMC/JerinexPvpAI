@@ -3717,7 +3717,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
         BlockPos feet = opponent.blockPosition();
         BlockPos platePos = isPressurePlateBlock(client.level.getBlockState(feet)) ? feet
             : isPressurePlateBlock(client.level.getBlockState(feet.below())) ? feet.below() : null;
-        if (platePos != null && bot.hasLineOfSight(opponent)) {
+        boolean shouldSneakOnPlate = platePos != null
+            && isOpponentHeadWebbed(client.level, opponent)
+            && bot.distanceTo(opponent) <= 3.3
+            && bot.hasLineOfSight(opponent);
+        if (shouldSneakOnPlate) {
             sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(platePos)));
             if (!sneakingForHeadweb) {
                 sendCommand(client, "player " + botName + " sneak");
