@@ -1350,7 +1350,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                                     target.registerTickLoop();
                                 }
                                 selectedController = target;
-                                }
                                 if (!target.startManualAction(mc, action)) {
                                     ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cUnknown action, bot unavailable, or required item is not in the hotbar (slots 1-9)."));
                                     return 0;
