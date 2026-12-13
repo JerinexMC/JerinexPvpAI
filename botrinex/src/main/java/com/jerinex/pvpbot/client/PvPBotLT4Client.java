@@ -1214,8 +1214,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         moleAutoDecisionCooldownTicks = 0;
         moleAutoAimRefreshTicks = 0;
         if (shouldEnable) {
-            resetAllState(client);
-            sendCommand(client, "player " + botName + " stop");
+            // Mole mode suppresses BotRinex's normal tick systems in processBotTick.
+            // Do not call resetAllState here: its cleanup helpers can send HeroBot
+            // "player stop" commands and interrupt HeroBot/PvPBot movement/actions.
             sendCommand(client, "tag " + botName + " add botrinex_mole_mode");
             moleTagApplied = true;
             if (client.player != null) client.player.displayClientMessage(Component.literal(
@@ -1662,28 +1663,31 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && !molePressureSetupPending) {
             if (bot.blockPosition().getY() == opponentFeet.getY()) {
                 BlockPos mineDown = bot.blockPosition().below();
+                BlockState floorState = client.level.getBlockState(mineDown);
+                int pickaxe = floorState.isAir() ? -1 : findOrMoveHotbarSlot(bot,
+                    stack -> !stack.isEmpty()
+                        && BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().endsWith("_pickaxe"), 0);
+                // Do not latch the setup as pending if the block cannot be mined.
+                // Retry on the next tick instead of getting stuck forever.
+                if (!floorState.isAir() && pickaxe <= 0) return true;
+
                 molePressureSetupDelayTicks = randomRange(2, 3);
                 molePressureSetupPending = true;
                 molePressureMoleBlockStage = false;
                 molePressureOpponentUuid = opponent.getUUID();
-                BlockState floorState = client.level.getBlockState(mineDown);
                 if (!floorState.isAir()) {
-                    int pickaxe = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
-                        && BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().endsWith("_pickaxe"), 0);
-                    if (pickaxe > 0) {
-                        moleMiningTarget = mineDown.immutable();
-                        moleMiningAttemptTicks = 0;
-                        moleMiningRetryTicks = 0;
-                        float hardness = floorState.getDestroySpeed(client.level, mineDown);
-                        moleMiningBreakTicks = Math.max(8,
-                            Math.min(60, Math.round(Math.max(0.1F, hardness) * 12.0F)));
-                        activeMoleMiningAction = "breakblock";
-                        activeMoleAction = "breakblock";
-                        sendCommand(client, "tag " + botName + " add botrinex_action_priority");
-                        sendCommand(client, "player " + botName + " hotbar " + pickaxe);
-                        sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(mineDown)));
-                        sendCommand(client, "player " + botName + " attack continuous");
-                    }
+                    moleMiningTarget = mineDown.immutable();
+                    moleMiningAttemptTicks = 0;
+                    moleMiningRetryTicks = 0;
+                    float hardness = floorState.getDestroySpeed(client.level, mineDown);
+                    moleMiningBreakTicks = Math.max(8,
+                        Math.min(60, Math.round(Math.max(0.1F, hardness) * 12.0F)));
+                    activeMoleMiningAction = "breakblock";
+                    activeMoleAction = "breakblock";
+                    sendCommand(client, "tag " + botName + " add botrinex_action_priority");
+                    sendCommand(client, "player " + botName + " hotbar " + pickaxe);
+                    sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(mineDown)));
+                    sendCommand(client, "player " + botName + " attack continuous");
                 }
                 return true;
             }
