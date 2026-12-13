@@ -1434,56 +1434,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
             moleAutoDecisionCooldownTicks--;
             return;
         }
-
         Player opponent = findMoleOpponent(client, bot);
         if (opponent == null || !opponent.isAlive()) return;
-
-        double distance = bot.distanceTo(opponent);
-        boolean botWebbed = isEntityTouchingAnyCobweb(client.level, bot);
-        boolean opponentWebbed = isEntityTouchingAnyCobweb(client.level, opponent);
-
-        // Keep the bot's view deliberately locked to the current interaction target
-        // while no placement/mining sequence owns its rotation.
         if (moleAutoAimRefreshTicks-- <= 0) {
             sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(0.65F)));
             moleAutoAimRefreshTicks = 4;
         }
-
-        // Escape priority: pulse water into an adjacent air block before attempting
-        // any offensive placement. The action handler performs the one-tick water pulse.
-        if (botWebbed) {
-            if (startMoleAction(client, "water")) {
-                moleAutoDecisionCooldownTicks = 24;
-                return;
-            }
-            moleAutoDecisionCooldownTicks = 8;
-            return;
-        }
-
-        // In close cave fights, try to head-web an exposed opponent. The placement
-        // action aims at the exact head block before issuing setblock.
-        if (!opponentWebbed && distance <= 4.5
-            && client.level.getBlockState(opponent.blockPosition().above()).isAir()) {
-            if (startMoleAction(client, "headweb")) {
-                moleAutoDecisionCooldownTicks = 36;
-                return;
-            }
-        }
-
-        // If head-webbing is unavailable, use a side/feet lever placement to contest
-        // the opponent's immediate space. Randomize the side to avoid a fixed pattern.
-        if (distance >= 1.5 && distance <= 4.0) {
-            String action = RANDOM.nextBoolean() ? "leverleft" : "leverright";
-            if (!client.level.getBlockState(bot.blockPosition().above()).is(Blocks.COBWEB)
-                && startMoleAction(client, action)) {
-                moleAutoDecisionCooldownTicks = 30;
-                return;
-            }
-        }
-
-        // Avoid hammering inventory queries or setblock attempts when the target
-        // position is obstructed; retry after a short pause.
-        moleAutoDecisionCooldownTicks = 6;
+        // Automatic Mole behavior is handled by tickMoleMechanics; do not spam the
+        // older random side-lever/headweb loop here.
+        moleAutoDecisionCooldownTicks = 2;
     }
 
 
@@ -1630,8 +1589,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (client.level.getBlockState(target).isAir()) {
                 int leverSlot = findOrMoveHotbarSlot(bot, this::isMoleLeverItem, 0);
                 if (leverSlot > 0) {
-                    Direction facing = horizontalDirection(bot.getLookAngle());
-                    String state = "minecraft:lever[face=floor,facing=" + facing.getName() + ",powered=false]";
+                    String state = getMoleAutoLeverState(client, bot, target);
+                    if (state == null) return true;
                     sendCommand(client, "player " + botName + " hotbar " + leverSlot);
                     sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(target)));
                     sendCommand(client, "setblock " + target.getX() + " " + target.getY() + " "
@@ -1774,16 +1733,36 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 }
                 molePressureHeadwebDelayTicks = randomRange(1, 4);
             }
+            sendCommand(client, "player " + botName + " unsprint");
             if (molePressureJumpDelayTicks <= 0) {
-                sendCommand(client, "player " + botName + " jump");
+                sendCommand(client, "player " + botName + " jump once");
                 molePressureJumpDelayTicks = randomRange(1, 2);
-            } else {
-                molePressureJumpDelayTicks--;
+                return true;
             }
-            sendCommand(client, "player " + botName + " attack continuous");
+            molePressureJumpDelayTicks--;
+            if (molePressureJumpDelayTicks <= 0) {
+                sendCommand(client, "player " + botName + " attack continuous");
+            }
             return true;
         }
         return false;
+    }
+
+
+    private String getMoleAutoLeverState(Minecraft client, Player bot, BlockPos target) {
+        Direction left = moleSideDirection(bot, true);
+        Direction right = moleSideDirection(bot, false);
+        if (isMoleSolid(client, target.relative(left))) {
+            return "minecraft:lever[face=wall,facing=" + left.getOpposite().getName() + ",powered=false]";
+        }
+        if (isMoleSolid(client, target.relative(right))) {
+            return "minecraft:lever[face=wall,facing=" + right.getOpposite().getName() + ",powered=false]";
+        }
+        if (isMoleSolid(client, target.below())) {
+            return "minecraft:lever[face=floor,facing="
+                + horizontalDirection(bot.getLookAngle()).getName() + ",powered=false]";
+        }
+        return null;
     }
 
     private boolean isMoleBlockState(BlockState state) {
