@@ -1658,66 +1658,42 @@ public class PvPBotLT4Client implements ClientModInitializer {
             sendCommand(client, "player " + botName + " unsprint");
         }
 
-        // Offensive setup: head-webbed target with a solid floor and ceiling.
-        boolean solidFloor = client.level.getBlockState(opponentFeet.below()).isSolidRender();
-        // "Touching ground" does not require a solid ceiling. A headwebbed
-        // opponent standing on any solid cave floor is enough to start the setup.
-        boolean opponentTouchingGround = opponent.onGround() || solidFloor;
-        if (opponentHeadWebbed && opponentTouchingGround && molePressureSetupDelayTicks <= 0
-            && !molePressureSetupPending && !opponentOnPlate && !opponentUnderPlate) {
+        // Mole offense is a strict sequence of server-side setblocks.
+        boolean opponentTouchingGround = opponent.onGround()
+            || !client.level.getBlockState(opponentFeet.below()).isAir();
+        if (opponentHeadWebbed && opponentTouchingGround && !molePressureSetupPending
+            && molePressureSetupDelayTicks <= 0 && !opponentOnPlate && !opponentUnderPlate) {
+            molePressureOpponentUuid = opponent.getUUID();
+            molePressureSetupPending = true;
+            molePressureMoleBlockStage = false;
             if (bot.blockPosition().getY() == opponentFeet.getY()) {
-                BlockPos mineDown = bot.blockPosition().below();
-                BlockState floorState = client.level.getBlockState(mineDown);
-                int pickaxe = findOrMoveHotbarSlot(bot,
-                    stack -> !stack.isEmpty()
-                        && BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().endsWith("_pickaxe"), 0);
-
-                molePressureSetupDelayTicks = randomRange(2, 3);
-                molePressureSetupPending = true;
-                molePressureMoleBlockStage = false;
-                molePressureOpponentUuid = opponent.getUUID();
-                // The requested fake-mine cue is always sent, even if the block
-                // below is already air. If there is a real block and a pickaxe,
-                // continue the timed mining action before advancing the sequence.
-                if (pickaxe > 0) {
-                    sendCommand(client, "player " + botName + " hotbar " + pickaxe);
-                }
+                int pickaxe = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
+                    && BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().endsWith("_pickaxe"), 0);
+                if (pickaxe > 0) sendCommand(client, "player " + botName + " hotbar " + pickaxe);
                 sendCommand(client, "player " + botName + " look down");
-                if (!floorState.isAir() && pickaxe > 0) {
-                    moleMiningTarget = mineDown.immutable();
-                    moleMiningAttemptTicks = 0;
-                    moleMiningRetryTicks = 0;
-                    float hardness = floorState.getDestroySpeed(client.level, mineDown);
-                    moleMiningBreakTicks = Math.max(8,
-                        Math.min(60, Math.round(Math.max(0.1F, hardness) * 12.0F)));
-                    activeMoleMiningAction = "breakblock";
-                    activeMoleAction = "breakblock";
-                    sendCommand(client, "tag " + botName + " add botrinex_action_priority");
-                    sendCommand(client, "player " + botName + " attack continuous");
-                }
+                BlockPos belowBot = bot.blockPosition().below();
+                sendCommand(client, "setblock " + belowBot.getX() + " " + belowBot.getY() + " "
+                    + belowBot.getZ() + " minecraft:air replace");
+                molePressureSetupDelayTicks = randomRange(2, 3);
                 return true;
             }
-            if (bot.blockPosition().getY() < opponent.blockPosition().getY()) {
-                BlockPos ceiling = bot.blockPosition().above(2);
-                if (!isMoleBlockState(client.level.getBlockState(ceiling))) {
+            if (bot.blockPosition().getY() < opponentFeet.getY()) {
+                BlockPos aboveBot = bot.blockPosition().above();
+                if (!isMoleBlockState(client.level.getBlockState(aboveBot))) {
                     int moleSlot = findMoleBlockSlot(bot);
                     if (moleSlot <= 0) return true;
                     ItemStack stack = bot.getInventory().getItem(moleSlot - 1);
                     String blockId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
                     sendCommand(client, "player " + botName + " hotbar " + moleSlot);
-                    sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(ceiling)));
-                    sendCommand(client, "setblock " + ceiling.getX() + " " + ceiling.getY() + " "
-                        + ceiling.getZ() + " " + blockId + " replace");
+                    sendCommand(client, "setblock " + aboveBot.getX() + " " + aboveBot.getY() + " "
+                        + aboveBot.getZ() + " " + blockId + " replace");
                     sendCommand(client, "clear " + botName + " " + blockId + " 1");
-                    sendCommand(client, "playsound minecraft:block.stone.place master @a "
-                        + ceiling.getX() + " " + ceiling.getY() + " " + ceiling.getZ() + " 0.8 1.0");
                 }
-                molePressureSetupDelayTicks = 0;
-                molePressureSetupPending = true;
                 molePressureMoleBlockStage = true;
-                molePressureOpponentUuid = opponent.getUUID();
+                molePressureSetupDelayTicks = 1;
                 return true;
             }
+            molePressureSetupPending = false;
         }
 
         if (molePressureSetupPending) {
@@ -1725,41 +1701,37 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 molePressureSetupDelayTicks--;
                 if (molePressureSetupDelayTicks > 0) return true;
             }
+            if (molePressureOpponentUuid != null && !molePressureOpponentUuid.equals(opponent.getUUID())) {
+                molePressureSetupPending = false;
+                molePressureSetupDelayTicks = 0;
+                return true;
+            }
             if (!molePressureMoleBlockStage) {
-                BlockPos ceiling = bot.blockPosition().above(2);
-                if (!isMoleBlockState(client.level.getBlockState(ceiling))) {
-                    int moleSlot = findMoleBlockSlot(bot);
-                    if (moleSlot <= 0) return true;
-                    ItemStack moleStack = bot.getInventory().getItem(moleSlot - 1);
-                    String blockId = BuiltInRegistries.ITEM.getKey(moleStack.getItem()).toString();
-                    sendCommand(client, "player " + botName + " hotbar " + moleSlot);
-                    sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(ceiling)));
-                    sendCommand(client, "setblock " + ceiling.getX() + " " + ceiling.getY() + " "
-                        + ceiling.getZ() + " " + blockId + " replace");
-                    sendCommand(client, "clear " + botName + " " + blockId + " 1");
-                    sendCommand(client, "playsound minecraft:block.stone.place master @a "
-                        + ceiling.getX() + " " + ceiling.getY() + " " + ceiling.getZ() + " 0.8 1.0");
-                }
+                sendCommand(client, "player " + botName + " look up");
+                BlockPos aboveBot = bot.blockPosition().above();
+                int moleSlot = findMoleBlockSlot(bot);
+                if (moleSlot <= 0) return true;
+                ItemStack stack = bot.getInventory().getItem(moleSlot - 1);
+                String blockId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+                sendCommand(client, "player " + botName + " hotbar " + moleSlot);
+                sendCommand(client, "setblock " + aboveBot.getX() + " " + aboveBot.getY() + " "
+                    + aboveBot.getZ() + " " + blockId + " replace");
+                sendCommand(client, "clear " + botName + " " + blockId + " 1");
                 molePressureMoleBlockStage = true;
                 molePressureSetupDelayTicks = 1;
                 return true;
             }
-            if (opponent.isAlive() && (molePressureOpponentUuid == null
-                || molePressureOpponentUuid.equals(opponent.getUUID()))) {
-                BlockPos platePos = opponent.blockPosition();
-                int plateSlot = findPressurePlateInventorySlot(bot);
-                if (plateSlot < 0) return true;
-                ItemStack plateStack = bot.getInventory().getItem(plateSlot);
-                String plateId = BuiltInRegistries.ITEM.getKey(plateStack.getItem()).toString();
-                sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(platePos)));
-                sendCommand(client, "setblock " + platePos.getX() + " " + platePos.getY() + " "
-                    + platePos.getZ() + " " + plateId + " replace");
-                sendCommand(client, "clear " + botName + " " + plateId + " 1");
-                sendCommand(client, "playsound minecraft:block.wood.place master @a "
-                    + platePos.getX() + " " + platePos.getY() + " " + platePos.getZ() + " 0.8 1.0");
-                molePressureHeadwebDelayTicks = randomRange(1, 4);
-            }
+            BlockPos platePos = opponent.blockPosition().below();
+            int plateSlot = findPressurePlateInventorySlot(bot);
+            if (plateSlot < 0) return true;
+            ItemStack plateStack = bot.getInventory().getItem(plateSlot);
+            String plateId = BuiltInRegistries.ITEM.getKey(plateStack.getItem()).toString();
+            sendCommand(client, "setblock " + platePos.getX() + " " + platePos.getY() + " "
+                + platePos.getZ() + " " + plateId + " replace");
+            sendCommand(client, "clear " + botName + " " + plateId + " 1");
+            molePressureHeadwebDelayTicks = randomRange(1, 4);
             molePressureSetupPending = false;
+            molePressureSetupDelayTicks = 0;
             return true;
         }
 
@@ -2408,12 +2380,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     sendCommand(client, "tag " + botName + " add botrinex_mole_mode");
                     moleTagApplied = true;
                 }
+                // Run the automatic Mole sequence before queued/manual Mole actions.
+                // Otherwise a stale action can starve headweb detection and all setblocks.
+                if (tickMoleMechanics(client, bot)) return;
                 if (activeMoleAction != null || pendingMoleInventoryAction != null
                     || moleActionIndex < moleActionCommands.size()) {
                     tickMoleAction(client, bot);
                     return;
                 }
-                if (tickMoleMechanics(client, bot)) return;
                 tickMoleAction(client, bot);
                 return;
             }
