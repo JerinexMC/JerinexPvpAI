@@ -52,6 +52,7 @@ public class BotCrystalPvp {
     
     
     public static boolean doCrystalPvp(ServerPlayerEntity bot, Entity target, BotSettings settings, net.minecraft.server.MinecraftServer server) {
+        CrystalState state = getState(bot.getName().getString());
         if (bot.getOffHandStack().getItem() != Items.TOTEM_OF_UNDYING || bot.getHealth() < 12.0F) {
             state.step = 0;
                         state.lastObsidianPos = null;
