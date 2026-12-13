@@ -34,6 +34,7 @@ public class BotCombat {
         public float encounterTargetLastHealth = -1.0f;
         public float encounterBotLastHealth = -1.0f;
         public boolean encounterHadHit = false;
+        public long lastCombatActivityTick = 0L;
         public boolean critPriorityChosen = false;
         public boolean critPriorityForAttack = false;
         public int bowDrawTicks = 0;
@@ -358,7 +359,7 @@ public class BotCombat {
 
         Entity target = findTarget(bot, state, settings, server);
         state.target = target;
-        long encounterTick = bot.getWorld().getTime();
+        long encounterTick = bot.getEntityWorld().getTime();
         if (target == null) {
             state.encounterTargetUuid = null;
             state.encounterTargetLastHealth = -1.0f;
