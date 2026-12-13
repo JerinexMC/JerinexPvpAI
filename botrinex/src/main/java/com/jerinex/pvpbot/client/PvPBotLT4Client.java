@@ -80,7 +80,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static boolean spearEnabled = true;
     private static boolean pearlAggroEnabled = true;
     private static boolean maceModeEnabled = true;
-    private static boolean backstabEnabled = false;
     private static int maceModeRoofClearanceBlocks = 7;
     private static boolean cobwebConservationEnabled = true;
     private static int cobwebExtraAllowance = 4;
@@ -273,8 +272,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int webCombatSideChangeCooldownTicks = 0;
     private boolean wasOpponentHeadWebbedForAim= false;
     private boolean headwebAimTagInitialized= false;
-    private boolean backstabTagInitialized = false;
-    private boolean backstabTagValueSent = false;
     private int idleJumpCooldownTicks= 0;
     private boolean webJumpLeftActive= false;
     private boolean superSpacingMode= false;
@@ -458,6 +455,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 controller.moleTagApplied = false;
                 controller.moleActionCommands.clear();
                 controller.moleActionIndex = 0;
+                controller.moleBodySpaceBlockedLastTick.clear();
+                controller.moleAutoLeverTarget = null;
+                controller.moleWebEscapeTarget = null;
+                controller.moleWebEscapeTicks = 0;
+                controller.moleWebEscapeEatTicks = 0;
                 controller.activeMoleAction = null;
                 controller.resetAllState(client);
             }
@@ -682,7 +684,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         map.put("spear", spearEnabled);
         map.put("pearlaggro", pearlAggroEnabled);
         map.put("macemode", maceModeEnabled);
-        map.put("backstab", backstabEnabled);
         map.put("webconservation", cobwebConservationEnabled);
         return map;
     }
@@ -777,7 +778,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 maceModeEnabled = val;
                 if (!val && maceModeActive) stopCobwebMaceMode(client);
             }
-            case "backstab" -> backstabEnabled = val;
             case "pearlaggro" -> {
                 pearlAggroEnabled = val;
                 if (!val) {
@@ -1461,6 +1461,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int molePressureJumpDelayTicks = 0;
     private boolean molePressureSneakActive = false;
     private UUID molePressureOpponentUuid = null;
+    private final Map<BlockPos, Boolean> moleBodySpaceBlockedLastTick = new HashMap<>();
 
     private boolean tickMoleMechanics(Minecraft client, Player bot) {
         if (client.level == null || bot == null || !bot.isAlive()) return false;
@@ -1498,6 +1499,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean falling = !bot.onGround() && bot.getDeltaMovement().y < -0.04;
         BlockPos feetWeb = BlockPos.containing(bot.getX(), bot.getBoundingBox().minY + 0.08, bot.getZ());
         BlockPos headWeb = BlockPos.containing(bot.getX(), bot.getEyeY() - 0.15, bot.getZ());
+
+        BlockPos bodyFeet = BlockPos.containing(bot.getX(), bot.getBoundingBox().minY + 0.08, bot.getZ());
+        BlockPos bodyTorso = BlockPos.containing(bot.getX(), bot.getBoundingBox().minY + 0.95, bot.getZ());
+        BlockPos bodyHead = BlockPos.containing(bot.getX(), bot.getEyeY() - 0.12, bot.getZ());
+        BlockPos[] bodyCells = {bodyFeet, bodyTorso, bodyHead};
+        for (BlockPos cell : bodyCells) {
+            boolean blockedNow = !client.level.getBlockState(cell).isAir()
+                && !client.level.getBlockState(cell).canBeReplaced();
+            Boolean blockedBefore = moleBodySpaceBlockedLastTick.put(cell.immutable(), blockedNow);
+            if (blockedBefore != null && blockedBefore && !blockedNow
+                && moleAutoLeverTarget == null && moleWebEscapeTicks <= 0) {
+                moleAutoLeverTarget = cell.immutable();
+                moleAutoLeverDelayTicks = randomRange(2, 6);
+            }
+        }
         boolean feetCaught = client.level.getBlockState(feetWeb).is(Blocks.COBWEB);
         boolean headCaught = client.level.getBlockState(headWeb).is(Blocks.COBWEB)
             || client.level.getBlockState(bot.blockPosition().above()).is(Blocks.COBWEB);
@@ -1563,8 +1579,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     }
                     if (--moleWebEscapeTicks <= 0) {
                         sendCommand(client, "player " + botName + " stop");
-                        if (client.level.getBlockState(moleWebEscapeTarget).isAir()) {
-                            moleAutoLeverTarget = moleWebEscapeTarget;
+                        if (client.level.getBlockState(moleWebEscapeTarget).isAir()
+                            && moleAutoLeverTarget == null) {
+                            moleAutoLeverTarget = moleWebEscapeTarget.immutable();
                             moleAutoLeverDelayTicks = randomRange(2, 6);
                         }
                         moleWebEscapeTarget = null;
@@ -1606,9 +1623,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (opponent == null || !opponent.isAlive()) return false;
         boolean opponentHeadWebbed = isOpponentHeadWebbed(client.level, opponent);
         BlockPos opponentFeet = opponent.blockPosition();
-        BlockPos opponentPlate = opponentFeet.below();
-        boolean opponentOnPlate = isPressurePlateBlock(client.level.getBlockState(opponentPlate))
-            || isPressurePlateBlock(client.level.getBlockState(opponentFeet));
+        BlockPos opponentPlate = opponentFeet;
+        boolean opponentOnPlate = isPressurePlateBlock(client.level.getBlockState(opponentPlate));
 
         // Lower-Y universal rule: sneak while the opponent is on/under a pressure plate.
         if (opponentOnPlate && bot.getY() < opponent.getY()) {
@@ -1705,7 +1721,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             molePressureSetupPending = false;
             if (opponent.isAlive() && (molePressureOpponentUuid == null
                 || molePressureOpponentUuid.equals(opponent.getUUID()))) {
-                BlockPos platePos = opponent.blockPosition().below();
+                BlockPos platePos = opponent.blockPosition();
                 int plateSlot = findPressurePlateInventorySlot(bot);
                 if (plateSlot >= 0) {
                     ItemStack plateStack = bot.getInventory().getItem(plateSlot);
@@ -2592,12 +2608,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     + " botrinex_target_headwebbed");
                 wasOpponentHeadWebbedForAim = oppHeadWebbed;
                 headwebAimTagInitialized = true;
-            }
-            if (!backstabTagInitialized || backstabTagValueSent != backstabEnabled) {
-                sendCommand(client, "tag " + botName + " " + (backstabEnabled ? "add" : "remove")
-                    + " botrinex_backstab");
-                backstabTagValueSent = backstabEnabled;
-                backstabTagInitialized = true;
             }
             tickSpecialCobwebs(client, bot, opponent, botTouchingCobweb);
 
