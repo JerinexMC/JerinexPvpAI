@@ -1641,7 +1641,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             || isPressurePlateBlock(client.level.getBlockState(opponentFeet.above(2)));
 
         // Lower-Y universal rule: sneak while the opponent stands on a plate or is below one.
-        if ((opponentOnPlate || opponentUnderPlate) && bot.getY() < opponent.getY()) {
+        if ((opponentOnPlate || opponentUnderPlate)
+            && bot.blockPosition().getY() < opponent.blockPosition().getY()) {
             if (!molePressureSneakActive) {
                 sendCommand(client, "player " + botName + " sneak");
                 molePressureSneakActive = true;
@@ -1686,7 +1687,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 }
                 return true;
             }
-            if (bot.getY() < opponent.getY()) {
+            if (bot.blockPosition().getY() < opponent.blockPosition().getY()) {
                 BlockPos ceiling = bot.blockPosition().above(2);
                 if (!isMoleBlockState(client.level.getBlockState(ceiling))) {
                     int moleSlot = findMoleBlockSlot(bot);
@@ -1755,32 +1756,42 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Auto Pressure Plate: offhand cobweb, crit cycle, and repeated headweb attempts.
         if (opponentOnPlate) {
-            int cobwebSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
-                && stack.is(Items.COBWEB), 0);
-            if (cobwebSlot > 0 && !bot.getOffhandItem().is(Items.COBWEB)) {
+            // Keep one cobweb in the offhand for the entire pressure-plate sequence.
+            // A setblock headweb can then reuse it instead of requiring another
+            // inventory cobweb on every 1-4 tick attempt.
+            boolean offhandCobwebAvailable = bot.getOffhandItem().is(Items.COBWEB);
+            int cobwebSlot = offhandCobwebAvailable ? -1 : findOrMoveHotbarSlot(bot,
+                stack -> !stack.isEmpty() && stack.is(Items.COBWEB), 0);
+            if (!offhandCobwebAvailable && cobwebSlot > 0) {
                 sendCommand(client, "item replace entity " + botName + " weapon.offhand with minecraft:cobweb");
                 sendCommand(client, "clear " + botName + " minecraft:cobweb 1");
+                offhandCobwebAvailable = true;
             }
+
             sendCommand(client, "player " + botName + " unsprint");
             if (molePressureHeadwebDelayTicks > 0) molePressureHeadwebDelayTicks--;
             else {
                 BlockPos head = opponent.blockPosition().above();
-                if (client.level.getBlockState(head).isAir()) {
-                    int webSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
-                        && stack.is(Items.COBWEB), 0);
-                    if (webSlot > 0) {
-                        sendCommand(client, "player " + botName + " hotbar " + webSlot);
-                        sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(head)));
-                        sendCommand(client, "setblock " + head.getX() + " " + head.getY() + " "
-                            + head.getZ() + " minecraft:cobweb replace");
-                        sendCommand(client, "clear " + botName + " minecraft:cobweb 1");
-                        sendCommand(client, "playsound minecraft:block.wool.place master @a "
-                            + head.getX() + " " + head.getY() + " " + head.getZ() + " 0.8 1.0");
-                    }
+                if (client.level.getBlockState(head).isAir() && offhandCobwebAvailable) {
+                    sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(head)));
+                    sendCommand(client, "setblock " + head.getX() + " " + head.getY() + " "
+                        + head.getZ() + " minecraft:cobweb replace");
+                    sendCommand(client, "playsound minecraft:block.wool.place master @a "
+                        + head.getX() + " " + head.getY() + " " + head.getZ() + " 0.8 1.0");
                 }
                 molePressureHeadwebDelayTicks = randomRange(1, 4);
             }
+
+            // Refresh aim at the opponent while the pressure-plate crit loop owns the bot.
+            if (moleAutoAimRefreshTicks <= 0) {
+                sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(0.65F)));
+                moleAutoAimRefreshTicks = 2;
+            } else {
+                moleAutoAimRefreshTicks--;
+            }
             sendCommand(client, "player " + botName + " unsprint");
+
+            // Jump once, wait 1-2 ticks, then keep attacking for repeated tight-space crits.
             if (molePressureJumpDelayTicks <= 0) {
                 sendCommand(client, "player " + botName + " jump once");
                 molePressureJumpDelayTicks = randomRange(1, 2);
