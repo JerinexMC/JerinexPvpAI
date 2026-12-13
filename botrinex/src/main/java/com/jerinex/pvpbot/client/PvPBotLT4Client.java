@@ -387,7 +387,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int manualActionIndex = 0;
     private static boolean inventoryFeedbackListenerRegistered = false;
     private static final Pattern INVENTORY_ITEM_PATTERN =
-        Pattern.compile("Slot:\\s*(-?\\d+)b,\\s*id:\\s*\"(minecraft:[a-z0-9_]+)\"");
+        Pattern.compile("Slot:\\s*(-?\\d+)b,\\s*id:\\s*\"([a-z0-9_.-]+:[a-z0-9_./-]+)\"");
     private String pendingManualAction = null;
     private int manualInventoryLookupTicks = 0;
     private boolean actionPriorityTagActive = false;
@@ -1185,13 +1185,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Player opponent = findMoleOpponent(client, bot);
         boolean needsInventory = List.of("water", "leverplace", "placeblock",
             "leverleft", "leverright", "leverfeet").contains(action);
+        sendCommand(client, "tag " + botName + " add botrinex_action_priority");
         if (needsInventory) {
             pendingMoleInventoryAction = action;
             moleInventoryLookupTicks = 60;
             sendCommand(client, "data get entity " + botName + " Inventory");
             return true;
         }
-        return queueMoleAction(action, opponent, -1, new ArrayList<>());
+        boolean queued = queueMoleAction(action, opponent, -1, new ArrayList<>());
+        if (!queued) sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
+        return queued;
     }
 
     private boolean queueMoleAction(String action, Player opponent, int hotbarSlot, List<String> moveCommands) {
@@ -1293,6 +1296,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (--moleInventoryLookupTicks <= 0) {
                 String failed = pendingMoleInventoryAction;
                 pendingMoleInventoryAction = null;
+                sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
                 if (client.player != null) client.player.displayClientMessage(Component.literal(
                     "§8[§6Mole§8] §cInventory lookup timed out for " + botName
                         + ". Check permission for /data get entity."), false);
@@ -1319,6 +1323,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             activeMoleAction = null;
             moleActionCommands.clear();
             moleActionIndex = 0;
+            sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
         }
     }
 
@@ -1568,6 +1573,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         int hotbarSlot = moveServerInventoryItemToHotbar(sourceSlot, inventory, preferred, moveCommands);
         Player bot = findBotEntity(client);
         if (hotbarSlot < 1 || bot == null || !bot.isAlive()) {
+            sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
             if (client.player != null) client.player.displayClientMessage(Component.literal(
                 "§8[§6Mole§8] §cCouldn't find the required item in " + botName
                     + "'s server inventory (slots 0-35), or there is no safe hotbar space."), false);
@@ -1575,6 +1581,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
         Player opponent = findMoleOpponent(client, bot);
         if (!queueMoleAction(action, opponent, hotbarSlot, moveCommands)) {
+            sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
             if (client.player != null) client.player.displayClientMessage(Component.literal(
                 "§8[§6Mole§8] §cAction cancelled: target or placement position is unavailable."), false);
         }
