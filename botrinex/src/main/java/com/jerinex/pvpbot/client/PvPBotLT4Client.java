@@ -1127,6 +1127,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             controller.moleActionCommands.clear();
             controller.moleActionIndex = 0;
             controller.activeMoleAction = null;
+            controller.pendingMoleInventoryAction = null;
+            controller.moleInventoryLookupTicks = 0;
             controller.moleTagApplied = false;
             if (enabled) {
                 // Cancel every BotRinex movement/action sequence before handing control to Mole.
@@ -1139,6 +1141,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 }
             } else {
                 sendCommand(client, "player " + controller.botName + " stop");
+                sendCommand(client, "tag " + controller.botName + " remove botrinex_action_priority");
                 sendCommand(client, "tag " + controller.botName + " remove botrinex_mole_mode");
                 controller.moleTagApplied = false;
             }
@@ -1464,6 +1467,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         int hotbarSlot = moveServerInventoryItemToHotbar(sourceSlot, inventory, preferred, moveCommands);
         Player bot = findBotEntity(client);
         if (hotbarSlot < 1 || bot == null || !bot.isAlive()) {
+            sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
+            actionPriorityTagActive = false;
             if (client.player != null) client.player.displayClientMessage(Component.literal(
                 "§8[§bBotRinex§8] §cCouldn't find " + (wantedPath == null ? "the required item" : wantedPath)
                     + " in " + botName + "'s server inventory (slots 0-35), or there is no safe hotbar space."), false);
@@ -1472,6 +1477,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         Player opponent = findLockedOpponent(client, bot);
         if (!queueManualAction(client, bot, opponent, action, hotbarSlot)) {
+            sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
+            actionPriorityTagActive = false;
             if (client.player != null) client.player.displayClientMessage(Component.literal(
                 "§8[§bBotRinex§8] §cAction cancelled: required target is unavailable."), false);
             return;
@@ -1692,6 +1699,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (--manualInventoryLookupTicks <= 0) {
                 String failedAction = pendingManualAction;
                 pendingManualAction = null;
+                sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
+                actionPriorityTagActive = false;
                 if (client.player != null) client.player.displayClientMessage(Component.literal(
                     "§8[§bBotRinex§8] §cInventory lookup timed out for " + botName
                         + ". Check permission for /data get entity."), false);
