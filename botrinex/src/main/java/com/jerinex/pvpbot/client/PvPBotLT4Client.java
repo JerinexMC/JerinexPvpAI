@@ -85,7 +85,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static int cobwebExtraAllowance = 4;
     private static int actionDelayMinTicks = 1;
     private static int actionDelayMaxTicks = 1;
-    private static boolean moleModeEnabled = false;
+    private boolean moleModeEnabled = false;
+    private int moleEnvironmentCheckTicks = 0;
 
     private static final int MAX_CONTROLLED_BOTS = 3;
     // The command-selected name is stable; botName is only the bot whose tick is running.
@@ -443,8 +444,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void registerDisconnectCleanup() {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
-            moleModeEnabled = false;
             for (PvPBotLT4Client controller : new ArrayList<>(CONTROLLERS)) {
+                controller.moleModeEnabled = false;
+                controller.moleEnvironmentCheckTicks = 0;
                 controller.moleTagApplied = false;
                 controller.moleActionCommands.clear();
                 controller.moleActionIndex = 0;
@@ -1100,83 +1102,120 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void registerMoleCommands() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> dispatcher.register(
             ClientCommandManager.literal("mole")
-                .then(ClientCommandManager.literal("true").executes(ctx -> setMoleMode(ctx.getSource(), true)))
-                .then(ClientCommandManager.literal("false").executes(ctx -> setMoleMode(ctx.getSource(), false)))
-                .then(ClientCommandManager.literal("action")
-                    .then(ClientCommandManager.literal("water").executes(ctx -> runMoleAction(ctx.getSource(), "water")))
-                    .then(ClientCommandManager.literal("leverplace").executes(ctx -> runMoleAction(ctx.getSource(), "leverplace")))
-                    .then(ClientCommandManager.literal("headweb").executes(ctx -> runMoleAction(ctx.getSource(), "headweb")))
-                    .then(ClientCommandManager.literal("placeblock").executes(ctx -> runMoleAction(ctx.getSource(), "placeblock")))
-                    .then(ClientCommandManager.literal("leverleft").executes(ctx -> runMoleAction(ctx.getSource(), "leverleft")))
-                    .then(ClientCommandManager.literal("leverright").executes(ctx -> runMoleAction(ctx.getSource(), "leverright")))
-                    .then(ClientCommandManager.literal("leverfeet").executes(ctx -> runMoleAction(ctx.getSource(), "leverfeet")))
-                    .then(ClientCommandManager.literal("oppleverleft").executes(ctx -> runMoleAction(ctx.getSource(), "oppleverleft")))
-                    .then(ClientCommandManager.literal("oppleverright").executes(ctx -> runMoleAction(ctx.getSource(), "oppleverright")))
-                    .then(ClientCommandManager.literal("oppleverfeet").executes(ctx -> runMoleAction(ctx.getSource(), "oppleverfeet")))
-                    .then(ClientCommandManager.literal("oppleverback").executes(ctx -> runMoleAction(ctx.getSource(), "oppleverback")))
-                )
+                .then(ClientCommandManager.literal("player")
+                    .then(ClientCommandManager.argument("botname", StringArgumentType.word())
+                        .then(ClientCommandManager.literal("action")
+                            .then(ClientCommandManager.argument("action", StringArgumentType.word())
+                                .suggests((ctx, builder) -> {
+                                    for (String action : List.of("water", "leverplace", "headweb", "placeblock",
+                                        "leverleft", "leverright", "leverfeet", "oppleverleft",
+                                        "oppleverright", "oppleverfeet", "oppleverback")) {
+                                        builder.suggest(action);
+                                    }
+                                    return builder.buildFuture();
+                                })
+                                .executes(ctx -> runMoleAction(ctx.getSource(),
+                                    StringArgumentType.getString(ctx, "botname"),
+                                    StringArgumentType.getString(ctx, "action")))))))
         ));
     }
 
-    private static int setMoleMode(net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource source, boolean enabled) {
+    private static int runMoleAction(net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource source,
+                                     String requestedBotName, String action) {
         Minecraft client = Minecraft.getInstance();
-        moleModeEnabled = enabled;
-        List<PvPBotLT4Client> controllers = new ArrayList<>(CONTROLLERS);
-        if (controllers.isEmpty() && selectedController != null) controllers.add(selectedController);
-        for (PvPBotLT4Client controller : controllers) {
-            controller.moleActionCommands.clear();
-            controller.moleActionIndex = 0;
-            controller.activeMoleAction = null;
-            controller.pendingMoleInventoryAction = null;
-            controller.moleInventoryLookupTicks = 0;
-            controller.moleTagApplied = false;
-            if (enabled) {
-                // Cancel every BotRinex movement/action sequence before handing control to Mole.
-                controller.resetAllState(client);
-                Player bot = controller.findBotEntity(client);
-                if (bot != null) {
-                    sendCommand(client, "player " + controller.botName + " stop");
-                    sendCommand(client, "tag " + controller.botName + " add botrinex_mole_mode");
-                    controller.moleTagApplied = true;
-                }
-            } else {
-                sendCommand(client, "player " + controller.botName + " stop");
-                sendCommand(client, "tag " + controller.botName + " remove botrinex_action_priority");
-                sendCommand(client, "tag " + controller.botName + " remove botrinex_mole_mode");
-                controller.moleTagApplied = false;
-            }
-        }
-        source.sendFeedback(Component.literal(enabled
-            ? "§8[§6Mole§8] §aMole mode enabled. BotRinex automation is paused."
-            : "§8[§6Mole§8] §cMole mode disabled. BotRinex automation is restored."));
-        return 1;
-    }
-
-    private static int runMoleAction(net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource source, String action) {
-        Minecraft client = Minecraft.getInstance();
-        if (!moleModeEnabled) {
-            source.sendFeedback(Component.literal("§8[§6Mole§8] §cEnable Mole first with /mole true."));
+        PvPBotLT4Client controller = findController(requestedBotName);
+        if (controller == null || !controller.botName.equalsIgnoreCase(requestedBotName)) {
+            source.sendFeedback(Component.literal("§8[§6Mole§8] §cNo managed bot named " + requestedBotName + "."));
             return 0;
         }
-        PvPBotLT4Client controller = selectedController;
-        if (controller == null || controller.findBotEntity(client) == null) {
-            controller = null;
-            for (PvPBotLT4Client candidate : CONTROLLERS) {
-                if (candidate.findBotEntity(client) != null) {
-                    controller = candidate;
-                    break;
-                }
-            }
+        Player bot = controller.findBotEntity(client);
+        if (bot == null || !bot.isAlive()) {
+            source.sendFeedback(Component.literal("§8[§6Mole§8] §cBot entity is not loaded."));
+            return 0;
         }
-        if (controller == null || !controller.startMoleAction(client, action)) {
+        if (!controller.moleModeEnabled) {
+            source.sendFeedback(Component.literal("§8[§6Mole§8] §c" + requestedBotName
+                + " is not in a tight cave space; Mole actions are unavailable."));
+            return 0;
+        }
+        if (!controller.startMoleAction(client, action)) {
             source.sendFeedback(Component.literal("§8[§6Mole§8] §cCould not queue " + action
-                + ". Check the bot, target, required item, and whether another Mole action is still running."));
+                + ". Check the target, required item, and whether another Mole action is running."));
             return 0;
         }
         selectedController = controller;
         source.sendFeedback(Component.literal("§8[§6Mole§8] §aQueued action: §f" + action
             + " §7(bot: " + controller.botName + ")"));
         return 1;
+    }
+
+    private boolean isMoleSolid(Minecraft client, BlockPos pos) {
+        BlockState state = client.level.getBlockState(pos);
+        return !state.isAir() && !state.getCollisionShape(client.level, pos).isEmpty();
+    }
+
+    private boolean isMoleCaveBlock(BlockState state) {
+        if (state.isAir()) return false;
+        String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+        if (id.equals("dirt") || id.equals("coarse_dirt") || id.equals("rooted_dirt")
+            || id.equals("gravel") || id.equals("grass_block") || id.equals("podzol")
+            || id.equals("mycelium") || id.equals("sand") || id.equals("red_sand")) return false;
+        return id.contains("stone") || id.contains("deepslate") || id.contains("andesite")
+            || id.contains("diorite") || id.contains("granite") || id.contains("tuff")
+            || id.contains("calcite") || id.contains("ore") || id.contains("copper")
+            || id.contains("amethyst") || id.contains("dripstone") || id.contains("basalt")
+            || id.contains("blackstone") || id.contains("netherrack") || id.contains("end_stone");
+    }
+
+    private boolean isInMoleEnvironment(Minecraft client, Player bot) {
+        BlockPos feet = bot.blockPosition();
+        BlockPos head = feet.above();
+        int nearbyWalls = 0;
+        boolean caveContact = false;
+        Direction[] horizontal = {Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST};
+        for (Direction direction : horizontal) {
+            BlockPos side = feet.relative(direction);
+            if (isMoleSolid(client, side) || isMoleSolid(client, side.above())) nearbyWalls++;
+        }
+        boolean ceiling = isMoleSolid(client, head.above());
+        for (BlockPos pos : BlockPos.betweenClosed(feet.offset(-1, -1, -1), feet.offset(1, 2, 1))) {
+            if (isMoleCaveBlock(client.level.getBlockState(pos))) {
+                caveContact = true;
+                break;
+            }
+        }
+        // A tunnel/cave needs overhead confinement and nearby walls; surface dirt/gravel
+        // does not count as cave contact.
+        boolean tightSpace = ceiling && nearbyWalls >= 2;
+        return tightSpace && caveContact;
+    }
+
+    private void updateMoleEnvironment(Minecraft client, Player bot) {
+        if (++moleEnvironmentCheckTicks < 5) return;
+        moleEnvironmentCheckTicks = 0;
+        boolean shouldEnable = isInMoleEnvironment(client, bot);
+        if (shouldEnable == moleModeEnabled) return;
+        moleModeEnabled = shouldEnable;
+        moleActionCommands.clear();
+        moleActionIndex = 0;
+        activeMoleAction = null;
+        pendingMoleInventoryAction = null;
+        moleInventoryLookupTicks = 0;
+        if (shouldEnable) {
+            resetAllState(client);
+            sendCommand(client, "player " + botName + " stop");
+            sendCommand(client, "tag " + botName + " add botrinex_mole_mode");
+            moleTagApplied = true;
+            if (client.player != null) client.player.displayClientMessage(Component.literal(
+                "§8[§6Mole§8] §a" + botName + " entered a tight cave space. Mole mode ON."), false);
+        } else {
+            sendCommand(client, "player " + botName + " stop");
+            sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
+            sendCommand(client, "tag " + botName + " remove botrinex_mole_mode");
+            moleTagApplied = false;
+            if (client.player != null) client.player.displayClientMessage(Component.literal(
+                "§8[§6Mole§8] §7" + botName + " left the tight cave space. Mole mode OFF."), false);
+        }
     }
 
     private boolean startMoleAction(Minecraft client, String action) {
@@ -1791,6 +1830,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
 
     private void processBotTick(Minecraft client, Player bot) {
+            updateMoleEnvironment(client, bot);
             if (moleModeEnabled) {
                 if (!moleTagApplied) {
                     sendCommand(client, "tag " + botName + " add botrinex_mole_mode");
