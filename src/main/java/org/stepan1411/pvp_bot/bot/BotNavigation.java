@@ -137,7 +137,9 @@ public class BotNavigation {
 
     private static void moveTowardPos(ServerPlayerEntity bot, Vec3d targetPos, double speed, NavigationState state, boolean combat) {
         var world = bot.getEntityWorld();
-        Vec3d pathWaypoint = BotAStarPathfinder.getWaypoint(bot, targetPos);
+        // Combat pursuit stays direct; obstacle/web checks below still provide local detours.
+        // Full A* remains available for path-following and non-combat navigation.
+        Vec3d pathWaypoint = combat ? null : BotAStarPathfinder.getWaypoint(bot, targetPos);
         if (pathWaypoint != null) targetPos = pathWaypoint;
         Vec3d botPos = new Vec3d(bot.getX(), bot.getY(), bot.getZ());
 
@@ -201,6 +203,10 @@ public class BotNavigation {
         boolean canJumpUp = blockAtFeet && !blockAtHead && !isBlockSolid(world, aboveHeadPos);
         boolean isWall = blockAtFeet && blockAtHead;
         boolean webAhead = isCobweb(world, feetPos) || isCobweb(world, headPos) || isCobweb(world, aboveHeadPos);
+        if (webAhead || BotUtils.getState(bot.getName().getString()).isInCobweb) {
+            state.knockbackTicks = 0;
+            knockbackDodgeThisTick = false;
+        }
         boolean onLadder = isClimbable(world, bot.getBlockPos()) || isClimbable(world, bot.getBlockPos().up());
         boolean holeAhead = isDeepHole(world, feetPos);
 
