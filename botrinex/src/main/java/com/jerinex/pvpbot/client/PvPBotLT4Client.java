@@ -1472,48 +1472,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Player opponent = findMoleOpponent(client, bot);
         if (customHealCooldownTicks > 0) customHealCooldownTicks--;
 
-        // Mole healing is intentionally simple: eat at 3 hearts or lower.
-        // GAMBLE is allowed only when the bot itself is not headwebbed.
-        if (opponent != null && opponent.isAlive()) {
-            if (customHealMode == CustomHealMode.NORMAL || customHealMode == CustomHealMode.GAMBLE) {
-                if (tickCustomHealing(client, bot, opponent,
-                    isEntityTouchingAnyCobweb(client.level, bot))) return true;
-            } else if (customHealMode == CustomHealMode.NONE && customHealCooldownTicks <= 0
-                && bot.getHealth() <= 6.0F) {
-                boolean botHeadwebbed = isBotHeadWebbed(client.level, bot);
-                boolean bothCritical = opponent.getHealth() <= 6.0F;
-                if (!botHeadwebbed && bothCritical && bot.distanceTo(opponent) <= 6.0
-                    && opponentFoodHoldTicks <= 20
-                    && RANDOM.nextFloat() < (opponentWindChargeUses > 0 ? 0.15F : 0.30F)) {
-                    startCustomHeal(client, bot, opponent, CustomHealMode.GAMBLE, false);
-                } else {
-                    startCustomHeal(client, bot, opponent, CustomHealMode.NORMAL, false);
-                }
-                if (customHealMode != CustomHealMode.NONE) {
-                    tickCustomHealing(client, bot, opponent,
-                        isEntityTouchingAnyCobweb(client.level, bot));
-                    return true;
-                }
-            }
-        }
-
-        // Water pulse owns the bot until its 0.7-second lifetime completes.
-        if (moleWaterPulseTicks > 0 && moleWaterPulseTarget != null) {
-            if (--moleWaterPulseTicks == 0) {
-                BlockPos p = moleWaterPulseTarget;
-                sendCommand(client, "setblock " + p.getX() + " " + p.getY() + " " + p.getZ()
-                    + " minecraft:air replace");
-                sendCommand(client, "playsound minecraft:item.bucket.fill master @a "
-                    + p.getX() + " " + p.getY() + " " + p.getZ() + " 0.8 1.0");
-                moleWaterPulseTarget = null;
-            }
-            return true;
-        }
-
-        // Resume an interrupted web break only after the low-health food window.
+        // A web escape owns the bot until the web is gone or the escape is safely paused.
+        // The eating pause is deliberately local to this state: normal combat/utility
+        // systems cannot steal the held slot while the bot is eating.
         if (moleWebEscapeEatTicks > 0) {
             moleWebEscapeEatTicks--;
-            if (moleWebEscapeEatTicks == 0 && moleWebEscapeTarget != null) {
+            if (moleWebEscapeEatTicks == 0 && moleWebEscapeTarget != null
+                && client.level.getBlockState(moleWebEscapeTarget).is(Blocks.COBWEB)) {
                 int sword = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
                     && BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().endsWith("_sword"), 0);
                 if (sword > 0) {
@@ -1521,39 +1486,42 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(moleWebEscapeTarget)));
                     sendCommand(client, "player " + botName + " attack continuous");
                     moleWebEscapeTicks = 44;
+                } else {
+                    moleWebEscapeTicks = 0;
+                    moleWebEscapeTarget = null;
                 }
             }
             return true;
         }
 
         boolean falling = !bot.onGround() && bot.getDeltaMovement().y < -0.04;
-        BlockPos feetWeb = BlockPos.containing(bot.getX(), bot.getBoundingBox().minY + 0.08, bot.getZ());
-        BlockPos headWeb = BlockPos.containing(bot.getX(), bot.getEyeY() - 0.15, bot.getZ());
+        BlockPos feetCell = BlockPos.containing(bot.getX(), bot.getBoundingBox().minY + 0.08, bot.getZ());
+        BlockPos torsoCell = BlockPos.containing(bot.getX(), bot.getBoundingBox().minY + 0.95, bot.getZ());
+        BlockPos headCell = BlockPos.containing(bot.getX(), bot.getEyeY() - 0.12, bot.getZ());
+        BlockPos feetWeb = feetCell;
+        BlockPos headWeb = client.level.getBlockState(headCell).is(Blocks.COBWEB)
+            ? headCell : bot.blockPosition().above();
+        boolean feetCaught = client.level.getBlockState(feetWeb).is(Blocks.COBWEB);
+        boolean headCaught = client.level.getBlockState(headWeb).is(Blocks.COBWEB);
 
-        BlockPos bodyFeet = BlockPos.containing(bot.getX(), bot.getBoundingBox().minY + 0.08, bot.getZ());
-        BlockPos bodyTorso = BlockPos.containing(bot.getX(), bot.getBoundingBox().minY + 0.95, bot.getZ());
-        BlockPos bodyHead = BlockPos.containing(bot.getX(), bot.getEyeY() - 0.12, bot.getZ());
-        BlockPos[] bodyCells = {bodyFeet, bodyTorso, bodyHead};
+        // Track newly opened body cells. Do not treat every solid block as a web;
+        // only an actual transition from occupied to air can trigger a lever.
+        BlockPos[] bodyCells = {feetCell, torsoCell, headCell};
         for (BlockPos cell : bodyCells) {
-            BlockState bodyState = client.level.getBlockState(cell);
-            // Cobwebs are replaceable, but they still occupy the bot's body space.
-            boolean blockedNow = !bodyState.isAir();
+            boolean blockedNow = !client.level.getBlockState(cell).isAir();
             Boolean blockedBefore = moleBodySpaceBlockedLastTick.put(cell.immutable(), blockedNow);
             if (blockedBefore != null && blockedBefore && !blockedNow
-                && moleWebEscapeTicks <= 0 && !moleAutoLeverQueue.contains(cell)) {
+                && !moleAutoLeverQueue.contains(cell) && !cell.equals(moleAutoLeverTarget)) {
                 moleAutoLeverQueue.add(cell.immutable());
             }
         }
-        boolean feetCaught = client.level.getBlockState(feetWeb).is(Blocks.COBWEB);
-        boolean headCaught = client.level.getBlockState(headWeb).is(Blocks.COBWEB)
-            || client.level.getBlockState(bot.blockPosition().above()).is(Blocks.COBWEB);
 
+        // Counter a falling head/feet web only when exactly one cobweb intersects
+        // the bot's body and every adjacent escape cell is blocked.
         if (falling && (feetCaught || headCaught)) {
-            BlockPos web = headCaught
-                ? (client.level.getBlockState(headWeb).is(Blocks.COBWEB) ? headWeb : bot.blockPosition().above())
-                : feetWeb;
-            int webCount = 0;
+            BlockPos web = headCaught ? headWeb : feetWeb;
             AABB body = bot.getBoundingBox().inflate(-0.03, -0.03, -0.03);
+            int webCount = 0;
             for (int x = Mth.floor(body.minX); x <= Mth.floor(body.maxX); x++) {
                 for (int y = Mth.floor(body.minY); y <= Mth.floor(body.maxY); y++) {
                     for (int z = Mth.floor(body.minZ); z <= Mth.floor(body.maxZ); z++) {
@@ -1561,26 +1529,24 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     }
                 }
             }
-            if (webCount == 1) {
-                Direction forward = horizontalDirection(bot.getLookAngle());
-                Direction left = moleSideDirection(bot, true);
-                Direction right = moleSideDirection(bot, false);
-                Direction[] escapeChecks = {forward, forward.getOpposite(), left, right, Direction.UP};
-                BlockPos opening = null;
-                for (Direction d : escapeChecks) {
-                    BlockPos candidate = web.relative(d);
-                    if (client.level.getBlockState(candidate).isAir()) {
-                        opening = candidate;
-                        break;
-                    }
+            boolean noAdjacentAir = true;
+            for (Direction direction : Direction.values()) {
+                if (client.level.getBlockState(web.relative(direction)).isAir()) {
+                    noAdjacentAir = false;
+                    break;
                 }
-                if (opening != null) {
-                    moleWaterPulseTarget = opening.immutable();
-                    moleWaterPulseTicks = 14;
-                    sendCommand(client, "setblock " + opening.getX() + " " + opening.getY() + " "
-                        + opening.getZ() + " minecraft:water replace");
-                    sendCommand(client, "playsound minecraft:item.bucket.empty master @a "
-                        + opening.getX() + " " + opening.getY() + " " + opening.getZ() + " 0.8 1.0");
+            }
+            if (webCount == 1 && noAdjacentAir) {
+                if (bot.getHealth() <= 6.0F) {
+                    sendCommand(client, "player " + botName + " stop");
+                    moleWebEscapeTicks = 0;
+                    int food = findOrMoveHotbarSlot(bot, this::isMainHandFoodStack, 2);
+                    if (food > 0) {
+                        sendCommand(client, "player " + botName + " hotbar " + food);
+                        sendCommand(client, "player " + botName + " use continuous");
+                        moleWebEscapeTarget = web.immutable();
+                        moleWebEscapeEatTicks = 32;
+                    }
                     return true;
                 }
                 if (moleWebEscapeTicks <= 0) {
@@ -1595,25 +1561,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     }
                 }
                 if (moleWebEscapeTicks > 0) {
-                    if (bot.getHealth() <= 6.0F) {
-                        sendCommand(client, "player " + botName + " stop");
-                        int food = findOrMoveHotbarSlot(bot, this::isMainHandFoodStack, 2);
-                        if (food > 0) {
-                            sendCommand(client, "player " + botName + " hotbar " + food);
-                            sendCommand(client, "player " + botName + " use continuous");
-                            moleWebEscapeEatTicks = 32;
-                        } else {
-                            moleWebEscapeTicks = 0;
-                        }
-                        return true;
-                    }
-                    if (--moleWebEscapeTicks <= 0) {
+                    moleWebEscapeTicks--;
+                    if (moleWebEscapeTicks <= 0) {
                         sendCommand(client, "player " + botName + " stop");
                         if (client.level.getBlockState(moleWebEscapeTarget).isAir()
-                            && moleAutoLeverTarget == null) {
-                            moleAutoLeverTarget = moleWebEscapeTarget.immutable();
-                            moleAutoLeverDelayTicks = randomRange(2, 6);
+                            && !moleAutoLeverQueue.contains(moleWebEscapeTarget)) {
+                            moleAutoLeverQueue.add(moleWebEscapeTarget.immutable());
                         }
+                        // If the server still reports a cobweb, the next falling tick
+                        // starts another full mining window instead of assuming success.
                         moleWebEscapeTarget = null;
                     }
                     return true;
@@ -1625,13 +1581,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
             moleWebEscapeTarget = null;
         }
 
-        // Queue every newly opened body cell; several cells can open on the same tick.
+        // Auto-lever reacts to every newly opened body cell after 2-6 ticks.
         if (moleAutoLeverTarget == null && !moleAutoLeverQueue.isEmpty()) {
             moleAutoLeverTarget = moleAutoLeverQueue.remove(0).immutable();
             moleAutoLeverDelayTicks = randomRange(2, 6);
         }
-
-        // Place a lever into the newly opened body-space after a short reaction delay.
         if (moleAutoLeverTarget != null) {
             if (moleAutoLeverDelayTicks > 0) {
                 moleAutoLeverDelayTicks--;
@@ -1641,37 +1595,39 @@ public class PvPBotLT4Client implements ClientModInitializer {
             moleAutoLeverTarget = null;
             if (client.level.getBlockState(target).isAir()) {
                 int leverSlot = findOrMoveHotbarSlot(bot, this::isMoleLeverItem, 0);
-                if (leverSlot > 0) {
-                    String state = getMoleAutoLeverState(client, bot, target);
-                    if (state != null) {
-                        sendCommand(client, "player " + botName + " hotbar " + leverSlot);
-                        // Turn toward the exact placement cell before issuing setblock.
-                        sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(target)));
-                        sendCommand(client, "setblock " + target.getX() + " " + target.getY() + " "
-                            + target.getZ() + " " + state + " replace");
-                        sendCommand(client, "clear " + botName + " minecraft:lever 1");
-                        sendCommand(client, "playsound minecraft:block.wood.place master @a "
-                            + target.getX() + " " + target.getY() + " " + target.getZ() + " 0.8 1.0");
-                    }
+                String state = getMoleAutoLeverState(client, bot, target);
+                if (leverSlot > 0 && state != null) {
+                    sendCommand(client, "player " + botName + " hotbar " + leverSlot);
+                    sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(target)));
+                    sendCommand(client, "setblock " + target.getX() + " " + target.getY() + " "
+                        + target.getZ() + " " + state + " replace");
+                    sendCommand(client, "clear " + botName + " minecraft:lever 1");
+                    sendCommand(client, "playsound minecraft:block.wood.place master @a "
+                        + target.getX() + " " + target.getY() + " " + target.getZ() + " 0.8 1.0");
+                    return true;
                 }
             }
         }
 
-        if (opponent == null || !opponent.isAlive()) return false;
+        if (opponent == null || !opponent.isAlive()) {
+            if (molePressureSneakActive) {
+                sendCommand(client, "player " + botName + " unsneak");
+                molePressureSneakActive = false;
+            }
+            return false;
+        }
+
         boolean opponentHeadWebbed = isOpponentHeadWebbed(client.level, opponent);
         BlockPos opponentFeet = opponent.blockPosition();
-        BlockPos opponentPlate = opponentFeet;
-        // A standing player's block position is normally the pressure-plate cell:
-        // the thin plate occupies the same cell as the player's feet. Also accept
-        // adjacent cells because entity/block rounding can differ at plate edges.
         boolean opponentOnPlate = isPressurePlateBlock(client.level.getBlockState(opponentFeet));
         boolean opponentUnderPlate = isPressurePlateBlock(client.level.getBlockState(opponentFeet.below()))
             || isPressurePlateBlock(client.level.getBlockState(opponentFeet.above()))
             || isPressurePlateBlock(client.level.getBlockState(opponentFeet.above(2)));
+        boolean opponentPressured = opponentOnPlate || opponentUnderPlate;
 
-        // Lower-Y universal rule: sneak while the opponent stands on a plate or is below one.
-        if ((opponentOnPlate || opponentUnderPlate)
-            && bot.blockPosition().getY() < opponent.blockPosition().getY()) {
+        // Universal lower-Y rule: sneak only when the opponent is on/under a plate
+        // and the bot is strictly below the opponent.
+        if (opponentPressured && bot.blockPosition().getY() < opponent.blockPosition().getY()) {
             if (!molePressureSneakActive) {
                 sendCommand(client, "player " + botName + " sneak");
                 molePressureSneakActive = true;
@@ -1680,15 +1636,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
             sendCommand(client, "player " + botName + " unsneak");
             molePressureSneakActive = false;
         }
-        if (opponentHeadWebbed || opponentOnPlate || opponentUnderPlate) {
-            sendCommand(client, "player " + botName + " unsprint");
-        }
+        if (opponentHeadWebbed || opponentPressured) sendCommand(client, "player " + botName + " unsprint");
 
-        // Mole offense is a strict sequence of server-side setblocks.
-        boolean opponentTouchingGround = opponent.onGround()
-            || !client.level.getBlockState(opponentFeet.below()).isAir();
-        if (opponentHeadWebbed && opponentTouchingGround && !molePressureSetupPending
-            && molePressureSetupDelayTicks <= 0 && !opponentOnPlate && !opponentUnderPlate) {
+        // Offensive headweb setup. The pressure plate always occupies the opponent's
+        // feet cell. The Mole block is white wool and the ceiling is exactly ~ ~1 ~.
+        boolean solidFloorAndCeiling = isMoleSolid(client, opponentFeet.below())
+            && isMoleSolid(client, opponentFeet.above(2));
+        if (opponentHeadWebbed && solidFloorAndCeiling && !opponentPressured
+            && !molePressureSetupPending && molePressureSetupDelayTicks <= 0) {
             molePressureOpponentUuid = opponent.getUUID();
             molePressureSetupPending = true;
             molePressureMoleBlockStage = false;
@@ -1706,14 +1661,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (bot.blockPosition().getY() < opponentFeet.getY()) {
                 BlockPos aboveBot = bot.blockPosition().above();
                 if (!isMoleBlockState(client.level.getBlockState(aboveBot))) {
-                    int moleSlot = findMoleBlockSlot(bot);
-                    if (moleSlot <= 0) return true;
-                    ItemStack stack = bot.getInventory().getItem(moleSlot - 1);
-                    String blockId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-                    sendCommand(client, "player " + botName + " hotbar " + moleSlot);
+                    int woolSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
+                        && stack.is(Items.WHITE_WOOL), 0);
+                    if (woolSlot <= 0) {
+                        molePressureSetupPending = false;
+                        molePressureOpponentUuid = null;
+                        return true;
+                    }
+                    sendCommand(client, "player " + botName + " hotbar " + woolSlot);
                     sendCommand(client, "setblock " + aboveBot.getX() + " " + aboveBot.getY() + " "
-                        + aboveBot.getZ() + " " + blockId + " replace");
-                    sendCommand(client, "clear " + botName + " " + blockId + " 1");
+                        + aboveBot.getZ() + " minecraft:white_wool replace");
+                    sendCommand(client, "clear " + botName + " minecraft:white_wool 1");
                 }
                 molePressureMoleBlockStage = true;
                 molePressureSetupDelayTicks = 1;
@@ -1727,41 +1685,41 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 molePressureSetupDelayTicks--;
                 if (molePressureSetupDelayTicks > 0) return true;
             }
-            if (molePressureOpponentUuid != null && !molePressureOpponentUuid.equals(opponent.getUUID())) {
+            if (molePressureOpponentUuid == null || !molePressureOpponentUuid.equals(opponent.getUUID())
+                || !isOpponentHeadWebbed(client.level, opponent)) {
                 molePressureSetupPending = false;
                 molePressureSetupDelayTicks = 0;
+                molePressureMoleBlockStage = false;
+                molePressureOpponentUuid = null;
                 return true;
             }
             if (!molePressureMoleBlockStage) {
-                // Resolve the block before changing the bot's view. If no valid Mole
-                // block exists, abort this setup instead of issuing LOOK UP forever.
-                int moleSlot = findMoleBlockSlot(bot);
-                if (moleSlot <= 0) {
+                int woolSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
+                    && stack.is(Items.WHITE_WOOL), 0);
+                if (woolSlot <= 0) {
                     molePressureSetupPending = false;
-                    molePressureSetupDelayTicks = 0;
-                    molePressureMoleBlockStage = false;
                     molePressureOpponentUuid = null;
-                    sendCommand(client, "player " + botName + " look upon Jerinex closest");
                     return true;
                 }
-                ItemStack stack = bot.getInventory().getItem(moleSlot - 1);
-                String blockId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
                 BlockPos aboveBot = bot.blockPosition().above();
                 sendCommand(client, "player " + botName + " look up");
-                sendCommand(client, "player " + botName + " hotbar " + moleSlot);
+                sendCommand(client, "player " + botName + " hotbar " + woolSlot);
                 sendCommand(client, "setblock " + aboveBot.getX() + " " + aboveBot.getY() + " "
-                    + aboveBot.getZ() + " " + blockId + " replace");
-                sendCommand(client, "clear " + botName + " " + blockId + " 1");
+                    + aboveBot.getZ() + " minecraft:white_wool replace");
+                sendCommand(client, "clear " + botName + " minecraft:white_wool 1");
                 molePressureMoleBlockStage = true;
                 molePressureSetupDelayTicks = 1;
                 return true;
             }
-            // Pressure plates occupy the opponent's feet cell, not the block below it.
             BlockPos platePos = opponent.blockPosition();
             int plateSlot = findPressurePlateInventorySlot(bot);
-            if (plateSlot < 0) return true;
+            if (plateSlot < 0) {
+                molePressureSetupPending = false;
+                return true;
+            }
             ItemStack plateStack = bot.getInventory().getItem(plateSlot);
             String plateId = BuiltInRegistries.ITEM.getKey(plateStack.getItem()).toString();
+            sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(platePos)));
             sendCommand(client, "setblock " + platePos.getX() + " " + platePos.getY() + " "
                 + platePos.getZ() + " " + plateId + " replace");
             sendCommand(client, "clear " + botName + " " + plateId + " 1");
@@ -1771,13 +1729,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return true;
         }
 
-        // Auto Pressure Plate: accept both the plate at the feet cell and a plate
-        // detected immediately above the feet cell. The latter occurs with some
-        // entity-position/block-coordinate combinations while the bot is below.
-        if (opponentOnPlate || opponentUnderPlate) {
-            // Keep one cobweb in the offhand for the entire pressure-plate sequence.
-            // A setblock headweb can then reuse it instead of requiring another
-            // inventory cobweb on every 1-4 tick attempt.
+        // Auto-pressure-plate loop: keep cobweb in offhand, re-headweb on a 1-4
+        // tick interval, then jump once and maintain the attack.
+        if (opponentPressured) {
             boolean offhandCobwebAvailable = bot.getOffhandItem().is(Items.COBWEB);
             int cobwebSlot = offhandCobwebAvailable ? -1 : findOrMoveHotbarSlot(bot,
                 stack -> !stack.isEmpty() && stack.is(Items.COBWEB), 0);
@@ -1786,11 +1740,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 sendCommand(client, "clear " + botName + " minecraft:cobweb 1");
                 offhandCobwebAvailable = true;
             }
-
-            sendCommand(client, "player " + botName + " unsprint");
             if (molePressureHeadwebDelayTicks > 0) molePressureHeadwebDelayTicks--;
             else {
-                // Match BotRinex headweb detection: target the upper player hitbox cell.
                 BlockPos head = BlockPos.containing(opponent.getX(),
                     Math.max(opponent.getBoundingBox().minY, opponent.getBoundingBox().maxY - 0.20),
                     opponent.getZ());
@@ -1803,29 +1754,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 }
                 molePressureHeadwebDelayTicks = randomRange(1, 4);
             }
-
-            // Aim at the opponent's feet for the pressure-plate attack loop.
-            // The head-cell aim above is used only for the headweb placement; do not
-            // overwrite it with an eye-level aim from the generic combat fallback.
+            sendCommand(client, "player " + botName + " unsprint");
             sendCommand(client, buildPlayerLookCommand(bot,
                 new Vec3(opponent.getX(), opponent.getBoundingBox().minY + 0.08, opponent.getZ())));
-            sendCommand(client, "player " + botName + " unsprint");
-
-            // Jump once, wait 1-2 ticks, then keep attacking for repeated tight-space crits.
             if (molePressureJumpDelayTicks <= 0) {
                 sendCommand(client, "player " + botName + " jump once");
                 molePressureJumpDelayTicks = randomRange(1, 2);
                 return true;
             }
             molePressureJumpDelayTicks--;
-            if (molePressureJumpDelayTicks <= 0) {
-                sendCommand(client, "player " + botName + " attack continuous");
-            }
+            if (molePressureJumpDelayTicks <= 0) sendCommand(client, "player " + botName + " attack continuous");
             return true;
         }
+
         return false;
     }
-
 
     private String getMoleAutoLeverState(Minecraft client, Player bot, BlockPos target) {
         Direction left = moleSideDirection(bot, true);
