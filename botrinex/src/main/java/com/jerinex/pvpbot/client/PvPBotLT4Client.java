@@ -1470,6 +1470,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean tickMoleMechanics(Minecraft client, Player bot) {
         if (client.level == null || bot == null || !bot.isAlive()) return false;
         Player opponent = findMoleOpponent(client, bot);
+        if (customHealCooldownTicks > 0) customHealCooldownTicks--;
 
         // Mole healing is intentionally simple: eat at 3 hearts or lower.
         // GAMBLE is allowed only when the bot itself is not headwebbed.
