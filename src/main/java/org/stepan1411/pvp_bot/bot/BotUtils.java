@@ -404,10 +404,7 @@ public class BotUtils {
         BotState state = getState(bot.getName().getString());
         
 
-        if (state.isBlocking) {
-            return;
-        }
-        
+        // Offhand totem restoration is an emergency priority; never defer it for shielding.
         var inventory = bot.getInventory();
         ItemStack offhand = inventory.getStack(40);
         
