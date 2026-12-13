@@ -61,14 +61,13 @@ public class BotAnchorPvp {
         AnchorState state = getState(bot.getName().getString());
         if (bot.getOffHandStack().getItem() != Items.TOTEM_OF_UNDYING || bot.getHealth() < 12.0F) {
             state.step = 0;
-                        state.lastAnchorPos = null;
-                        state.cooldownTicks = 0;
+            state.lastAnchorPos = null;
+            state.cooldownTicks = 0;
             return false;
         }
         if (BotUtils.getState(bot.getName().getString()).isEating) {
             return false;
         }
-        AnchorState state = getState(bot.getName().getString());
         World world = bot.getEntityWorld();
         double distance = bot.distanceTo(target);
         
