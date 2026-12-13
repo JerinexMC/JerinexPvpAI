@@ -961,8 +961,10 @@ public class BotCombat {
             state.backstabAttemptActive = false;
         }
         if (!state.backstabAttemptActive) {
-            if (state.backstabCooldownTicks > 0
-                    || random.nextInt(100) >= settings.getBackstabChance()) return false;
+            if (state.backstabCooldownTicks > 0) return false;
+            // Apply the cooldown to failed rolls too, so a low chance stays genuinely occasional.
+            state.backstabCooldownTicks = settings.getBackstabCooldownTicks();
+            if (random.nextInt(100) >= settings.getBackstabChance()) return false;
             state.backstabAttemptActive = true;
         }
 
