@@ -197,13 +197,14 @@ public class BotUtils {
         // Universal saturation heal: react to an opponent actively eating at mid-range.
         ItemStack opponentMain = opponent.getMainHandStack();
         ItemStack opponentOff = opponent.getOffHandStack();
-        boolean opponentEatingFood = opponent.isUsingItem()
-            && ((!opponentMain.isEmpty() && opponentMain.getItem().getComponents().get(DataComponentTypes.FOOD) != null)
-                || (!opponentOff.isEmpty() && opponentOff.getItem().getComponents().get(DataComponentTypes.FOOD) != null));
+        boolean opponentHoldingFood =
+            (!opponentMain.isEmpty() && opponentMain.getItem().getComponents().get(DataComponentTypes.FOOD) != null)
+            || (!opponentOff.isEmpty() && opponentOff.getItem().getComponents().get(DataComponentTypes.FOOD) != null);
         double distance = bot.distanceTo(opponent);
+        float baitChance = state.isInCobweb ? 1.0F : 0.86F;
         if (bot.getHealth() <= 9.0F && distance >= 5.0 && distance <= 15.0
-                && opponentEatingFood && hasGoldenApple(bot.getInventory())
-                && java.util.concurrent.ThreadLocalRandom.current().nextFloat() < 0.85F) {
+                && opponentHoldingFood && hasGoldenApple(bot.getInventory())
+                && java.util.concurrent.ThreadLocalRandom.current().nextFloat() < baitChance) {
             startCustomHealing(bot, server, true);
             return;
         }
