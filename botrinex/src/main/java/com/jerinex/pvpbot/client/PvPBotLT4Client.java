@@ -383,6 +383,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean moleTagApplied = false;
     private String pendingMoleInventoryAction = null;
     private int moleInventoryLookupTicks = 0;
+    private String activeMoleMiningAction = null;
+    private BlockPos moleMiningTarget = null;
+    private int moleMiningAttemptTicks = 0;
+    private int moleMiningRetryTicks = 0;
 
     private final List<String> manualActionCommands = new ArrayList<>();
     private int manualActionIndex = 0;
@@ -1109,7 +1113,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                                 .suggests((ctx, builder) -> {
                                     for (String action : List.of("water", "leverplace", "headweb", "placeblock",
                                         "leverleft", "leverright", "leverfeet", "oppleverleft",
-                                        "oppleverright", "oppleverfeet", "oppleverback")) {
+                                        "oppleverright", "oppleverfeet", "oppleverback",
+                                        "breakblock", "breakweb")) {
                                         builder.suggest(action);
                                     }
                                     return builder.buildFuture();
@@ -1170,24 +1175,20 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean isInMoleEnvironment(Minecraft client, Player bot) {
         BlockPos feet = bot.blockPosition();
         BlockPos head = feet.above();
-        int nearbyWalls = 0;
+        boolean wallBesideBot = false;
         boolean caveContact = false;
         Direction[] horizontal = {Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST};
         for (Direction direction : horizontal) {
             BlockPos side = feet.relative(direction);
-            if (isMoleSolid(client, side) || isMoleSolid(client, side.above())) nearbyWalls++;
+            if (isMoleSolid(client, side) || isMoleSolid(client, side.above())) wallBesideBot = true;
+            if (isMoleCaveBlock(client.level.getBlockState(side))
+                || isMoleCaveBlock(client.level.getBlockState(side.above()))) caveContact = true;
         }
-        boolean ceiling = isMoleSolid(client, head.above());
-        for (BlockPos pos : BlockPos.betweenClosed(feet.offset(-1, -1, -1), feet.offset(1, 2, 1))) {
-            if (isMoleCaveBlock(client.level.getBlockState(pos))) {
-                caveContact = true;
-                break;
-            }
-        }
-        // A tunnel/cave needs overhead confinement and nearby walls; surface dirt/gravel
-        // does not count as cave contact.
-        boolean tightSpace = ceiling && nearbyWalls >= 2;
-        return tightSpace && caveContact;
+        boolean roofAboveBot = isMoleSolid(client, head.above());
+        if (isMoleCaveBlock(client.level.getBlockState(head.above()))) caveContact = true;
+        if (isMoleCaveBlock(client.level.getBlockState(feet.below()))) caveContact = true;
+        // User rule: cave-block contact AND at least one enclosing surface (a side wall OR roof).
+        return caveContact && (wallBesideBot || roofAboveBot);
     }
 
     private void updateMoleEnvironment(Minecraft client, Player bot) {
@@ -1227,6 +1228,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Player opponent = findMoleOpponent(client, bot);
         boolean needsInventory = List.of("water", "leverplace", "placeblock",
             "leverleft", "leverright", "leverfeet").contains(action);
+        if (action.equals("breakblock") || action.equals("breakweb")) {
+            return beginMoleMining(client, bot, action);
+        }
         sendCommand(client, "tag " + botName + " add botrinex_action_priority");
         if (needsInventory) {
             pendingMoleInventoryAction = action;
@@ -1334,6 +1338,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void tickMoleAction(Minecraft client, Player bot) {
+        if ("breakblock".equals(activeMoleAction) || "breakweb".equals(activeMoleAction)) {
+            tickMoleMining(client, bot);
+            return;
+        }
         if (pendingMoleInventoryAction != null) {
             if (--moleInventoryLookupTicks <= 0) {
                 String failed = pendingMoleInventoryAction;
@@ -1362,6 +1370,92 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     "§8[§6Mole§8] §aFinished sending action: §f" + activeMoleAction
                     + " §7(check whether the server accepted it)"), false);
             }
+            activeMoleAction = null;
+            moleActionCommands.clear();
+            moleActionIndex = 0;
+            sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
+        }
+    }
+
+    private net.minecraft.world.phys.BlockHitResult getMoleLookedBlock(Minecraft client, Player bot) {
+        Vec3 start = bot.getEyePosition();
+        Vec3 end = start.add(bot.getLookAngle().scale(6.0));
+        net.minecraft.world.phys.HitResult hit = client.level.clip(new net.minecraft.world.level.ClipContext(
+            start, end, net.minecraft.world.level.ClipContext.Block.OUTLINE,
+            net.minecraft.world.level.ClipContext.Fluid.NONE, bot));
+        return hit instanceof net.minecraft.world.phys.BlockHitResult blockHit
+            && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK ? blockHit : null;
+    }
+
+    private boolean beginMoleMining(Minecraft client, Player bot, String action) {
+        if (bot == null || !bot.isAlive()) return false;
+        if ("breakblock".equals(action) && isEntityTouchingAnyCobweb(client.level, bot)) return false;
+        net.minecraft.world.phys.BlockHitResult hit = getMoleLookedBlock(client, bot);
+        if (hit == null) return false;
+        BlockPos target = hit.getBlockPos();
+        BlockState state = client.level.getBlockState(target);
+        if (state.isAir() || ("breakweb".equals(action) && !state.is(Blocks.COBWEB))) return false;
+        String wantedSuffix = "breakweb".equals(action) ? "_sword" : "_pickaxe";
+        int toolSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
+            && BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().endsWith(wantedSuffix), 0);
+        if (toolSlot < 1) return false;
+        moleMiningTarget = target.immutable();
+        moleMiningAttemptTicks = 0;
+        moleMiningRetryTicks = 0;
+        activeMoleMiningAction = action;
+        sendCommand(client, "tag " + botName + " add botrinex_action_priority");
+        sendCommand(client, "player " + botName + " hotbar " + toolSlot);
+        sendCommand(client, "player " + botName + " attack continuous");
+        return true;
+    }
+
+    private void tickMoleMining(Minecraft client, Player bot) {
+        if (bot == null || !bot.isAlive() || moleMiningTarget == null) {
+            stopMoleMining(client, true);
+            return;
+        }
+        if ("breakblock".equals(activeMoleAction) && isEntityTouchingAnyCobweb(client.level, bot)) {
+            stopMoleMining(client, true);
+            return;
+        }
+        BlockState targetState = client.level.getBlockState(moleMiningTarget);
+        if (targetState.isAir()
+            || ("breakweb".equals(activeMoleAction) && !targetState.is(Blocks.COBWEB))) {
+            stopMoleMining(client, true);
+            return;
+        }
+        if (moleMiningRetryTicks > 0) {
+            moleMiningRetryTicks--;
+            if (moleMiningRetryTicks == 0) {
+                net.minecraft.world.phys.BlockHitResult hit = getMoleLookedBlock(client, bot);
+                if (hit == null || !hit.getBlockPos().equals(moleMiningTarget)) {
+                    stopMoleMining(client, true);
+                    return;
+                }
+                String suffix = "breakweb".equals(activeMoleAction) ? "_sword" : "_pickaxe";
+                int slot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
+                    && BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().endsWith(suffix), 0);
+                if (slot < 1) { stopMoleMining(client, true); return; }
+                sendCommand(client, "player " + botName + " hotbar " + slot);
+                sendCommand(client, "player " + botName + " attack continuous");
+                moleMiningAttemptTicks = 0;
+            }
+            return;
+        }
+        if ("breakblock".equals(activeMoleAction) && ++moleMiningAttemptTicks >= 48) {
+            sendCommand(client, "player " + botName + " stop");
+            moleMiningRetryTicks = 100;
+            moleMiningAttemptTicks = 0;
+        }
+    }
+
+    private void stopMoleMining(Minecraft client, boolean clearAction) {
+        sendCommand(client, "player " + botName + " stop");
+        moleMiningTarget = null;
+        moleMiningAttemptTicks = 0;
+        moleMiningRetryTicks = 0;
+        activeMoleMiningAction = null;
+        if (clearAction) {
             activeMoleAction = null;
             moleActionCommands.clear();
             moleActionIndex = 0;
