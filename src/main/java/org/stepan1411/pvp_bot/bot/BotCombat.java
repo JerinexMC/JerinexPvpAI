@@ -34,6 +34,7 @@ public class BotCombat {
         public float encounterTargetLastHealth = -1.0f;
         public float encounterBotLastHealth = -1.0f;
         public boolean encounterHadHit = false;
+        public long lastCombatActivityTick = 0L;
         public boolean critPriorityChosen = false;
         public boolean critPriorityForAttack = false;
         public int bowDrawTicks = 0;
@@ -54,6 +55,10 @@ public class BotCombat {
         
 
         public int cobwebCooldown = 0;
+        public int midrangeUtilityCooldown = 0;
+        public int midrangeUtilityRestoreTicks = 0;
+        public int midrangeUtilityPreviousSlot = -1;
+        public boolean midrangeUtilityIsRod = false;
         
 
         public boolean isUsingShield = false;
@@ -97,6 +102,7 @@ public class BotCombat {
         public long shieldBreakStartedAt = 0L;
         public int critFallTicks = 0;
         public int hitSelectDelayTicks = 0;
+        public boolean hitSelectUsed = false;
         public int strafeCooldown = 0;
         public int strafeDir = 1;
         
@@ -314,14 +320,20 @@ public class BotCombat {
             if (attacker != null && attacker != bot && attacker instanceof LivingEntity) {
                 state.lastAttacker = attacker;
                 state.lastAttackTime = System.currentTimeMillis();
-                if (attacker.isAlive() && bot.distanceTo(attacker) <= 4.2) {
-                    state.hitSelectDelayTicks = 3;
+            }
+            Entity hitSource = attacker != null && attacker.isAlive() ? attacker : state.target;
+            if (hitSource != null && hitSource.isAlive() && !touchingCobweb(bot)) {
+                double hitDistance = bot.distanceTo(hitSource);
+                // Diagonal recovery is allowed from 4.5 hearts; it is cancelled in webs.
+                if (bot.getHealth() >= 9.0F && hitDistance >= 1.8 && hitDistance <= 3.0) {
+                    BotNavigation.startKnockbackDodge(botName);
+                }
+                // Initial hit-select is stricter and only fires once per target.
+                if (!state.hitSelectUsed && bot.getHealth() >= 12.0F
+                        && hitDistance >= 2.7 && hitDistance <= 3.1) {
+                    state.hitSelectUsed = true;
                 }
             }
-        }
-        if (currentHealth < state.lastHealth && state.target != null && state.target.isAlive()
-            && bot.distanceTo(state.target) <= 4.2) {
-            state.hitSelectDelayTicks = 3;
         }
         state.lastHealth = currentHealth;
         
@@ -338,6 +350,7 @@ public class BotCombat {
         if (state.cobwebCooldown > 0) {
             state.cobwebCooldown--;
         }
+        if (state.midrangeUtilityCooldown > 0) state.midrangeUtilityCooldown--;
         if (state.crystalCooldown > 0) {
             state.crystalCooldown--;
         }
@@ -345,7 +358,7 @@ public class BotCombat {
 
         Entity target = findTarget(bot, state, settings, server);
         state.target = target;
-        long encounterTick = bot.getWorld().getTime();
+        long encounterTick = bot.getEntityWorld().getTime();
         if (target == null) {
             state.encounterTargetUuid = null;
             state.encounterTargetLastHealth = -1.0f;
@@ -361,8 +374,17 @@ public class BotCombat {
                 state.encounterBotLastHealth = bot.getHealth();
                 state.lastCombatActivityTick = encounterTick;
                 state.encounterHadHit = false;
+                state.hitSelectUsed = false;
+                state.hitSelectDelayTicks = 0;
                 int reactionDelay = random.nextInt(settings.getFirstEncounterDelayMaxTicks() - settings.getFirstEncounterDelayMinTicks() + 1) + settings.getFirstEncounterDelayMinTicks();
                 state.firstEncounterDelayTicks = reactionDelay == 0 ? 0 : reactionDelay + 1;
+                // A healthy bot entering sword range deliberately gives the opponent
+                // a short first-hit window, but never repeats this delay mid-combo.
+                double openingDistance = bot.distanceTo(target);
+                if (bot.getHealth() >= 12.0F && openingDistance >= 2.7 && openingDistance <= 3.1
+                        && !touchingCobweb(bot)) {
+                    state.firstEncounterDelayTicks = 3;
+                }
                 state.critPriorityChosen = false;
             } else {
                 boolean tookDamage = state.encounterBotLastHealth >= 0.0f
@@ -539,8 +561,7 @@ public class BotCombat {
             return;
         }
 
-
-
+        if (tickMidrangeSetup(bot, target, distance, state, server)) return;
 
         selectWeaponMode(bot, state, distance, settings);
         
@@ -941,6 +962,75 @@ public class BotCombat {
     }
     
     
+    /**
+     * Small mid-range setup action. Snowballs are thrown once; rods are cast and
+     * reeled after a short delay. Only hotbar items are used, and the prior slot
+     * is restored by this same state machine.
+     */
+    private static boolean tickMidrangeSetup(ServerPlayerEntity bot, Entity target, double distance,
+                                             CombatState state, net.minecraft.server.MinecraftServer server) {
+        var inventory = bot.getInventory();
+        String name = bot.getName().getString();
+        if (state.midrangeUtilityRestoreTicks > 0) {
+            state.midrangeUtilityRestoreTicks--;
+            if (state.midrangeUtilityIsRod && state.midrangeUtilityRestoreTicks == 1) {
+                try {
+                    server.getCommandManager().getDispatcher().execute("player " + name + " use once", server.getCommandSource());
+                } catch (Exception ignored) {}
+            }
+            if (state.midrangeUtilityRestoreTicks == 0) {
+                if (state.midrangeUtilityPreviousSlot >= 0 && state.midrangeUtilityPreviousSlot < 9) {
+                    org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, state.midrangeUtilityPreviousSlot);
+                }
+                state.midrangeUtilityPreviousSlot = -1;
+                state.midrangeUtilityIsRod = false;
+                state.midrangeUtilityCooldown = 15;
+            }
+            return true;
+        }
+
+        if (state.currentMode != CombatState.WeaponMode.MELEE
+                || state.midrangeUtilityCooldown > 0 || distance < 3.2 || distance > 6.5
+                || bot.getHealth() < 7.0F || touchingCobweb(bot)
+                || BotUtils.getState(name).isEating || (bot.getOffHandStack().getItem() == Items.SHIELD && bot.isBlocking())) {
+            return false;
+        }
+
+        int utilitySlot = -1;
+        boolean rod = false;
+        for (int i = 0; i < 9; i++) {
+            if (inventory.getStack(i).isOf(Items.SNOWBALL)) { utilitySlot = i; break; }
+        }
+        if (utilitySlot < 0) {
+            for (int i = 0; i < 9; i++) {
+                if (inventory.getStack(i).getItem() instanceof FishingRodItem) {
+                    utilitySlot = i;
+                    rod = true;
+                    break;
+                }
+            }
+        }
+        if (utilitySlot < 0) return false;
+
+        state.midrangeUtilityPreviousSlot = org.stepan1411.pvp_bot.utils.InventoryHelper.getSelectedSlot(inventory);
+        state.midrangeUtilityIsRod = rod;
+        org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, utilitySlot);
+        lookAtTarget(bot, target);
+        try {
+            server.getCommandManager().getDispatcher().execute("player " + name + " use once", server.getCommandSource());
+            state.midrangeUtilityRestoreTicks = rod ? 7 : 1;
+            return true;
+        } catch (Exception ignored) {
+            if (state.midrangeUtilityPreviousSlot >= 0 && state.midrangeUtilityPreviousSlot < 9) {
+                org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, state.midrangeUtilityPreviousSlot);
+            }
+            state.midrangeUtilityPreviousSlot = -1;
+            state.midrangeUtilityIsRod = false;
+            state.midrangeUtilityCooldown = 8;
+            return false;
+        }
+    }
+
     private static void handleMeleeCombat(ServerPlayerEntity bot, Entity target, CombatState state, double distance, BotSettings settings, net.minecraft.server.MinecraftServer server) {
         var utilsState = BotUtils.getState(bot.getName().getString());
         
@@ -1537,7 +1627,7 @@ public class BotCombat {
         
         bot.attack(target);
         bot.swingHand(Hand.MAIN_HAND);
-        BotNavigation.startWtap(bot.getName().getString());
+        BotNavigation.startMeleeTap(bot, target);
     }
     
     
@@ -1588,6 +1678,7 @@ public class BotCombat {
                 "player " + bot.getName().getString() + " attack once", 
                 server.getCommandSource()
             );
+            BotNavigation.startMeleeTap(bot, target);
         } catch (Exception e) {
             bot.swingHand(Hand.MAIN_HAND);
         }

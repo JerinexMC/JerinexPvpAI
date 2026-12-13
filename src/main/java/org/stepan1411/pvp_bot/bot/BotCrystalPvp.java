@@ -45,16 +45,24 @@ public class BotCrystalPvp {
         double distance = bot.distanceTo(target);
         if (distance < 2.5 || distance > 8.0) return false;
         
+        if (bot.getHealth() < 12.0F || bot.getOffHandStack().getItem() != Items.TOTEM_OF_UNDYING) return false;
         PlayerInventory inventory = bot.getInventory();
         return hasObsidian(inventory) && hasEndCrystal(inventory);
     }
     
     
     public static boolean doCrystalPvp(ServerPlayerEntity bot, Entity target, BotSettings settings, net.minecraft.server.MinecraftServer server) {
+        CrystalState state = getState(bot.getName().getString());
+        if (bot.getOffHandStack().getItem() != Items.TOTEM_OF_UNDYING || bot.getHealth() < 12.0F) {
+            state.step = 0;
+            state.lastObsidianPos = null;
+            state.cooldownTicks = 0;
+            state.swordAttackDone = false;
+            return false;
+        }
         if (BotUtils.getState(bot.getName().getString()).isEating) {
             return false;
         }
-        CrystalState state = getState(bot.getName().getString());
         World world = bot.getEntityWorld();
         double distance = bot.distanceTo(target);
         

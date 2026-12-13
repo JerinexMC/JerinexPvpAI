@@ -50,7 +50,7 @@ public class BotAnchorPvp {
         
 
         double healthPercent = bot.getHealth() / bot.getMaxHealth();
-        if (healthPercent < 0.4) return false;
+        if (healthPercent < 0.6 || bot.getOffHandStack().getItem() != Items.TOTEM_OF_UNDYING) return false;
         
         PlayerInventory inventory = bot.getInventory();
         return hasRespawnAnchor(inventory) && hasGlowstone(inventory);
@@ -58,10 +58,16 @@ public class BotAnchorPvp {
     
     
     public static boolean doAnchorPvp(ServerPlayerEntity bot, Entity target, BotSettings settings, net.minecraft.server.MinecraftServer server) {
+        AnchorState state = getState(bot.getName().getString());
+        if (bot.getOffHandStack().getItem() != Items.TOTEM_OF_UNDYING || bot.getHealth() < 12.0F) {
+            state.step = 0;
+            state.lastAnchorPos = null;
+            state.cooldownTicks = 0;
+            return false;
+        }
         if (BotUtils.getState(bot.getName().getString()).isEating) {
             return false;
         }
-        AnchorState state = getState(bot.getName().getString());
         World world = bot.getEntityWorld();
         double distance = bot.distanceTo(target);
         
