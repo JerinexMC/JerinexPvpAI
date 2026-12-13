@@ -58,6 +58,7 @@ public class BotAnchorPvp {
     
     
     public static boolean doAnchorPvp(ServerPlayerEntity bot, Entity target, BotSettings settings, net.minecraft.server.MinecraftServer server) {
+        AnchorState state = getState(bot.getName().getString());
         if (bot.getOffHandStack().getItem() != Items.TOTEM_OF_UNDYING || bot.getHealth() < 12.0F) {
             state.step = 0;
                         state.lastAnchorPos = null;
