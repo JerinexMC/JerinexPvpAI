@@ -79,6 +79,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static boolean spearEnabled = true;
     private static boolean pearlAggroEnabled = true;
     private static boolean maceModeEnabled = true;
+    private static boolean backstabEnabled = false;
     private static int maceModeRoofClearanceBlocks = 7;
     private static boolean cobwebConservationEnabled = true;
     private static int cobwebExtraAllowance = 4;
@@ -192,6 +193,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private int maceModeTicksRemaining = 0;
     private int maceModeEntryCooldownTicks = 400;
+    private int maceModeEmergencyCooldownTicks = 0;
     private int maceModeAttackCooldownTicks = 0;
     private boolean maceModeAttackedThisFall = false;
     private int maceModeLastOpponentHurtTime = 0;
@@ -268,6 +270,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int webCombatSideChangeCooldownTicks = 0;
     private boolean wasOpponentHeadWebbedForAim= false;
     private boolean headwebAimTagInitialized= false;
+    private boolean backstabTagInitialized = false;
+    private boolean backstabTagValueSent = false;
     private int idleJumpCooldownTicks= 0;
     private boolean webJumpLeftActive= false;
     private boolean superSpacingMode= false;
@@ -652,6 +656,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         map.put("spear", spearEnabled);
         map.put("pearlaggro", pearlAggroEnabled);
         map.put("macemode", maceModeEnabled);
+        map.put("backstab", backstabEnabled);
         map.put("webconservation", cobwebConservationEnabled);
         return map;
     }
@@ -746,6 +751,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 maceModeEnabled = val;
                 if (!val && maceModeActive) stopCobwebMaceMode(client);
             }
+            case "backstab" -> backstabEnabled = val;
             case "pearlaggro" -> {
                 pearlAggroEnabled = val;
                 if (!val) {
@@ -1405,6 +1411,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (headWebbingCooldownRemaining > 0) headWebbingCooldownRemaining--;
             if (pressurePlateTrapCooldown > 0) pressurePlateTrapCooldown--;
             if (maceModeEntryCooldownTicks > 0) maceModeEntryCooldownTicks--;
+            if (maceModeEmergencyCooldownTicks > 0) maceModeEmergencyCooldownTicks--;
             if (maceModeAttackCooldownTicks > 0) maceModeAttackCooldownTicks--;
             if (webOpponentJumpCooldownTicks > 0) webOpponentJumpCooldownTicks--;
             if (webCombatSideChangeCooldownTicks > 0) webCombatSideChangeCooldownTicks--;
@@ -1618,6 +1625,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     + " botrinex_target_headwebbed");
                 wasOpponentHeadWebbedForAim = oppHeadWebbed;
                 headwebAimTagInitialized = true;
+            }
+            if (!backstabTagInitialized || backstabTagValueSent != backstabEnabled) {
+                sendCommand(client, "tag " + botName + " " + (backstabEnabled ? "add" : "remove")
+                    + " botrinex_backstab");
+                backstabTagValueSent = backstabEnabled;
+                backstabTagInitialized = true;
             }
             tickSpecialCobwebs(client, bot, opponent, botTouchingCobweb);
 
@@ -5863,9 +5876,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // opponents get a separate 75% emergency roll and a shorter retry window.
         boolean emergency = opponent.getHealth() <= 9.0F;
         if (emergency) {
-            if (maceModeEntryCooldownTicks > 0) return false;
+            if (maceModeEmergencyCooldownTicks > 0) return false;
             if (RANDOM.nextFloat() >= 0.75F) {
-                maceModeEntryCooldownTicks = randomRange(40, 80);
+                maceModeEmergencyCooldownTicks = randomRange(40, 80);
                 return false;
             }
         } else {
@@ -5884,7 +5897,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         maceModeLastOpponentHurtTime = opponent.hurtTime;
         maceModeAwaitingHit = false;
         maceModeWasOnGround = bot.onGround();
-        if (emergency) maceModeEntryCooldownTicks = randomRange(80, 140);
+        if (emergency) maceModeEmergencyCooldownTicks = randomRange(80, 140);
         requestActionPriority(client);
         return true;
     }

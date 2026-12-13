@@ -81,7 +81,7 @@ public class BotSettings {
     private boolean useSpecialNames = false;
     private boolean botLeaveOnDeath = true;
     private boolean attackInvincible = false;
-    private double aimSpeed = 90.0;
+    private double aimSpeed = 18.0;
     private boolean shieldMace = true;
     private int maxMassSpawn = 1000;
     private boolean arrowPredictionEnabled = true;

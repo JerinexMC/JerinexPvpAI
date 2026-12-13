@@ -941,6 +941,32 @@ public class BotCombat {
     }
     
     
+    private static boolean tryBackstabPositioning(ServerPlayerEntity bot, Entity target, BotSettings settings) {
+        if (!bot.getCommandTags().contains("botrinex_backstab")
+                || !(target instanceof PlayerEntity opponent) || !opponent.isAlive()) return false;
+
+        Vec3d facing = opponent.getRotationVec(1.0f);
+        Vec3d flatFacing = new Vec3d(facing.x, 0.0, facing.z);
+        if (flatFacing.lengthSquared() < 1.0E-6) return false;
+        flatFacing = flatFacing.normalize();
+
+        Vec3d fromTargetToBot = new Vec3d(
+            bot.getX() - opponent.getX(), 0.0, bot.getZ() - opponent.getZ());
+        if (fromTargetToBot.lengthSquared() < 1.0E-6) return true;
+        double behindDot = flatFacing.dotProduct(fromTargetToBot.normalize());
+
+        // A negative dot means the bot is behind the opponent's facing direction.
+        if (behindDot <= -0.62) return false;
+
+        Vec3d backPosition = new Vec3d(
+            opponent.getX() - flatFacing.x * 1.15,
+            bot.getY(),
+            opponent.getZ() - flatFacing.z * 1.15);
+        BotNavigation.moveTowardPosition(bot, backPosition, settings.getMoveSpeed());
+        BotNavigation.lookAt(bot, opponent);
+        return true;
+    }
+
     private static void handleMeleeCombat(ServerPlayerEntity bot, Entity target, CombatState state, double distance, BotSettings settings, net.minecraft.server.MinecraftServer server) {
         var utilsState = BotUtils.getState(bot.getName().getString());
         
@@ -959,7 +985,9 @@ public class BotCombat {
             System.out.println("[COMBAT] " + bot.getName().getString() + " is eating, skipping combat");
             return;
         }
-        
+
+        if (tryBackstabPositioning(bot, target, settings)) return;
+
         var inventory = bot.getInventory();
 
         // Start a quick 1-3 tick reaction as soon as a player raises their shield.
@@ -1153,7 +1181,7 @@ public class BotCombat {
                     bot.jump();
                     state.critFallTicks = 0;
                     return;
-                } else if (bot.getVelocity().y < 0) {
+                } else if (bot.getVelocity().y < -0.05 && bot.fallDistance > 0.0f) {
                     // Keep sprint until the final critical window. Release it only
                     // on the descending tick immediately before the configured hit.
                     int requiredFallTicks = settings.getCriticalFallTicks();
@@ -1183,6 +1211,9 @@ public class BotCombat {
                 state.attackCooldown = cooldown;
             }
         } else {
+            state.critFallTicks = 0;
+            state.critPriorityChosen = false;
+            state.critPriorityForAttack = false;
 
             int currentSlot = org.stepan1411.pvp_bot.utils.InventoryHelper.getSelectedSlot(inventory);
             ItemStack currentItem = inventory.getStack(currentSlot);
