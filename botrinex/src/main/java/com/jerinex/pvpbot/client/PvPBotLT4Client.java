@@ -1207,6 +1207,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         moleActionIndex = 0;
         activeMoleAction = null;
         pendingMoleInventoryAction = null;
+        moleAutoLeverQueue.clear();
+        moleAutoLeverTarget = null;
+        moleBodySpaceBlockedLastTick.clear();
         moleInventoryLookupTicks = 0;
         moleAutoDecisionCooldownTicks = 0;
         moleAutoAimRefreshTicks = 0;
@@ -1796,15 +1799,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private String getMoleAutoLeverState(Minecraft client, Player bot, BlockPos target) {
         Direction left = moleSideDirection(bot, true);
         Direction right = moleSideDirection(bot, false);
+        // Feet-level openings use a floor-mounted lever whenever the floor supports it.
+        if (isMoleSolid(client, target.below())) {
+            return "minecraft:lever[face=floor,facing="
+                + horizontalDirection(bot.getLookAngle()).getName() + ",powered=false]";
+        }
         if (isMoleSolid(client, target.relative(left))) {
             return "minecraft:lever[face=wall,facing=" + left.getOpposite().getName() + ",powered=false]";
         }
         if (isMoleSolid(client, target.relative(right))) {
             return "minecraft:lever[face=wall,facing=" + right.getOpposite().getName() + ",powered=false]";
-        }
-        if (isMoleSolid(client, target.below())) {
-            return "minecraft:lever[face=floor,facing="
-                + horizontalDirection(bot.getLookAngle()).getName() + ",powered=false]";
         }
         return null;
     }
