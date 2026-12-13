@@ -1635,8 +1635,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean opponentHeadWebbed = isOpponentHeadWebbed(client.level, opponent);
         BlockPos opponentFeet = opponent.blockPosition();
         BlockPos opponentPlate = opponentFeet;
-        boolean opponentOnPlate = isPressurePlateBlock(client.level.getBlockState(opponentPlate));
-        boolean opponentUnderPlate = isPressurePlateBlock(client.level.getBlockState(opponentFeet.above()))
+        // A standing player's block position is normally the pressure-plate cell:
+        // the thin plate occupies the same cell as the player's feet. Also accept
+        // adjacent cells because entity/block rounding can differ at plate edges.
+        boolean opponentOnPlate = isPressurePlateBlock(client.level.getBlockState(opponentFeet));
+        boolean opponentUnderPlate = isPressurePlateBlock(client.level.getBlockState(opponentFeet.below()))
+            || isPressurePlateBlock(client.level.getBlockState(opponentFeet.above()))
             || isPressurePlateBlock(client.level.getBlockState(opponentFeet.above(2)));
 
         // Lower-Y universal rule: sneak while the opponent stands on a plate or is below one.
@@ -1656,24 +1660,30 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Offensive setup: head-webbed target with a solid floor and ceiling.
         boolean solidFloor = client.level.getBlockState(opponentFeet.below()).isSolidRender();
-        boolean solidCeiling = client.level.getBlockState(opponentFeet.above(2)).isSolidRender();
-        if (opponentHeadWebbed && solidFloor && solidCeiling && molePressureSetupDelayTicks <= 0
-            && !molePressureSetupPending) {
+        // "Touching ground" does not require a solid ceiling. A headwebbed
+        // opponent standing on any solid cave floor is enough to start the setup.
+        boolean opponentTouchingGround = opponent.onGround() || solidFloor;
+        if (opponentHeadWebbed && opponentTouchingGround && molePressureSetupDelayTicks <= 0
+            && !molePressureSetupPending && !opponentOnPlate && !opponentUnderPlate) {
             if (bot.blockPosition().getY() == opponentFeet.getY()) {
                 BlockPos mineDown = bot.blockPosition().below();
                 BlockState floorState = client.level.getBlockState(mineDown);
-                int pickaxe = floorState.isAir() ? -1 : findOrMoveHotbarSlot(bot,
+                int pickaxe = findOrMoveHotbarSlot(bot,
                     stack -> !stack.isEmpty()
                         && BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().endsWith("_pickaxe"), 0);
-                // Do not latch the setup as pending if the block cannot be mined.
-                // Retry on the next tick instead of getting stuck forever.
-                if (!floorState.isAir() && pickaxe <= 0) return true;
 
                 molePressureSetupDelayTicks = randomRange(2, 3);
                 molePressureSetupPending = true;
                 molePressureMoleBlockStage = false;
                 molePressureOpponentUuid = opponent.getUUID();
-                if (!floorState.isAir()) {
+                // The requested fake-mine cue is always sent, even if the block
+                // below is already air. If there is a real block and a pickaxe,
+                // continue the timed mining action before advancing the sequence.
+                if (pickaxe > 0) {
+                    sendCommand(client, "player " + botName + " hotbar " + pickaxe);
+                }
+                sendCommand(client, "player " + botName + " look down");
+                if (!floorState.isAir() && pickaxe > 0) {
                     moleMiningTarget = mineDown.immutable();
                     moleMiningAttemptTicks = 0;
                     moleMiningRetryTicks = 0;
@@ -1683,8 +1693,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     activeMoleMiningAction = "breakblock";
                     activeMoleAction = "breakblock";
                     sendCommand(client, "tag " + botName + " add botrinex_action_priority");
-                    sendCommand(client, "player " + botName + " hotbar " + pickaxe);
-                    sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(mineDown)));
                     sendCommand(client, "player " + botName + " attack continuous");
                 }
                 return true;
