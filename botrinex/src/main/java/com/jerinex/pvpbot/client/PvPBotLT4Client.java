@@ -1653,8 +1653,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Offensive setup: head-webbed target with a solid floor and ceiling.
         boolean solidFloor = client.level.getBlockState(opponentFeet.below()).isSolidRender();
-        boolean solidCeiling = client.level.getBlockState(opponentFeet.above(2))
-            .isSolidRender(client.level, opponentFeet.above(2));
+        boolean solidCeiling = client.level.getBlockState(opponentFeet.above(2)).isSolidRender();
         if (opponentHeadWebbed && solidFloor && solidCeiling && molePressureSetupDelayTicks <= 0
             && !molePressureSetupPending) {
             if (bot.blockPosition().getY() == opponentFeet.getY()) {
