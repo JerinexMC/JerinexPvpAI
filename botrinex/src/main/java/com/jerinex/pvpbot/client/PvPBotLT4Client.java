@@ -1256,14 +1256,37 @@ public class PvPBotLT4Client implements ClientModInitializer {
         switch (action) {
             case "water" -> {
                 if (hotbarSlot < 1) return false;
+                BlockPos feet = bot.blockPosition();
+                Direction[] directions = {horizontalDirection(bot.getLookAngle()), Direction.UP,
+                    moleSideDirection(bot, true), moleSideDirection(bot, false), Direction.DOWN};
+                BlockPos target = null;
+                for (Direction direction : directions) {
+                    BlockPos candidate = feet.relative(direction);
+                    if (client.level.getBlockState(candidate).isAir()) {
+                        target = candidate;
+                        break;
+                    }
+                }
+                if (target == null) return false;
                 moleActionCommands.add("player " + botName + " hotbar " + hotbarSlot);
-                moleActionCommands.add("player " + botName + " use once");
-                moleActionCommands.add("player " + botName + " use once");
+                moleActionCommands.add(buildPlayerLookCommand(bot,
+                    new Vec3(target.getX() + 0.5, target.getY() + 0.5, target.getZ() + 0.5)));
+                moleActionCommands.add("setblock " + target.getX() + " " + target.getY() + " "
+                    + target.getZ() + " minecraft:water replace");
+                moleActionCommands.add("clear " + botName + " minecraft:water_bucket 1");
+                moleActionCommands.add("give " + botName + " minecraft:bucket 1");
+                moleActionCommands.add("playsound minecraft:item.bucket.empty master @a "
+                    + target.getX() + " " + target.getY() + " " + target.getZ() + " 0.8 1.0");
+                moleActionCommands.add("player " + botName + " attack once");
             }
             case "leverplace" -> {
                 if (hotbarSlot < 1) return false;
-                moleActionCommands.add("player " + botName + " hotbar " + hotbarSlot);
-                moleActionCommands.add("player " + botName + " use once");
+                BlockPos target = bot.blockPosition().relative(horizontalDirection(bot.getLookAngle()));
+                if (!client.level.getBlockState(target).isAir()) return false;
+                String state = "minecraft:lever[face=floor,facing="
+                    + horizontalDirection(bot.getLookAngle()).getName() + ",powered=false]";
+                addMoleSetblockSequence(bot, target, state, hotbarSlot,
+                    "minecraft:block.wood.place", true, true);
             }
             case "headweb" -> {
                 if (hotbarSlot < 1 || opponent == null || !opponent.isAlive()
