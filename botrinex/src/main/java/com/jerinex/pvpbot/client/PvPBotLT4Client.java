@@ -1628,17 +1628,29 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && !molePressureSetupPending) {
             if (bot.blockPosition().getY() == opponentFeet.getY()) {
                 BlockPos mineDown = bot.blockPosition().below();
-                if (!client.level.getBlockState(mineDown).isAir()
-                    && !isMoleBlockState(client.level.getBlockState(mineDown))) {
-                    sendCommand(client, "setblock " + mineDown.getX() + " " + mineDown.getY() + " "
-                        + mineDown.getZ() + " minecraft:air replace");
-                    sendCommand(client, "playsound minecraft:block.stone.break master @a "
-                        + mineDown.getX() + " " + mineDown.getY() + " " + mineDown.getZ() + " 0.8 1.0");
-                }
                 molePressureSetupDelayTicks = randomRange(2, 3);
                 molePressureSetupPending = true;
                 molePressureMoleBlockStage = false;
                 molePressureOpponentUuid = opponent.getUUID();
+                BlockState floorState = client.level.getBlockState(mineDown);
+                if (!floorState.isAir()) {
+                    int pickaxe = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
+                        && BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().endsWith("_pickaxe"), 0);
+                    if (pickaxe > 0) {
+                        moleMiningTarget = mineDown.immutable();
+                        moleMiningAttemptTicks = 0;
+                        moleMiningRetryTicks = 0;
+                        float hardness = floorState.getDestroySpeed(client.level, mineDown);
+                        moleMiningBreakTicks = Math.max(8,
+                            Math.min(60, Math.round(Math.max(0.1F, hardness) * 12.0F)));
+                        activeMoleMiningAction = "breakblock";
+                        activeMoleAction = "breakblock";
+                        sendCommand(client, "tag " + botName + " add botrinex_action_priority");
+                        sendCommand(client, "player " + botName + " hotbar " + pickaxe);
+                        sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(mineDown)));
+                        sendCommand(client, "player " + botName + " attack continuous");
+                    }
+                }
                 return true;
             }
             if (bot.getY() < opponent.getY()) {
