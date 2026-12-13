@@ -1465,12 +1465,118 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int molePressureJumpDelayTicks = 0;
     private boolean molePressureSneakActive = false;
     private UUID molePressureOpponentUuid = null;
+    // Nemo low-ground setup and counter state. Mining is completed only when the
+    // client world observes the server changing the target block to air.
+    private BlockPos moleNemoMineTarget = null;
+    private UUID moleNemoOpponentUuid = null;
+    private int moleNemoMineTicks = 0;
+    private int moleNemoStage = 0; // 1=mine down, 2=place/verify wool, 3=place/verify plate, 4=counter-mine roof
+    private int moleNemoDelayTicks = 0;
+    private boolean molePressureCritStarted = false;
     private final Map<BlockPos, Boolean> moleBodySpaceBlockedLastTick = new HashMap<>();
 
     private boolean tickMoleMechanics(Minecraft client, Player bot) {
         if (client.level == null || bot == null || !bot.isAlive()) return false;
         Player opponent = findMoleOpponent(client, bot);
         if (customHealCooldownTicks > 0) customHealCooldownTicks--;
+
+        // Continue a real Nemo mining action until the world confirms the target
+        // block is air. Never replace the target with /setblock air.
+        if (moleNemoStage != 0) {
+            if (opponent == null || !opponent.isAlive()
+                || (moleNemoOpponentUuid != null && !moleNemoOpponentUuid.equals(opponent.getUUID()))) {
+                sendCommand(client, "player " + botName + " stop");
+                resetMoleNemoState();
+                return true;
+            }
+            if (moleNemoStage == 1 || moleNemoStage == 4) {
+                if (moleNemoMineTarget == null) {
+                    resetMoleNemoState();
+                    return true;
+                }
+                if (client.level.getBlockState(moleNemoMineTarget).isAir()) {
+                    sendCommand(client, "player " + botName + " stop");
+                    if (moleNemoStage == 1) {
+                        moleNemoStage = 2;
+                        moleNemoDelayTicks = randomRange(2, 3);
+                    } else {
+                        resetMoleNemoState();
+                    }
+                    return true;
+                }
+                if (--moleNemoMineTicks <= 0) {
+                    sendCommand(client, "player " + botName + " stop");
+                    resetMoleNemoState();
+                    return true;
+                }
+                // Refresh the mining input/aim occasionally in case HeroBot drops it.
+                if (moleNemoMineTicks % 12 == 0) {
+                    sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(moleNemoMineTarget)));
+                    sendCommand(client, "player " + botName + " attack continuous");
+                }
+                return true;
+            }
+            if (moleNemoDelayTicks > 0) {
+                moleNemoDelayTicks--;
+                return true;
+            }
+            if (moleNemoStage == 2) {
+                // Wait until the bot has actually fallen to the lower Y level.
+                if (bot.blockPosition().getY() >= opponent.blockPosition().getY()) {
+                    if (moleNemoMineTarget != null && client.level.getBlockState(moleNemoMineTarget).isAir()) {
+                        // The hole is open but the bot has not settled yet.
+                        moleNemoDelayTicks = 1;
+                        return true;
+                    }
+                    resetMoleNemoState();
+                    return true;
+                }
+                BlockPos woolPos = bot.blockPosition().above();
+                if (!client.level.getBlockState(woolPos).is(Blocks.WHITE_WOOL)) {
+                    int woolSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
+                        && stack.is(Items.WHITE_WOOL), 0);
+                    if (woolSlot <= 0) {
+                        resetMoleNemoState();
+                        return true;
+                    }
+                    sendCommand(client, "player " + botName + " look up");
+                    sendCommand(client, "player " + botName + " hotbar " + woolSlot);
+                    sendCommand(client, "setblock " + woolPos.getX() + " " + woolPos.getY() + " "
+                        + woolPos.getZ() + " minecraft:white_wool replace");
+                    moleNemoStage = 2;
+                    moleNemoDelayTicks = 1;
+                    return true;
+                }
+                moleNemoStage = 3;
+                moleNemoDelayTicks = 1;
+                return true;
+            }
+            if (moleNemoStage == 3) {
+                BlockPos woolPos = bot.blockPosition().above();
+                if (!client.level.getBlockState(woolPos).is(Blocks.WHITE_WOOL)) {
+                    moleNemoStage = 2;
+                    moleNemoDelayTicks = 1;
+                    return true;
+                }
+                BlockPos platePos = opponent.blockPosition();
+                if (!isPressurePlateBlock(client.level.getBlockState(platePos))) {
+                    int plateSlot = findPressurePlateInventorySlot(bot);
+                    if (plateSlot < 0) {
+                        resetMoleNemoState();
+                        return true;
+                    }
+                    ItemStack plateStack = bot.getInventory().getItem(plateSlot);
+                    String plateId = BuiltInRegistries.ITEM.getKey(plateStack.getItem()).toString();
+                    sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(platePos)));
+                    sendCommand(client, "setblock " + platePos.getX() + " " + platePos.getY() + " "
+                        + platePos.getZ() + " " + plateId + " replace");
+                    moleNemoDelayTicks = 1;
+                    return true;
+                }
+                resetMoleNemoState();
+                return true;
+            }
+        }
 
         // A web escape owns the bot until the web is gone or the escape is safely paused.
         // The eating pause is deliberately local to this state: normal combat/utility
@@ -1638,95 +1744,62 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
         if (opponentHeadWebbed || opponentPressured) sendCommand(client, "player " + botName + " unsprint");
 
-        // Offensive headweb setup. The pressure plate always occupies the opponent's
-        // feet cell. The Mole block is white wool and the ceiling is exactly ~ ~1 ~.
+        // Nemo offense: headweb first, then real-mine one block down. Once
+        // the world confirms the drop, seal the lower pocket with white wool,
+        // verify it, and only then place a plate in the opponent's feet cell.
         boolean solidFloorAndCeiling = isMoleSolid(client, opponentFeet.below())
             && isMoleSolid(client, opponentFeet.above(2));
         if (opponentHeadWebbed && solidFloorAndCeiling && !opponentPressured
-            && !molePressureSetupPending && molePressureSetupDelayTicks <= 0) {
-            molePressureOpponentUuid = opponent.getUUID();
-            molePressureSetupPending = true;
-            molePressureMoleBlockStage = false;
+            && moleNemoStage == 0 && !molePressureSetupPending) {
+            moleNemoOpponentUuid = opponent.getUUID();
             if (bot.blockPosition().getY() == opponentFeet.getY()) {
-                sendCommand(client, "player " + botName + " look down");
+                BlockPos belowBot = bot.blockPosition().below();
+                if (!isMoleSolid(client, belowBot)) {
+                    resetMoleNemoState();
+                    return true;
+                }
                 int pickaxe = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
                     && BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().endsWith("_pickaxe"), 0);
-                if (pickaxe > 0) sendCommand(client, "player " + botName + " hotbar " + pickaxe);
-                BlockPos belowBot = bot.blockPosition().below();
-                sendCommand(client, "setblock " + belowBot.getX() + " " + belowBot.getY() + " "
-                    + belowBot.getZ() + " minecraft:air replace");
-                molePressureSetupDelayTicks = randomRange(2, 3);
+                if (pickaxe <= 0) {
+                    resetMoleNemoState();
+                    return true;
+                }
+                moleNemoMineTarget = belowBot.immutable();
+                moleNemoMineTicks = 100;
+                moleNemoStage = 1;
+                sendCommand(client, "player " + botName + " look down");
+                sendCommand(client, "player " + botName + " hotbar " + pickaxe);
+                sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(belowBot)));
+                sendCommand(client, "player " + botName + " attack continuous");
                 return true;
             }
             if (bot.blockPosition().getY() < opponentFeet.getY()) {
-                BlockPos aboveBot = bot.blockPosition().above();
-                if (!isMoleBlockState(client.level.getBlockState(aboveBot))) {
-                    int woolSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
-                        && stack.is(Items.WHITE_WOOL), 0);
-                    if (woolSlot <= 0) {
-                        molePressureSetupPending = false;
-                        molePressureOpponentUuid = null;
-                        return true;
-                    }
-                    sendCommand(client, "player " + botName + " hotbar " + woolSlot);
-                    sendCommand(client, "setblock " + aboveBot.getX() + " " + aboveBot.getY() + " "
-                        + aboveBot.getZ() + " minecraft:white_wool replace");
-                    sendCommand(client, "clear " + botName + " minecraft:white_wool 1");
-                }
-                molePressureMoleBlockStage = true;
-                molePressureSetupDelayTicks = 1;
+                moleNemoStage = 2;
+                moleNemoDelayTicks = 0;
                 return true;
             }
-            molePressureSetupPending = false;
         }
 
-        if (molePressureSetupPending) {
-            if (molePressureSetupDelayTicks > 0) {
-                molePressureSetupDelayTicks--;
-                if (molePressureSetupDelayTicks > 0) return true;
-            }
-            if (molePressureOpponentUuid == null || !molePressureOpponentUuid.equals(opponent.getUUID())
-                || !isOpponentHeadWebbed(client.level, opponent)) {
-                molePressureSetupPending = false;
-                molePressureSetupDelayTicks = 0;
-                molePressureMoleBlockStage = false;
-                molePressureOpponentUuid = null;
-                return true;
-            }
-            if (!molePressureMoleBlockStage) {
-                int woolSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
-                    && stack.is(Items.WHITE_WOOL), 0);
-                if (woolSlot <= 0) {
-                    molePressureSetupPending = false;
-                    molePressureOpponentUuid = null;
+        // Counter an opponent's Nemo roof: when the opponent is one block lower
+        // and has wool directly above their head, real-mine that wool with a
+        // pickaxe. The server world must report air before the counter ends.
+        if (moleNemoStage == 0 && bot.blockPosition().getY() > opponentFeet.getY()) {
+            BlockPos opponentRoof = opponentFeet.above();
+            if (client.level.getBlockState(opponentRoof).is(Blocks.WHITE_WOOL)
+                && (opponentHeadWebbed || opponentPressured || bot.distanceTo(opponent) <= 3.5)) {
+                int pickaxe = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty()
+                    && BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().endsWith("_pickaxe"), 0);
+                if (pickaxe > 0) {
+                    moleNemoOpponentUuid = opponent.getUUID();
+                    moleNemoMineTarget = opponentRoof.immutable();
+                    moleNemoMineTicks = 100;
+                    moleNemoStage = 4;
+                    sendCommand(client, "player " + botName + " hotbar " + pickaxe);
+                    sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(opponentRoof)));
+                    sendCommand(client, "player " + botName + " attack continuous");
                     return true;
                 }
-                BlockPos aboveBot = bot.blockPosition().above();
-                sendCommand(client, "player " + botName + " look up");
-                sendCommand(client, "player " + botName + " hotbar " + woolSlot);
-                sendCommand(client, "setblock " + aboveBot.getX() + " " + aboveBot.getY() + " "
-                    + aboveBot.getZ() + " minecraft:white_wool replace");
-                sendCommand(client, "clear " + botName + " minecraft:white_wool 1");
-                molePressureMoleBlockStage = true;
-                molePressureSetupDelayTicks = 1;
-                return true;
             }
-            BlockPos platePos = opponent.blockPosition();
-            int plateSlot = findPressurePlateInventorySlot(bot);
-            if (plateSlot < 0) {
-                molePressureSetupPending = false;
-                return true;
-            }
-            ItemStack plateStack = bot.getInventory().getItem(plateSlot);
-            String plateId = BuiltInRegistries.ITEM.getKey(plateStack.getItem()).toString();
-            sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(platePos)));
-            sendCommand(client, "setblock " + platePos.getX() + " " + platePos.getY() + " "
-                + platePos.getZ() + " " + plateId + " replace");
-            sendCommand(client, "clear " + botName + " " + plateId + " 1");
-            molePressureHeadwebDelayTicks = randomRange(1, 4);
-            molePressureSetupPending = false;
-            molePressureSetupDelayTicks = 0;
-            return true;
         }
 
         // Auto-pressure-plate loop: keep cobweb in offhand, re-headweb on a 1-4
@@ -1757,15 +1830,22 @@ public class PvPBotLT4Client implements ClientModInitializer {
             sendCommand(client, "player " + botName + " unsprint");
             sendCommand(client, buildPlayerLookCommand(bot,
                 new Vec3(opponent.getX(), opponent.getBoundingBox().minY + 0.08, opponent.getZ())));
-            if (molePressureJumpDelayTicks <= 0) {
+            if (!molePressureCritStarted) {
                 sendCommand(client, "player " + botName + " jump once");
+                molePressureCritStarted = true;
                 molePressureJumpDelayTicks = randomRange(1, 2);
                 return true;
             }
-            molePressureJumpDelayTicks--;
-            if (molePressureJumpDelayTicks <= 0) sendCommand(client, "player " + botName + " attack continuous");
+            if (molePressureJumpDelayTicks > 0) {
+                molePressureJumpDelayTicks--;
+                if (molePressureJumpDelayTicks == 0) {
+                    sendCommand(client, "player " + botName + " attack continuous");
+                }
+            }
             return true;
         }
+        molePressureCritStarted = false;
+        molePressureJumpDelayTicks = 0;
 
         return false;
     }
@@ -1785,6 +1865,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return "minecraft:lever[face=wall,facing=" + right.getOpposite().getName() + ",powered=false]";
         }
         return null;
+    }
+
+    private void resetMoleNemoState() {
+        moleNemoMineTarget = null;
+        moleNemoOpponentUuid = null;
+        moleNemoMineTicks = 0;
+        moleNemoStage = 0;
+        moleNemoDelayTicks = 0;
     }
 
     private boolean isMoleBlockState(BlockState state) {
