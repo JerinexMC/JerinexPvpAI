@@ -2376,6 +2376,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void processBotTick(Minecraft client, Player bot) {
             updateMoleEnvironment(client, bot);
             if (moleModeEnabled) {
+                // Mole-mode aim is delegated to HeroBot's player-look target selector.
+                // Explicit setup look-down/look-up commands later in the tick take priority.
+                sendCommand(client, "player " + botName + " look upon Jerinex closest");
                 if (!moleTagApplied) {
                     sendCommand(client, "tag " + botName + " add botrinex_mole_mode");
                     moleTagApplied = true;
