@@ -77,6 +77,7 @@ public class BotSettings {
     private boolean factionsEnabled = true;
     private boolean friendlyFireEnabled = false;
     private int missChance = 0;
+    private boolean realisticAimPlusEnabled = false;
     private int mistakeChance = 0;
     private int shieldBreakChance = 40;
     private boolean botsRelogs = true;
@@ -213,6 +214,7 @@ public class BotSettings {
     public boolean isFactionsEnabled() { return factionsEnabled; }
     public boolean isFriendlyFireEnabled() { return friendlyFireEnabled; }
     public int getMissChance() { return missChance; }
+    public boolean isRealisticAimPlusEnabled() { return realisticAimPlusEnabled; }
     public int getMistakeChance() { return mistakeChance; }
     public int getShieldBreakChance() { return shieldBreakChance; }
     public int getShieldHoldTicks() { return shieldHoldTicks; }
@@ -258,6 +260,7 @@ public class BotSettings {
     }
     
     public void setCombatEnabled(boolean value) { this.combatEnabled = value; save(); }
+    public void setRealisticAimPlusEnabled(boolean value) { this.realisticAimPlusEnabled = value; save(); }
     public void setRevengeEnabled(boolean value) { this.revengeEnabled = value; save(); }
     public void setAutoTargetEnabled(boolean value) { this.autoTargetEnabled = value; save(); }
     public void setTargetPlayers(boolean value) { this.targetPlayers = value; save(); }
