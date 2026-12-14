@@ -101,6 +101,9 @@ public class BotCombat {
         public int shieldHitTicks = 0;
         public int shieldBreakDelay = -1;
         public int shieldBreakCooldown = 0;
+        public int realisticShieldBreakCooldownTicks = 0;
+        public int realisticShieldBreakDelayTicks = -1;
+        public boolean realisticShieldBreakRollMade = false;
         public PlayerEntity shieldBreakTarget = null;
         public long shieldBreakStartedAt = 0L;
         public int critFallTicks = 0;
@@ -337,6 +340,7 @@ public class BotCombat {
         if (state.attackCooldown > 0) {
             state.attackCooldown--;
         }
+        if (state.realisticShieldBreakCooldownTicks > 0) state.realisticShieldBreakCooldownTicks--;
         if (state.realisticAimDisconnectTicks > 0) state.realisticAimDisconnectTicks--;
         if (state.realisticAimCooldownTicks > 0) state.realisticAimCooldownTicks--;
         if (state.backstabCooldownTicks > 0) {
@@ -1033,7 +1037,24 @@ public class BotCombat {
             if (state.shieldBreakTarget != blockingPlayer) {
                 state.shieldBreakTarget = blockingPlayer;
                 state.shieldBreakStartedAt = System.currentTimeMillis();
-                state.shieldBreakDelay = 1 + random.nextInt(9);
+                state.shieldBreakDelay = -1;
+                state.realisticShieldBreakDelayTicks = -1;
+                state.realisticShieldBreakRollMade = false;
+            }
+
+            // RealisticAimPlus: sometimes reacts more slowly to a close shield on the surface.
+            // Sky visibility on both players prevents this behavior from activating underground/in Mole.
+            if (!state.realisticShieldBreakRollMade && state.shieldBreakCooldown <= 0) {
+                state.realisticShieldBreakRollMade = true;
+                boolean surfaceOnly = bot.getEntityWorld().isSkyVisible(bot.getBlockPos())
+                    && blockingPlayer.getEntityWorld().isSkyVisible(blockingPlayer.getBlockPos());
+                if (settings.isRealisticAimPlusEnabled() && surfaceOnly && distance <= 2.0
+                    && state.realisticShieldBreakCooldownTicks <= 0 && random.nextInt(100) < 65) {
+                    state.realisticShieldBreakDelayTicks = 15 + random.nextInt(6);
+                    state.realisticShieldBreakCooldownTicks = 200 + random.nextInt(201);
+                }
+                state.shieldBreakDelay = state.realisticShieldBreakDelayTicks >= 0
+                    ? state.realisticShieldBreakDelayTicks : 1 + random.nextInt(9);
             } else if (state.shieldBreakDelay < 0 && state.shieldBreakCooldown <= 0) {
                 state.shieldBreakDelay = 1 + random.nextInt(9);
             } else if (state.shieldBreakDelay > 0) {
@@ -1072,6 +1093,8 @@ public class BotCombat {
             }
             state.shieldBreakTarget = null;
             state.shieldBreakDelay = -1;
+            state.realisticShieldBreakDelayTicks = -1;
+            state.realisticShieldBreakRollMade = false;
             state.shieldBreakStartedAt = 0L;
             if (state.shieldBreakCooldown > 0) state.shieldBreakCooldown--;
         }
