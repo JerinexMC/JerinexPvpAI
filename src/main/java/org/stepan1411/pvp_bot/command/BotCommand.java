@@ -118,6 +118,20 @@ public class BotCommand {
                 .executes(BotCommand::removeAll))
 
             // ========== SETTINGS ==========
+            .then(CommandManager.literal("setting")
+                .then(CommandManager.literal("realisticaimplus")
+                    .then(CommandManager.literal("true").executes(ctx -> {
+                        BotSettings.get().setRealisticAimPlusEnabled(true);
+                        ctx.getSource().sendFeedback(() -> Text.literal("RealisticAimPlus enabled"), false);
+                        return 1;
+                    }))
+                    .then(CommandManager.literal("false").executes(ctx -> {
+                        BotSettings.get().setRealisticAimPlusEnabled(false);
+                        ctx.getSource().sendFeedback(() -> Text.literal("RealisticAimPlus disabled"), false);
+                        return 1;
+                    }))
+                )
+            )
             .then(buildSettings())
 
             // ========== BOT-MANAGEMENT ==========
