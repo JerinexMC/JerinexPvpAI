@@ -7048,33 +7048,72 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private class BotSettingsScreen extends Screen {
-        private static final int PANEL_WIDTH = 340;
+        private static final int PANEL_WIDTH = 360;
         private static final int PANEL_HEIGHT = 300;
-        private static final int ROW_HEIGHT = 22;
+        private static final int ROW_HEIGHT = 23;
+        private static final String[] CATEGORY_NAMES = {
+            "Movement", "Cobweb", "Combat", "Wind Charges", "Spear", "Pearl", "Mace", "General"
+        };
+        private static final ItemStack[] CATEGORY_ICONS = {
+            new ItemStack(Items.DIAMOND_BOOTS),
+            new ItemStack(Items.COBWEB),
+            new ItemStack(Items.DIAMOND_SWORD),
+            new ItemStack(Items.WIND_CHARGE),
+            new ItemStack(Items.TRIDENT),
+            new ItemStack(Items.ENDER_PEARL),
+            new ItemStack(Items.MACE),
+            new ItemStack(Items.REDSTONE)
+        };
         private int panelLeft;
         private int panelTop;
-        private final String[] settingKeys = {
-            "strafe", "crit", "spacing", "stun", "aggro", "cobweb", "headwebbing",
-            "dodgeweb", "jumpreset", "ankles", "jumpcopy", "windcharges", "spear",
-            "pearlaggro", "webconservation", "macemode"
-        };
+        private String selectedCategory = null;
 
         protected BotSettingsScreen() {
             super(Component.literal("BotRinex"));
         }
 
+        private String[] settingsFor(String category) {
+            return switch (category) {
+                case "Movement" -> new String[] {"strafe", "movementfix", "jumpreset", "ankles", "jumpcopy"};
+                case "Cobweb" -> new String[] {"cobweb", "dodgeweb", "headwebbing"};
+                case "Combat" -> new String[] {"crit", "spacing", "stun", "aggro"};
+                case "Wind Charges" -> new String[] {"windcharges"};
+                case "Spear" -> new String[] {"spear"};
+                case "Pearl" -> new String[] {"pearlaggro"};
+                case "Mace" -> new String[] {"macemode"};
+                default -> new String[0];
+            };
+        }
+
         @Override
         protected void init() {
+            clearWidgets();
             panelLeft = (this.width - PANEL_WIDTH) / 2;
             panelTop = Math.max(6, (this.height - PANEL_HEIGHT) / 2);
-            Map<String, Boolean> snapshot = getSettingsSnapshot();
 
+            if (selectedCategory == null) {
+                for (int i = 0; i < CATEGORY_NAMES.length; i++) {
+                    final int index = i;
+                    int col = i % 3;
+                    int row = i / 3;
+                    int x = panelLeft + 12 + col * 114;
+                    int y = panelTop + 38 + row * 78;
+                    this.addRenderableWidget(Button.builder(
+                        Component.literal("Right-click"),
+                        button -> {}
+                    ).bounds(x, y + 48, 106, 20).build());
+                }
+                return;
+            }
+
+            String[] settingKeys = settingsFor(selectedCategory);
+            Map<String, Boolean> snapshot = getSettingsSnapshot();
             for (int i = 0; i < settingKeys.length; i++) {
                 final String key = settingKeys[i];
-                final int col = i / 8;
-                final int row = i % 8;
-                int x = panelLeft + 10 + col * 160;
-                int y = panelTop + 34 + row * ROW_HEIGHT;
+                int col = i / 8;
+                int row = i % 8;
+                int x = panelLeft + 12 + col * 170;
+                int y = panelTop + 42 + row * ROW_HEIGHT;
                 boolean enabled = snapshot.getOrDefault(key, false);
                 Button toggle = Button.builder(
                     Component.literal(settingLabel(key, enabled)),
@@ -7083,42 +7122,69 @@ public class PvPBotLT4Client implements ClientModInitializer {
                         setSettingByName(key, next, Minecraft.getInstance());
                         button.setMessage(Component.literal(settingLabel(key, next)));
                     }
-                ).bounds(x, y, 152, 20).build();
+                ).bounds(x, y, 160, 20).build();
                 this.addRenderableWidget(toggle);
             }
 
-            int controlsY = panelTop + 34 + 8 * ROW_HEIGHT + 5;
-            this.addRenderableWidget(Button.builder(Component.literal("Delay -"), button -> {
-                if (actionDelayMinTicks > 1) actionDelayMinTicks--;
-                actionDelayMaxTicks = Math.max(actionDelayMinTicks, actionDelayMaxTicks - 1);
-            }).bounds(panelLeft + 10, controlsY, 72, 20).build());
-            this.addRenderableWidget(Button.builder(Component.literal("Delay +"), button -> {
-                if (actionDelayMaxTicks < 20) actionDelayMaxTicks++;
-            }).bounds(panelLeft + 86, controlsY, 72, 20).build());
-            this.addRenderableWidget(Button.builder(Component.literal("COB -"), button -> {
-                cobwebExtraAllowance = Math.max(0, cobwebExtraAllowance - 1);
-            }).bounds(panelLeft + 174, controlsY, 72, 20).build());
-            this.addRenderableWidget(Button.builder(Component.literal("COB +"), button -> {
-                cobwebExtraAllowance = Math.min(20, cobwebExtraAllowance + 1);
-            }).bounds(panelLeft + 250, controlsY, 72, 20).build());
-            int roofY = controlsY + 24;
-            this.addRenderableWidget(Button.builder(Component.literal("Roof - " + maceModeRoofClearanceBlocks), button -> {
-                maceModeRoofClearanceBlocks = Math.max(5, maceModeRoofClearanceBlocks - 1);
-                button.setMessage(Component.literal("Roof - " + maceModeRoofClearanceBlocks));
-            }).bounds(panelLeft + 10, roofY, 150, 20).build());
-            this.addRenderableWidget(Button.builder(Component.literal("Roof + " + maceModeRoofClearanceBlocks), button -> {
-                maceModeRoofClearanceBlocks = Math.min(12, maceModeRoofClearanceBlocks + 1);
-                button.setMessage(Component.literal("Roof + " + maceModeRoofClearanceBlocks));
-            }).bounds(panelLeft + 170, roofY, 152, 20).build());
+            if (selectedCategory.equals("General")) {
+                int y = panelTop + 44;
+                this.addRenderableWidget(Button.builder(Component.literal("Delay -"), button -> {
+                    if (actionDelayMinTicks > 1) actionDelayMinTicks--;
+                    actionDelayMaxTicks = Math.max(actionDelayMinTicks, actionDelayMaxTicks - 1);
+                }).bounds(panelLeft + 12, y, 76, 20).build());
+                this.addRenderableWidget(Button.builder(Component.literal("Delay +"), button -> {
+                    if (actionDelayMaxTicks < 20) actionDelayMaxTicks++;
+                }).bounds(panelLeft + 94, y, 76, 20).build());
+                this.addRenderableWidget(Button.builder(Component.literal("COB extra -"), button -> {
+                    cobwebExtraAllowance = Math.max(0, cobwebExtraAllowance - 1);
+                }).bounds(panelLeft + 12, y + 28, 100, 20).build());
+                this.addRenderableWidget(Button.builder(Component.literal("COB extra +"), button -> {
+                    cobwebExtraAllowance = Math.min(20, cobwebExtraAllowance + 1);
+                }).bounds(panelLeft + 118, y + 28, 100, 20).build());
+            }
+
+            this.addRenderableWidget(Button.builder(Component.literal("< Back"), button -> {
+                selectedCategory = null;
+                init();
+            }).bounds(panelLeft + 12, panelTop + PANEL_HEIGHT - 30, 90, 20).build());
+
+            if (selectedCategory.equals("Mace")) {
+                this.addRenderableWidget(Button.builder(Component.literal("Roof - " + maceModeRoofClearanceBlocks), button -> {
+                    maceModeRoofClearanceBlocks = Math.max(5, maceModeRoofClearanceBlocks - 1);
+                    button.setMessage(Component.literal("Roof - " + maceModeRoofClearanceBlocks));
+                }).bounds(panelLeft + 118, panelTop + PANEL_HEIGHT - 30, 100, 20).build());
+                this.addRenderableWidget(Button.builder(Component.literal("Roof + " + maceModeRoofClearanceBlocks), button -> {
+                    maceModeRoofClearanceBlocks = Math.min(12, maceModeRoofClearanceBlocks + 1);
+                    button.setMessage(Component.literal("Roof + " + maceModeRoofClearanceBlocks));
+                }).bounds(panelLeft + 224, panelTop + PANEL_HEIGHT - 30, 100, 20).build());
+            }
+        }
+
+        @Override
+        public boolean mouseClicked(double mouseX, double mouseY, int button) {
+            if (selectedCategory == null && button == 1) {
+                for (int i = 0; i < CATEGORY_NAMES.length; i++) {
+                    int col = i % 3;
+                    int row = i / 3;
+                    int x = panelLeft + 12 + col * 114;
+                    int y = panelTop + 38 + row * 78;
+                    if (mouseX >= x && mouseX <= x + 106 && mouseY >= y && mouseY <= y + 68) {
+                        selectedCategory = CATEGORY_NAMES[i];
+                        init();
+                        return true;
+                    }
+                }
+            }
+            return super.mouseClicked(mouseX, mouseY, button);
         }
 
         private String settingLabel(String key, boolean enabled) {
-            String name = key.replace("webconservation", "Web conservation")
-                .replace("headwebbing", "Head webbing")
+            String name = key.replace("headwebbing", "Head webbing")
                 .replace("pearlaggro", "Pearl aggro")
                 .replace("jumpreset", "Jump reset")
                 .replace("jumpcopy", "Jump copy")
                 .replace("dodgeweb", "Dodge web")
+                .replace("movementfix", "Movement fix")
                 .replace("windcharges", "Wind charges")
                 .replace("macemode", "Mace mode");
             if (name.equals(key)) {
@@ -7134,10 +7200,25 @@ public class PvPBotLT4Client implements ClientModInitializer {
             guiGraphics.fill(panelLeft + 1, panelTop + 1, panelLeft + PANEL_WIDTH - 1, panelTop + PANEL_HEIGHT - 1, 0xFFC6C6C6);
             guiGraphics.fill(panelLeft + 4, panelTop + 4, panelLeft + PANEL_WIDTH - 4, panelTop + PANEL_HEIGHT - 4, 0xFF8B8B8B);
             guiGraphics.fill(panelLeft + 7, panelTop + 7, panelLeft + PANEL_WIDTH - 7, panelTop + PANEL_HEIGHT - 7, 0xFFC6C6C6);
-            guiGraphics.drawCenteredString(this.font, "BotRinex Settings", this.width / 2, panelTop + 12, 0x404040);
-            int infoY = panelTop + 34 + 8 * ROW_HEIGHT + 31;
-            guiGraphics.drawString(this.font, "Action delay: " + getActionDelayLabel(), panelLeft + 10, infoY, 0x404040);
-            guiGraphics.drawString(this.font, "COB extra: +" + cobwebExtraAllowance, panelLeft + 174, infoY, 0x404040);
+            if (selectedCategory == null) {
+                guiGraphics.drawCenteredString(this.font, "BotRinex Settings", this.width / 2, panelTop + 12, 0x404040);
+                guiGraphics.drawCenteredString(this.font, "Right-click a category to open it", this.width / 2, panelTop + 25, 0x404040);
+                for (int i = 0; i < CATEGORY_NAMES.length; i++) {
+                    int col = i % 3;
+                    int row = i / 3;
+                    int x = panelLeft + 12 + col * 114;
+                    int y = panelTop + 38 + row * 78;
+                    guiGraphics.fill(x, y, x + 106, y + 70, 0xFF777777);
+                    guiGraphics.renderItem(CATEGORY_ICONS[i], x + 45, y + 7);
+                    guiGraphics.drawCenteredString(this.font, CATEGORY_NAMES[i], x + 53, y + 32, 0xFFFFFF);
+                }
+            } else {
+                guiGraphics.drawCenteredString(this.font, selectedCategory, this.width / 2, panelTop + 14, 0x404040);
+                if (selectedCategory.equals("General")) {
+                    guiGraphics.drawString(this.font, "Action delay: " + getActionDelayLabel(), panelLeft + 12, panelTop + 112, 0x404040);
+                    guiGraphics.drawString(this.font, "COB extra: +" + cobwebExtraAllowance, panelLeft + 12, panelTop + 140, 0x404040);
+                }
+            }
             super.render(guiGraphics, mouseX, mouseY, partialTick);
         }
 
@@ -7145,4 +7226,4 @@ public class PvPBotLT4Client implements ClientModInitializer {
         public boolean isPauseScreen() {
             return false;
         }
-    }}
+    }
