@@ -29,6 +29,10 @@ public class BotCombat {
         public Entity target = null;
         public String forcedTargetName = null;
         public int attackCooldown = 0;
+        public int realisticAimDisconnectTicks = 0;
+        public int realisticAimCooldownTicks = 0;
+        public float realisticAimHealthThreshold = 13.0f;
+        public boolean realisticAimFirstCloseHit = true;
         public int backstabCooldownTicks = 0;
         public boolean backstabAttemptActive = false;
         public java.util.UUID backstabTargetUuid = null;
@@ -333,6 +337,8 @@ public class BotCombat {
         if (state.attackCooldown > 0) {
             state.attackCooldown--;
         }
+        if (state.realisticAimDisconnectTicks > 0) state.realisticAimDisconnectTicks--;
+        if (state.realisticAimCooldownTicks > 0) state.realisticAimCooldownTicks--;
         if (state.backstabCooldownTicks > 0) {
             state.backstabCooldownTicks--;
         }
@@ -364,6 +370,8 @@ public class BotCombat {
             boolean targetChanged = !target.getUuid().equals(state.encounterTargetUuid);
             if (targetChanged) {
                 state.encounterTargetUuid = target.getUuid();
+                state.realisticAimFirstCloseHit = true;
+                state.realisticAimHealthThreshold = 13.0f + random.nextFloat() * 7.0f;
                 state.encounterTargetLastHealth = target instanceof LivingEntity living ? living.getHealth() : -1.0f;
                 state.encounterBotLastHealth = bot.getHealth();
                 state.lastCombatActivityTick = encounterTick;
@@ -555,7 +563,7 @@ public class BotCombat {
 
         boolean shouldLookAt = !utilsState.isThrowingPotion;
         
-        if (shouldLookAt && bot.canSee(target)) {
+        if (shouldLookAt && bot.canSee(target) && state.realisticAimDisconnectTicks <= 0) {
             BotNavigation.lookAt(bot, target);
         }
         
@@ -996,6 +1004,7 @@ public class BotCombat {
 
     private static void handleMeleeCombat(ServerPlayerEntity bot, Entity target, CombatState state, double distance, BotSettings settings, net.minecraft.server.MinecraftServer server) {
         var utilsState = BotUtils.getState(bot.getName().getString());
+        if (state.realisticAimDisconnectTicks > 0) return;
         
  
         if (state.isUsingShield && !bot.isBlocking()) {
@@ -1181,7 +1190,29 @@ public class BotCombat {
             if (bot.getAttackCooldownProgress(0.5f) < 1.0f) {
                 return;
             }
-            
+
+            // RealisticAimPlus occasionally gives a close-range opponent a fair opening.
+            // The health gate is randomized per encounter between 6.5 and 10 hearts.
+            boolean realisticAimEligible = settings.isRealisticAimPlusEnabled()
+                && target instanceof PlayerEntity
+                && distance <= 1.5
+                && (bot.isBlocking() || bot.getHealth() <= state.realisticAimHealthThreshold);
+            if (realisticAimEligible && state.realisticAimCooldownTicks <= 0) {
+                int missChance = state.realisticAimFirstCloseHit ? 50 : 65;
+                state.realisticAimFirstCloseHit = false;
+                if (random.nextInt(100) < missChance) {
+                    state.realisticAimDisconnectTicks = 36; // 1.8 seconds at 20 TPS
+                    state.realisticAimCooldownTicks = 140 + random.nextInt(201); // 7-17 seconds
+                    float yawOffset = (random.nextBoolean() ? -1.0f : 1.0f)
+                        * (18.0f + random.nextFloat() * 22.0f);
+                    bot.setYaw(bot.getYaw() + yawOffset);
+                    bot.swingHand(Hand.MAIN_HAND);
+                    state.attackCooldown = settings.getAttackCooldown();
+                    state.critPriorityChosen = false;
+                    state.critPriorityForAttack = false;
+                    return;
+                }
+            }
 
             // Shield breaking is handled independently of the normal attack cooldown above.
             
