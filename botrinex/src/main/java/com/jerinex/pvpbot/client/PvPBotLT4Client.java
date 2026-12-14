@@ -423,7 +423,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         registerAdvancedCommands();
         registerPearlTestCommands();
         registerActionCommands();
-        registerMoleCommands();
         registerManualInventoryFeedbackListener();
         registerDisconnectCleanup();
         registerTickLoop();
@@ -1203,31 +1202,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean shouldEnable = opponent != null && isInMoleEnvironment(client, opponent);
         if (shouldEnable == moleModeEnabled) return;
         moleModeEnabled = shouldEnable;
-        moleActionCommands.clear();
-        moleActionIndex = 0;
-        activeMoleAction = null;
-        pendingMoleInventoryAction = null;
-        moleAutoLeverQueue.clear();
-        moleAutoLeverTarget = null;
-        moleBodySpaceBlockedLastTick.clear();
-        moleInventoryLookupTicks = 0;
-        moleAutoDecisionCooldownTicks = 0;
-        moleAutoAimRefreshTicks = 0;
-        if (shouldEnable) {
-            // Mole mode suppresses BotRinex's normal tick systems in processBotTick.
-            // Do not call resetAllState here: its cleanup helpers can send HeroBot
-            // "player stop" commands and interrupt HeroBot/PvPBot movement/actions.
-            sendCommand(client, "tag " + botName + " add botrinex_mole_mode");
-            moleTagApplied = true;
-            if (client.player != null) client.player.displayClientMessage(Component.literal(
-                "§8[§6Mole§8] §a" + botName + " entered a tight cave space. Mole mode ON."), false);
-        } else {
-            sendCommand(client, "player " + botName + " stop");
-            sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
-            sendCommand(client, "tag " + botName + " remove botrinex_mole_mode");
-            moleTagApplied = false;
-            if (client.player != null) client.player.displayClientMessage(Component.literal(
-                "§8[§6Mole§8] §7" + botName + " left the tight cave space. Mole mode OFF."), false);
+        if (client.player != null) {
+            client.player.displayClientMessage(Component.literal(
+                shouldEnable
+                    ? "§8[§6Mole§8] §aMole environment detected."
+                    : "§8[§6Mole§8] §7Mole environment no longer detected."), false);
         }
     }
 
@@ -2448,33 +2427,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
 
     private void processBotTick(Minecraft client, Player bot) {
+            // Mole is detection-only. It must not take over the tick loop or
+            // suppress the normal BotRinex combat systems.
             updateMoleEnvironment(client, bot);
-            if (moleModeEnabled) {
-                // Mole-mode aim is delegated to HeroBot's player-look target selector.
-                // Explicit setup look-down/look-up commands later in the tick take priority.
-                sendCommand(client, "player " + botName + " look upon Jerinex closest");
-                if (!moleTagApplied) {
-                    sendCommand(client, "tag " + botName + " add botrinex_mole_mode");
-                    moleTagApplied = true;
-                }
-                // Run the automatic Mole sequence before queued/manual Mole actions.
-                // Otherwise a stale action can starve headweb detection and all setblocks.
-                if (tickMoleMechanics(client, bot)) return;
-                if (activeMoleAction != null || pendingMoleInventoryAction != null
-                    || moleActionIndex < moleActionCommands.size()) {
-                    tickMoleAction(client, bot);
-                    return;
-                }
-                tickMoleAction(client, bot);
-                return;
-            }
             clientTicks++;
             if (movementDirectionSwitchCooldownTicks > 0) movementDirectionSwitchCooldownTicks--;
             if (movementTapCooldownTicks > 0) movementTapCooldownTicks--;
             if (bot.swinging && !wasBotSwinging) lastBotSwingTick = clientTicks;
             wasBotSwinging = bot.swinging;
             trackIncomingAttackers(client, bot);
-
             if (spacingCooldownRemaining > 0) spacingCooldownRemaining--;
             if (cobwebCooldownTicks > 0) cobwebCooldownTicks--;
             if (closeCobwebCooldownTicks > 0) closeCobwebCooldownTicks--;
@@ -2495,423 +2456,66 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (windChargeBumpHitCooldownTicks > 0) windChargeBumpHitCooldownTicks--;
             if (lowDurabilityWindBumpCooldownTicks > 0) lowDurabilityWindBumpCooldownTicks--;
             if (boredWindRunCooldownTicks > 0) boredWindRunCooldownTicks--;
-            if (preGapCooldownTicks > 0) preGapCooldownTicks--;
-            if (lowHealthEscapeCooldownTicks > 0) lowHealthEscapeCooldownTicks--;
-            if (postHitMovementPauseTicks > 0) postHitMovementPauseTicks--;
+            if (customHealCooldownTicks > 0) customHealCooldownTicks--;
+            if (windHealCooldownTicks > 0) windHealCooldownTicks--;
             if (freshFoodActionCooldownTicks > 0) freshFoodActionCooldownTicks--;
             if (foodTechRepeatTicks > 0) foodTechRepeatTicks--;
             if (maceMirrorTechCooldownTicks > 0) maceMirrorTechCooldownTicks--;
             if (healthLeadChaseCooldownTicks > 0) healthLeadChaseCooldownTicks--;
             if (pearlAggroCooldownTicks > 0) pearlAggroCooldownTicks--;
-            if (offensiveWindChargeCooldownTicks > 0) offensiveWindChargeCooldownTicks--;
-            if (emergencyWindChargeCooldownTicks > 0) emergencyWindChargeCooldownTicks--;
             if (helmetAxeCooldownTicks > 0) helmetAxeCooldownTicks--;
+            if (helmetAxeAttackDelayTicks > 0) helmetAxeAttackDelayTicks--;
+            if (actionDelayTicksRemaining > 0) actionDelayTicksRemaining--;
+            if (preGapActiveTicks > 0) preGapActiveTicks--;
+            if (preGapCooldownTicks > 0) preGapCooldownTicks--;
+            if (postHitMovementPauseTicks > 0) postHitMovementPauseTicks--;
+            if (movementTapTicksRemaining > 0) movementTapTicksRemaining--;
+            if (movementTapCooldownTicks > 0) movementTapCooldownTicks--;
+            if (strafeTicksRemaining > 0) strafeTicksRemaining--;
+            if (spinTicksRemaining > 0) spinTicksRemaining--;
+            if (spinCooldownTicks > 0) spinCooldownTicks--;
+            if (surroundEscapeTicks > 0) surroundEscapeTicks--;
+            if (surroundEscapeCooldown > 0) surroundEscapeCooldown--;
+            if (aggroActiveTicks > 0) aggroActiveTicks--;
             if (aggroCooldownTicks > 0) aggroCooldownTicks--;
             if (aggroJumpCooldownTicks > 0) aggroJumpCooldownTicks--;
-            if (spinCooldownTicks > 0) spinCooldownTicks--;
-            if (surroundEscapeCooldown > 0) surroundEscapeCooldown--;
-            if (idleJumpCooldownTicks > 0) idleJumpCooldownTicks--;
-            if (foodBuffCooldownTicks > 0) foodBuffCooldownTicks--;
+            if (dodgeMoveTicksRemaining > 0) dodgeMoveTicksRemaining--;
             if (dodgeCooldownTicks > 0) dodgeCooldownTicks--;
+            if (anklesTicksRemaining > 0) anklesTicksRemaining--;
             if (anklesCooldownTicks > 0) anklesCooldownTicks--;
+            if (randomWasdTicksRemaining > 0) randomWasdTicksRemaining--;
+            if (randomWasdCooldownTicks > 0) randomWasdCooldownTicks--;
+            if (spacingCooldownRemaining > 0) spacingCooldownRemaining--;
+            if (cobwebDelayTicks > 0) cobwebDelayTicks--;
+            if (gappleRetreatTicks > 0) gappleRetreatTicks--;
+            if (cobwebCooldownTicks > 0) cobwebCooldownTicks--;
+            if (closeCobwebCooldownTicks > 0) closeCobwebCooldownTicks--;
+            if (critJumpCooldownTicks > 0) critJumpCooldownTicks--;
+            if (blockClimbCooldownTicks > 0) blockClimbCooldownTicks--;
+            if (pendingJumpResetTicks > 0) pendingJumpResetTicks--;
+            if (foodBuffCooldownTicks > 0) foodBuffCooldownTicks--;
+            if (secondaryThreatHitCooldownTicks > 0) secondaryThreatHitCooldownTicks--;
             if (botShieldCooldownTicks > 0) botShieldCooldownTicks--;
             if (shieldPunishCooldownTicks > 0) shieldPunishCooldownTicks--;
             if (shieldFullChargeTapCooldownTicks > 0) shieldFullChargeTapCooldownTicks--;
-            if (axeShieldReleaseCooldownTicks > 0) axeShieldReleaseCooldownTicks--;
-            if (critJumpCooldownTicks > 0) critJumpCooldownTicks--;
-            if (blockClimbCooldownTicks > 0) blockClimbCooldownTicks--;
-            if (secondaryThreatHitCooldownTicks > 0) secondaryThreatHitCooldownTicks--;
-
-            tickTimedCobwebs(client);
-
-            if (bot == null || !bot.isAlive()) {
+            if (webCounterCooldownRemaining > 0) webCounterCooldownRemaining--;
+            if (headWebbingCooldownRemaining > 0) headWebbingCooldownRemaining--;
+            if (pressurePlateTrapCooldown > 0) pressurePlateTrapCooldown--;
+            if (maceModeEntryCooldownTicks > 0) maceModeEntryCooldownTicks--;
+            if (maceModeEmergencyCooldownTicks > 0) maceModeEmergencyCooldownTicks--;
+            if (maceModeAttackCooldownTicks > 0) maceModeAttackCooldownTicks--;
+            if (pearlReactionTicks > 0) pearlReactionTicks--;
+            if (botPearlFlightTicks > 0) botPearlFlightTicks--;
+            if (windChargeStrafeTicks > 0) windChargeStrafeTicks--;
+            if (windChargeBumpDelayTicks > 0) windChargeBumpDelayTicks--;
+            if (windChargeBumpFoodReturnTicks > 0) windChargeBumpFoodReturnTicks--;
+            if (maceModeTicksRemaining > 0) maceModeTicksRemaining--;
+            if (manualSpearHoldTicks > 0) manualSpearHoldTicks--;
+            if (manualActionIndex < manualActionCommands.size() || pendingManualAction != null) {
+                tickManualAction(client, bot);
                 return;
             }
-
-            // A queued crit jump cannot interrupt a special item/escape sequence.
-            if (!isSpecialActionLocked()) tickQueuedCritJump(client, bot);
-
-            boolean botTouchingCobweb = isEntityTouchingAnyCobweb(client.level, bot);
-            Player opponent = findLockedOpponent(client, bot);
-            if (getRecentAttackers(client, bot).size() >= 2) {
-                // In a 2v1, keep pressure on the weakest-armored attacker instead of strafing around.
-                strafeTicksRemaining = 0; strafeSideDir = null;
-                windChargeStrafeTicks = 0; windChargeStrafeDir = null;
-                randomWasdTicksRemaining = 0; randomWasdDir = null;
-                anklesTicksRemaining = 0; anklesMoveDir = null;
-            }
-
-            // The server may start a normal heal using authoritative hunger before this client tick.
-            // Detect the server-selected food so BotRinex also suppresses weapon swaps and backs away.
-            boolean serverStartedNormalHeal = opponent != null && opponent.isAlive()
-                && bot.getHealth() <= bot.getMaxHealth() * 0.25F
-                && opponent.getHealth() > bot.getHealth();
-            boolean serverStartedUniversalHeal = opponent != null && opponent.isAlive()
-                && bot.getHealth() <= 9.0F && opponent.getHealth() > bot.getHealth()
-                && bot.distanceTo(opponent) >= 5.0 && bot.distanceTo(opponent) <= 15.0
-                && !(bot.distanceTo(opponent) <= 8.0
-                    && isEntityTouchingAnyCobweb(client.level, opponent));
-            if (customHealMode == CustomHealMode.NONE && isMainHandFood(bot)
-                && (serverStartedNormalHeal || serverStartedUniversalHeal)) {
-                customHealMode = CustomHealMode.NORMAL;
-                customHealOpponentUuid = opponent.getUUID();
-                customHealTicks = 32;
-                customHealStartedUse = true;
-                customHealSecondEatAllowed = serverStartedNormalHeal && bot.distanceTo(opponent) >= 5.0;
-                customHealSecondEatUsed = false;
-                requestActionPriority(client);
-                if (serverStartedNormalHeal) sendCommand(client, "player " + botName + " move backward");
-            }
-
-            boolean mainHandFoodNow = isMainHandFood(bot);
-            if (mainHandFoodNow) {
-                mainHandFoodHoldTicks = Math.min(2, mainHandFoodHoldTicks + 1);
-            } else {
-                mainHandFoodHoldTicks = 0;
-                freshFoodTriggerPending = false;
-                freshFoodTriggerExpiryTicks = 0;
-            }
-            // Trigger from a stable two-tick food hold, even if the bot was already holding food
-            // when its controller started tracking it.
-            if (mainHandFoodHoldTicks >= 2 && freshFoodActionCooldownTicks <= 0
-                && !freshFoodTriggerPending) {
-                freshFoodTriggerPending = true;
-                freshFoodTriggerExpiryTicks = 2;
-            }
-            wasMainHandFoodEquipped = mainHandFoodNow;
-            if (freshFoodTriggerExpiryTicks > 0) freshFoodTriggerExpiryTicks--;
-            updateOpponentChaseTriggers(bot, opponent, botTouchingCobweb);
-            boolean botTookDamage = bot.hurtTime > 0 || (prevBotHealth >= 0 && bot.getHealth() < prevBotHealth - 0.01F);
-            prevBotHealth = bot.getHealth();
-
-            // Give a newly eligible heal priority over queued combat actions. The old order
-            // returned from tickManualAction first, starving healing whenever an action queue
-            // was active; it also made food selection/equip never happen in those moments.
-            if (customHealCooldownTicks > 0) customHealCooldownTicks--;
-            if (windHealCooldownTicks > 0) windHealCooldownTicks--;
-            if (opponent != null && opponent.isAlive() && isHoldingFood(opponent)) {
-                opponentFoodHoldTicks = Math.min(200, opponentFoodHoldTicks + 1);
-            } else {
-                opponentFoodHoldTicks = 0;
-            }
-            boolean healingSequenceAlreadyActive = customHealMode != CustomHealMode.NONE
-                || pendingWindHealTicks >= 0 || knockbackWebDelayTicks > 0;
-            if (!healingSequenceAlreadyActive
-                && tickCustomHealing(client, bot, opponent, botTouchingCobweb)) return;
-
-            boolean manualActionRunning = tickManualAction(client, bot, opponent);
-            syncActionPriorityTag(client);
-            if (manualActionRunning) return;
-
-            if (healingSequenceAlreadyActive
-                && tickCustomHealing(client, bot, opponent, botTouchingCobweb)) return;
-
-            if (tickCobwebMaceMode(client, bot, opponent)) return;
-
-            // A running special sequence owns the bot for this entire tick. Only advance
-            // that sequence; do not run any automatic combat utility/equipment behavior.
-            if (actionPriorityTagActive || isSpecialActionLocked()) {
-                tickLowHealthEscape(client, bot);
-                tickWindChargeBump(client, bot);
-                tickPreGap(client, bot);
-                tickWindChargeAndSpearTechs(client, bot, botTouchingCobweb);
-                tickPostWindChargeSpear(client, bot, botTouchingCobweb);
-                if (pearlAggroEnabled) handlePearlAggro(client, bot, opponent);
-                syncActionPriorityTag(client);
-                return;
-            }
-
-            if (tickFoodTechRepeat(client, bot, botTouchingCobweb)) return;
-            if (tickMaceMirrorAndHealthLeadChase(client, bot, opponent, botTouchingCobweb)) return;
-
-            if (shouldUseStraightPursuit(bot, opponent) || isSpecialActionLocked()) {
-                if (blockClimbStep > 0) {
-                    restoreBlockClimbInventory(client);
-                    blockClimbStep = 0;
-                    blockClimbDelay = -1;
-                    blockClimbSlot = -1;
-                    blockClimbCooldownTicks = 0;
-                }
-            } else {
-                tickBlockClimb(client, bot, opponent);
-            }
-            if (!isSpecialActionLocked()) {
-                tickShieldPunish(client, bot, opponent, botTookDamage);
-                tickShieldBreakStun(client, bot, opponent);
-                tickCritOpening(client, bot, opponent);
-            }
-
-            // Never spam sword while touching cobweb
-            if (botTouchingCobweb) {
-                // Deliberately avoid Carpet's toggled attack command; it can leave the fake player unable to attack.
-            }
-
-            // Fast spear attack speed while holding a spear; reset when not holding a spear
-            syncSpearAttackSpeedAttribute(client, bot);
-
-            // Eating illusion sound cycle whenever bot holds food
-            tickFoodEatingSoundIllusion(client, bot);
-
-            tickWindChargeAndSpearTechs(client, bot, botTouchingCobweb);
-            tickLowHealthEscape(client, bot);
-            tickWindChargeBump(client, bot);
-            tickPreGap(client, bot);
-            tickNewCombatTriggers(client, bot, opponent, botTouchingCobweb);
-            if (actionPriorityTagActive) return;
-
-            if (windChargeTechStep == 0 && spearTechStep == 0
-                && true && elytraRetreatStep == 0) {
-                handleHoldingGappleTechs(client, bot);
-                if (actionPriorityTagActive) return;
-            }
-            tickQueuedSpearChases(client, bot, opponent, botTouchingCobweb);
-            if (actionPriorityTagActive) return;
-            tickPostWindChargeSpear(client, bot, botTouchingCobweb);
-            if (actionPriorityTagActive) return;
-
-            handleAutomaticFoodBuffs(client, bot);
-            scanBotInventoryCobwebs(bot);
-            trackAggressivePlayers(client, bot);
-            trackOpponentWindCharges(client, bot, opponent);
-            if (actionPriorityTagActive) return;
-            trackOpponentCobwebPlacements(client, opponent);
-
-            boolean oppTookDamage = false;
-            if (opponent != null && opponent.isAlive()) {
-                oppTookDamage = opponent.hurtTime > 0 || (prevOpponentHealth >= 0 && opponent.getHealth() < prevOpponentHealth - 0.01F);
-                prevOpponentHealth = opponent.getHealth();
-            } else {
-                prevOpponentHealth = -1.0F;
-            }
-
-            boolean isBotFalling = !bot.onGround() && bot.getDeltaMovement().y < -0.04;
-            boolean oppTouchingCobweb = opponent != null && opponent.isAlive() && isEntityTouchingAnyCobweb(client.level, opponent);
-            boolean oppHeadWebbed = opponent != null && opponent.isAlive() && isOpponentHeadWebbed(client.level, opponent);
-            if (opponent != null && opponent.isAlive()) {
-                tryHeadwebPressurePlateTrap(client, bot, opponent);
-                tickPressurePlateAimAndSneak(client, bot, opponent);
-            }
-            if (!headwebAimTagInitialized || oppHeadWebbed != wasOpponentHeadWebbedForAim) {
-                sendCommand(client, "tag " + botName + " " + (oppHeadWebbed ? "add" : "remove")
-                    + " botrinex_target_headwebbed");
-                wasOpponentHeadWebbedForAim = oppHeadWebbed;
-                headwebAimTagInitialized = true;
-            }
-            tickSpecialCobwebs(client, bot, opponent, botTouchingCobweb);
-
-            // Counter-web / windcharge in cobweb (no water-bucket head-water escape)
-            tickCobwebCounterWithoutWater(client, bot, opponent, botTouchingCobweb);
-            if (actionPriorityTagActive) return;
-            tickPendingCounterCob(client, bot, opponent);
-            if (actionPriorityTagActive) return;
-            tickPendingWindCharge(client, bot, botTouchingCobweb);
-            if (actionPriorityTagActive) return;
-
-            // PearlAggro tick & thrown pearl tracking
-            if (pearlAggroEnabled) {
-                handlePearlAggro(client, bot, opponent);
-                if (actionPriorityTagActive) return;
-            } else {
-                botPearlInFlight = false;
-                botPearlFlightTicks = 0;
-                botPearlJumpedOnLanding = false;
-            }
-
-            tickOffensiveWindCharges(client, bot, opponent, oppTouchingCobweb);
-            if (actionPriorityTagActive) return;
-            tickHelmetBrokenCombat(client, bot, opponent);
-            if (actionPriorityTagActive) return;
-
-            // Delayed hitweb (3-6 ticks after hit)
-            if (pendingHitwebTicks > 0) {
-                pendingHitwebTicks--;
-                if (pendingHitwebTicks == 0) {
-                    pendingHitwebTicks = -1;
-                    if (true && cobwebEnabled && getEffectiveCobwebCount(bot) > 0
-                        && opponent != null && opponent.isAlive() && isInCobwebRange(bot, opponent)) {
-                        BlockPos targetPos = getBehindOpponentLandingPos(opponent, pendingHitwebBehindDown);
-                        executeCob(client, bot, opponent, targetPos, CobwebType.HITWEB);
-                    }
-                }
-            }
-
-            // Spacing cobweb delay: 3 ticks after bot gets hit under heavy low-HP trade
-            if (cobwebDelayTicks > 0) {
-                cobwebDelayTicks--;
-                if (cobwebDelayTicks == 0) {
-                    executeCobwebAndGappleRetreat(client, bot, opponent);
-                }
-            }
-
-            // Gapple retreat timer
-            if (spacingRetreatingWithGapple) {
-                gappleRetreatTicks--;
-                boolean stillHoldingGapple = isHoldingGoldenApple(bot);
-                if (!stillHoldingGapple || gappleRetreatTicks <= 0 || bot.getHealth() >= bot.getMaxHealth() - 0.5F) {
-                    spacingRetreatingWithGapple = false;
-                    gappleRetreatTicks = 0;
-                }
-            }
-
-
-            if (headWebbingEnabled && oppTookDamage
-                && headWebbingCooldownRemaining <= 0 && cobwebCooldownTicks <= 0
-                && opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 4.0
-                && !isHoldingFood(bot) && getEffectiveCobwebCount(bot) > 0
-                && RANDOM.nextFloat() < 0.35F) {
-                tryHeadWebbing(client, bot, opponent);
-            }
-
-            if (opponent != null && opponent.isAlive()
-                && closeCobwebCooldownTicks <= 0 && getEffectiveCobwebCount(bot) > 0) {
-                double dist = bot.distanceTo(opponent);
-                if (opponent.getHealth() <= 10.0F && dist >= 1.5 && dist <= 4.5) {
-                    closeCobwebCooldownTicks = 20;
-                    if (RANDOM.nextFloat() < 0.85F) tryPlaceLowHpInsideCobweb(client, bot, opponent);
-                }
-            }
-
-            // Close-range (2-4 blocks) opponent on cobweb -> 30% chance to cobweb opp without overwriting existing cobweb
-            if (opponent != null && opponent.isAlive() && oppTouchingCobweb && closeCobwebCooldownTicks <= 0 && getEffectiveCobwebCount(bot) > 0) {
-                double dist = bot.distanceTo(opponent);
-                if (dist >= 2.0 && dist <= 4.0) {
-                    closeCobwebCooldownTicks = 20;
-                    if (RANDOM.nextFloat() < 0.30F) {
-                        tryPlaceOpponentCobwebWithoutOverwrite(client, bot, opponent);
-                    }
-                }
-            }
-
-            // Hitselect logic (no sword spam in cobwebs)
-    
-            // Jumpcopy logic
-            if (jumpCopyEnabled && opponent != null && opponent.isAlive()) {
-                if (!opponent.onGround() && bot.distanceTo(opponent) <= 2.3) {
-                    sendCommand(client, "player " + botName + " jump once");
-                }
-            }
-
-            // Controlled idle opponent jump
-            handleIdleOpponentJump(client, bot, opponent);
-
-            // Spin around opponent (no jump continuous)
-            {
-                handleSpinAroundOpponent(client, bot, opponent);
-            }
-
-            // Step backward if surrounded by cobwebs until not surrounded
-            {
-                handleSurroundBackwardStep(client, bot);
-            }
-
-            // Upgraded aggro
-            {
-                if (aggroEnabled) {
-                    handleUpgradedAggro(client, bot, opponent, oppTouchingCobweb);
-                } else if (aggroActiveTicks > 0) {
-                    stopAggroMovement(client);
-                }
-            }
-
-            // Dodgeweb setting
-            if (dodgeWebEnabled) {
-                handleDodgeWeb(client, bot, botTookDamage);
-            }
-
-            // Ankles / jukes + random WASD movement
-            if (anklesEnabled) {
-                handleAnklesAndJukes(client, bot, opponent, botTookDamage);
-            }
-            {
-                handleRandomWasdMovement(client, bot);
-            }
-
-            // Jumpreset
-            if (jumpResetEnabled) {
-                float chance = bot.getHealth() <= 5.0F ? 0.50F : 0.60F;
-                if (botTookDamage && pendingJumpResetTicks < 0 && RANDOM.nextFloat() < chance) {
-                    pendingJumpResetTicks = randomRange(1, 3);
-                }
-                if (pendingJumpResetTicks > 0) {
-                    pendingJumpResetTicks--;
-                    if (pendingJumpResetTicks == 0) {
-                        sendCommand(client, "player " + botName + " jump once");
-                    }
-                }
-            } else {
-                pendingJumpResetTicks = -1;
-            }
-
-            // Shielding & use actions: never shield a webbed, eating, or fleeing opponent.
-            if (opponent != null && opponent.isAlive()
-                && (oppTouchingCobweb || isHoldingFood(opponent) || isOpponentRunningAway(opponent, bot))) {
-                if (botForcedShieldActive || bot.isBlocking()) {
-                    stopBotForcedShield(client);
-                    sendCommand(client, "player " + botName + " stop");
-                }
-            } else {
-                handleBotShieldingLogic(client, bot, opponent, botTookDamage);
-            }
-
-            // Detect opponent jumping toward bot for predicted jump cobweb
-            if (cobwebEnabled && getEffectiveCobwebCount(bot) > 0 && opponent != null && opponent.isAlive()) {
-                if (opponent.onGround()) {
-                    predictWebAttemptedThisJump = false;
-                    healWebAttemptedThisJump = false;
-                }
-                prevOpponentOnGround = opponent.onGround();
-                double predictDistance = bot.distanceTo(opponent);
-                if (!predictWebAttemptedThisJump && !opponent.onGround() && opponent.getDeltaMovement().y < -0.12
-                    && predictDistance >= 2.4 && predictDistance <= 4.0 && cobwebCooldownTicks <= 0) {
-                    predictWebAttemptedThisJump = true;
-                    if (RANDOM.nextFloat() < 0.25F) {
-                        Vec3 velocity = opponent.getDeltaMovement();
-                        BlockPos landingPos = BlockPos.containing(opponent.getX() + velocity.x * 2.0,
-                            opponent.getY() + velocity.y * 2.0, opponent.getZ() + velocity.z * 2.0);
-                        if (client.level.getBlockState(landingPos.below()).isAir()) landingPos = opponent.blockPosition();
-                        executeCob(client, bot, opponent, landingPos, CobwebType.PREDICT_JUMP);
-                    }
-                }
-                boolean opponentPressuring = opponent.swinging || opponent.isSprinting()
-                    || opponent.hurtTime > 0 || bot.hurtTime > 0
-                    || aggressiveOpponents.contains(opponent.getUUID());
-                if (!healWebAttemptedThisJump && isBotEatingOrHealing(bot) && opponentPressuring && !opponent.onGround()
-                    && predictDistance >= 1.0 && predictDistance <= 4.0) {
-                    healWebAttemptedThisJump = true;
-                    if (RANDOM.nextFloat() < 0.35F)
-                        executeCob(client, bot, opponent, opponent.blockPosition(), CobwebType.HEALWEB);
-                }
-                handleOpponentOnCobwebState(client, bot, opponent);
-            } else if (opponent != null && opponent.isAlive()) {
-                prevOpponentOnGround = opponent.onGround();
-                handleOpponentOnCobwebState(client, bot, opponent);
-            }
-
-            // Detect bot landing a hit on locked opponent (never while touching cobweb)
-            Player hitOpponent = detectBotHitOpponent(client, bot, opponent, botTouchingCobweb);
-            if (hitOpponent != null) {
-                lockedOpponentUuid = hitOpponent.getUUID();
-                opponent = hitOpponent;
-                onBotHitOpponent(client, bot, hitOpponent, botTouchingCobweb);
-                if (actionPriorityTagActive) return;
-            }
-
-            // Spacing trigger on low-HP hit (gapple retreat only)
-            if (spacingEnabled && botTookDamage && cobwebDelayTicks < 0 && !spacingRetreatingWithGapple && spacingCooldownRemaining <= 0) {
-                if (opponent != null && opponent.isAlive() && isInCobwebRange(bot, opponent) && bot.getHealth() <= 8.0F && opponent.getHealth() > bot.getHealth()) {
-                    if (getEffectiveCobwebCount(bot) > 0 && canUseCobwebByConservation(bot, CobwebType.SPACING_LOW_HP)) {
-                        cobwebDelayTicks = 3;
-                        spacingCooldownRemaining = SPACING_COOLDOWN_TICKS;
-                    }
-                }
-            }
-
-            // In a 2v1, occasionally tag the other attacker for knockback while keeping
-            // the weakest-armored attacker as the main target.
-            tickSecondaryThreatKnockback(client, bot, opponent);
-
-            // Single movement arbiter for this tick (no overlapping move / stop fights)
-            arbitrateMovementForTick(client, bot, opponent, oppTouchingCobweb);
+            runBotAI(client, bot);
     }
 
 
