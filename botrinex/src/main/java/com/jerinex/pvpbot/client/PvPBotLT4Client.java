@@ -961,7 +961,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     .then(ClientCommandManager.literal("settings")
                         .then(toggleBranch("movementfix", val -> setSettingByName("movementfix", val, Minecraft.getInstance())))
                         .then(toggleBranch("strafe", val -> setSettingByName("strafe", val, Minecraft.getInstance())))
-                        .then(toggleBranch("crit", val -> setSettingByName("crit", val, Minecraft.getInstance())))
                         .then(toggleBranch("spacing", val -> setSettingByName("spacing", val, Minecraft.getInstance())))
                         .then(toggleBranch("stun", val -> setSettingByName("stun", val, Minecraft.getInstance())))
                         .then(toggleBranch("aggressive", val -> setSettingByName("aggressive", val, Minecraft.getInstance())))
@@ -6236,25 +6235,45 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Minecraft client, Player bot, Player opponent,
         boolean botTouchingCobweb, boolean opponentTouchingCobweb
     ) {
-        if (!aggressiveEnabled || opponent == null || !opponent.isAlive()
-            || botTouchingCobweb || opponentTouchingCobweb || isSpecialActionLocked()) {
+        if (!aggressiveEnabled || opponent == null || !opponent.isAlive() || isSpecialActionLocked()) {
             aggressiveAirComboHits = 0;
             lastAggressiveHurtTime = bot.hurtTime;
             return;
         }
+
+        // Never attempt jump chains while the bot itself is webbed.
+        if (botTouchingCobweb) {
+            aggressiveJumpStopTicks = Math.max(aggressiveJumpStopTicks, randomRange(30, 55));
+            aggressiveAirComboHits = 0;
+            lastAggressiveHurtTime = bot.hurtTime;
+            return;
+        }
+
         if (bot.onGround()) aggressiveAirComboHits = 0;
         else if (bot.hurtTime > 0 && lastAggressiveHurtTime == 0) aggressiveAirComboHits++;
         lastAggressiveHurtTime = bot.hurtTime;
 
+        // Stop repeated jump attempts after 2-3 separate hits while airborne.
         if (aggressiveAirComboHits >= 2 + RANDOM.nextInt(2)) {
             aggressiveJumpStopTicks = randomRange(30, 55);
             aggressiveAirComboHits = 0;
         }
         if (aggressiveJumpStopTicks > 0 || !bot.onGround() || aggroJumpCooldownTicks > 0) return;
 
-        boolean lowOpponent = opponent.getHealth() <= 12.0F;
-        boolean occasionalChain = RANDOM.nextFloat() < 0.035F;
-        if ((lowOpponent && RANDOM.nextFloat() < 0.18F) || occasionalChain) {
+        boolean opponentLowHealth = opponent.getHealth() <= 12.0F; // six hearts
+        boolean opponentWebbedOrEating = opponentTouchingCobweb || isHoldingFood(opponent);
+
+        // BotRinex-only critical preference: prioritize trapped/eating targets,
+        // often try a falling hit against low-health targets, and occasionally
+        // quick-drop against a healthy target to vary the rhythm.
+        boolean criticalJump = criticalsPreferenceEnabled
+            && (opponentWebbedOrEating
+                || (opponentLowHealth && RANDOM.nextFloat() < 0.45F)
+                || RANDOM.nextFloat() < 0.035F);
+
+        // Aggressive pressure jumps are independent of the critical preference.
+        boolean aggressivePressureJump = opponentLowHealth && RANDOM.nextFloat() < 0.18F;
+        if (criticalJump || aggressivePressureJump) {
             sendCommand(client, "player " + botName + " jump once");
             aggroJumpCooldownTicks = randomRange(3, 6);
         }
