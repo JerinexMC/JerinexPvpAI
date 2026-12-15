@@ -107,6 +107,7 @@ public class BotCombat {
         public PlayerEntity shieldBreakTarget = null;
         public long shieldBreakStartedAt = 0L;
         public int critFallTicks = 0;
+        public boolean criticalAttackUsedThisFall = false;
         public int hitSelectDelayTicks = 0;
         public int strafeCooldown = 0;
         public int strafeDir = 1;
@@ -1102,7 +1103,41 @@ public class BotCombat {
         if (state.isDrawingBow) {
             stopUsingBow(bot, state);
         }
-        
+
+        // Critical-only mode owns the entire melee attack decision. It deliberately
+        // bypasses the legacy attackCooldown / auto-hit / carpet path, which otherwise
+        // delays or competes with a falling critical.
+        if (settings.isCriticalsEnabled()) {
+            state.critPriorityChosen = false;
+            state.critPriorityForAttack = false;
+            state.critFallTicks = 0;
+
+            // A new fall is available only after the bot has landed.
+            if (bot.isOnGround() || bot.getVelocity().y >= 0.0) {
+                state.criticalAttackUsedThisFall = false;
+            }
+
+            boolean validCriticalFall = !bot.isOnGround()
+                && bot.getVelocity().y < -0.05
+                && bot.fallDistance > 0.0f
+                && !bot.isTouchingWater()
+                && !bot.isSubmergedInWater()
+                && !touchingCobweb(bot)
+                && !bot.hasVehicle();
+
+            if (validCriticalFall && !state.criticalAttackUsedThisFall
+                && bot.getAttackCooldownProgress(0.5f) >= 0.85f
+                && bot.canSee(target)) {
+                if (bot.isSprinting()) bot.setSprinting(false);
+                // Mark before invoking attack so another tick cannot duplicate it.
+                state.criticalAttackUsedThisFall = true;
+                attack(bot, target);
+            }
+            return;
+        }
+
+        state.criticalAttackUsedThisFall = false;
+
         double meleeRange = settings.getMeleeRange();
 
         // Automatic cobweb placement is disabled; the separate /bot cobweb command is untouched.
