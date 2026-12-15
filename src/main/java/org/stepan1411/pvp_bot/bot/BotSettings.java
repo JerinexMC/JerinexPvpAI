@@ -23,7 +23,6 @@ public class BotSettings {
     private double dropDistance = 3.0;
     private int checkInterval = 20;
     private boolean combatEnabled = true;
-    private boolean aggressiveEnabled = true;
     private boolean revengeEnabled = true;
     private boolean autoTargetEnabled = false;
     private boolean targetPlayers = true;
@@ -151,7 +150,6 @@ public class BotSettings {
     public int getCheckInterval() { return checkInterval; }
     
     public boolean isCombatEnabled() { return combatEnabled; }
-    public boolean isAggressiveEnabled() { return aggressiveEnabled; }
     public boolean isRevengeEnabled() { return revengeEnabled; }
     public boolean isAutoTargetEnabled() { return autoTargetEnabled; }
     public boolean isTargetPlayers() { return targetPlayers; }
@@ -250,7 +248,6 @@ public class BotSettings {
     }
     
     public void setCombatEnabled(boolean value) { this.combatEnabled = value; save(); }
-    public void setAggressiveEnabled(boolean value) { this.aggressiveEnabled = value; save(); }
     public void setRealisticAimPlusEnabled(boolean value) { this.realisticAimPlusEnabled = value; save(); }
     public void setRevengeEnabled(boolean value) { this.revengeEnabled = value; save(); }
     public void setAutoTargetEnabled(boolean value) { this.autoTargetEnabled = value; save(); }
@@ -345,7 +342,7 @@ public class BotSettings {
         this.criticalHealthPercent = Math.max(0.05, Math.min(0.5, value)); 
         save(); 
     }
-    public void setBhopEnabled(boolean value) { this.bhopEnabled = value; save(); }
+    public void setBhopEnabled(boolean value) { this.bhopEnabled = false; save(); }
     public void setIdleWanderEnabled(boolean value) { this.idleWanderEnabled = value; save(); }
     public void setIdleWanderRadius(double value) { 
         this.idleWanderRadius = Math.max(3.0, Math.min(50.0, value)); 
