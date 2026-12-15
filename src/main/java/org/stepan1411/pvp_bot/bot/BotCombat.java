@@ -1131,7 +1131,6 @@ public class BotCombat {
                     pursuitSpeed,
                     0.0f
                 );
-            }
         } else if (distance < 1.5) {
             // Stay in the fight at point-blank range; use a lateral correction,
             // not a backward retreat that gives the opponent free space.
