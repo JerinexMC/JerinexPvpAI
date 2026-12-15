@@ -2594,7 +2594,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (!isSpecialActionLocked()) {
                 tickShieldPunish(client, bot, opponent, botTookDamage);
                 tickShieldBreakStun(client, bot, opponent);
-                tickAggressiveCombat(client, bot, opponent, botTouchingCobweb, oppTouchingCobweb);
+                tickAggressiveCombat(client, bot, opponent, botTouchingCobweb,
+                    opponent != null && opponent.isAlive() && isEntityTouchingAnyCobweb(client.level, opponent));
             }
 
             // Never spam sword while touching cobweb
