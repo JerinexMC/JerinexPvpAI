@@ -720,6 +720,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             case "stun" -> stunEnabled = val;
             case "aggressive" -> {
                 aggressiveEnabled = val;
+                sendCommand(client, "pvpbot settings aggressive " + val);
                 if (!val) {
                     stopAggroMovement(client);
                 }
