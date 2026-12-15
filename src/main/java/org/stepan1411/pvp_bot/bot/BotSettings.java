@@ -39,13 +39,8 @@ public class BotSettings {
     private int firstEncounterDelayMaxTicks = 7;
     private int encounterResetTicks = 120;
     private double moveSpeed = 1.0;
-    private boolean criticalsEnabled = false;
-    private boolean prioritizeCritEnabled = false;
-    private int prioritizeCritChance = 100;
     private int backstabChance = 20;
     private int backstabCooldownTicks = 160;
-    private boolean pCritEnabled = false;
-    private int criticalFallTicks = 2;
     private int bowMinDrawTime = 40;
     private boolean rangedEnabled = true;
     private boolean maceEnabled = true;
@@ -131,13 +126,7 @@ public class BotSettings {
         // Aggressive melee is the intended default: old saved configs may have
         // retreatEnabled=true, so migrate that behavior off on every load.
         INSTANCE.retreatEnabled = false;
-        INSTANCE.criticalsEnabled = false;
-        INSTANCE.prioritizeCritEnabled = false;
-        INSTANCE.pCritEnabled = false;
         INSTANCE.bhopEnabled = false;
-        if (INSTANCE.criticalFallTicks > 3) {
-            INSTANCE.criticalFallTicks = 2;
-        }
         save();
     }
 
@@ -177,13 +166,8 @@ public class BotSettings {
     public int getFirstEncounterDelayMaxTicks() { return firstEncounterDelayMaxTicks; }
     public int getEncounterResetTicks() { return encounterResetTicks; }
     public double getMoveSpeed() { return moveSpeed; }
-    public boolean isCriticalsEnabled() { return criticalsEnabled; }
-    public boolean isPrioritizeCritEnabled() { return prioritizeCritEnabled; }
-    public int getPrioritizeCritChance() { return prioritizeCritChance; }
     public int getBackstabChance() { return backstabChance; }
     public int getBackstabCooldownTicks() { return backstabCooldownTicks; }
-    public boolean isPCritEnabled() { return pCritEnabled; }
-    public int getCriticalFallTicks() { return criticalFallTicks; }
     public int getBowMinDrawTime() { return bowMinDrawTime; }
     public boolean isRangedEnabled() { return rangedEnabled; }
     public boolean isMaceEnabled() { return maceEnabled; }
@@ -302,19 +286,11 @@ public class BotSettings {
     public void setFirstEncounterDelayMinTicks(int value) { this.firstEncounterDelayMinTicks = Math.max(0, Math.min(40, value)); if (firstEncounterDelayMaxTicks < firstEncounterDelayMinTicks) firstEncounterDelayMaxTicks = firstEncounterDelayMinTicks; save(); }
     public void setFirstEncounterDelayMaxTicks(int value) { this.firstEncounterDelayMaxTicks = Math.max(firstEncounterDelayMinTicks, Math.min(40, value)); save(); }
     public void setEncounterResetTicks(int value) { this.encounterResetTicks = Math.max(20, Math.min(1200, value)); save(); }
-    public void setPrioritizeCritEnabled(boolean value) { this.prioritizeCritEnabled = value; save(); }
-    public void setPrioritizeCritChance(int value) { this.prioritizeCritChance = Math.max(0, Math.min(100, value)); save(); }
     public void setBackstabChance(int value) { this.backstabChance = Math.max(0, Math.min(100, value)); save(); }
     public void setBackstabCooldownTicks(int value) { this.backstabCooldownTicks = Math.max(20, Math.min(1200, value)); save(); }
     public void setMoveSpeed(double value) { 
         this.moveSpeed = Math.max(0.1, Math.min(2.0, value)); 
         save(); 
-    }
-    public void setCriticalsEnabled(boolean value) { this.criticalsEnabled = value; save(); }
-    public void setPCritEnabled(boolean value) { this.pCritEnabled = value; save(); }
-    public void setCriticalFallTicks(int value) {
-        this.criticalFallTicks = Math.max(1, Math.min(10, value));
-        save();
     }
     public void setBowMinDrawTime(int value) { 
         this.bowMinDrawTime = Math.max(5, Math.min(100, value)); 
