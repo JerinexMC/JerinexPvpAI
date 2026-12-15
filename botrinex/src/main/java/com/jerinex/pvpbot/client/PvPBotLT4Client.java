@@ -676,7 +676,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         map.put("spacing", spacingEnabled);
         map.put("stun", stunEnabled);
         map.put("aggressive", aggressiveEnabled);
-        map.put("criticals", criticalsPreferenceEnabled);
         map.put("cobweb", cobwebEnabled);
         map.put("jumpreset", jumpResetEnabled);
         map.put("dodgeweb", dodgeWebEnabled);
@@ -707,7 +706,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     cancelStrafe(client);
                 }
             }
-            case "criticals" -> criticalsPreferenceEnabled = val;
             case "spacing" -> {
                 spacingEnabled = val;
                 if (!val && spacingRetreatingWithGapple) {
@@ -718,7 +716,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             case "stun" -> stunEnabled = val;
             case "aggressive" -> {
                 aggressiveEnabled = val;
-                sendCommand(client, "pvpbot settings aggressive " + val);
                 if (!val) {
                     stopAggroMovement(client);
                 }
@@ -875,7 +872,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
             );
             dispatcher.register(
                 ClientCommandManager.literal("botrinex")
-                    .then(ClientCommandManager.literal("gui")
+                    .then(toggleBranch("criticals", val -> {
+                criticalsPreferenceEnabled = val;
+                Minecraft mc = Minecraft.getInstance();
+                if (mc.player != null) mc.player.displayClientMessage(
+                    Component.literal("§8[§bBotRinex§8] §7Criticals: " + (val ? "§aON" : "§cOFF")), false);
+            }))
+            .then(ClientCommandManager.literal("gui")
                         .executes(ctx -> {
                             Minecraft mc = Minecraft.getInstance();
                             mc.execute(() -> mc.setScreen(new BotSettingsScreen()));
@@ -963,7 +966,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                         .then(toggleBranch("spacing", val -> setSettingByName("spacing", val, Minecraft.getInstance())))
                         .then(toggleBranch("stun", val -> setSettingByName("stun", val, Minecraft.getInstance())))
                         .then(toggleBranch("aggressive", val -> setSettingByName("aggressive", val, Minecraft.getInstance())))
-                        .then(toggleBranch("criticals", val -> setSettingByName("criticals", val, Minecraft.getInstance())))
                         .then(toggleBranch("cobweb", val -> setSettingByName("cobweb", val, Minecraft.getInstance())))
                         .then(toggleBranch("jumpreset", val -> setSettingByName("jumpreset", val, Minecraft.getInstance())))
                         .then(toggleBranch("dodgeweb", val -> setSettingByName("dodgeweb", val, Minecraft.getInstance())))
@@ -5637,24 +5639,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
         return hitTarget;
     }
-    private boolean isStepanAggressiveEnabled() {
-        try {
-            Class<?> settingsClass = Class.forName("org.stepan1411.pvp_bot.bot.BotSettings");
-            Object settings = settingsClass.getMethod("get").invoke(null);
-            return Boolean.TRUE.equals(settingsClass.getMethod("isAggressiveEnabled").invoke(settings));
-        } catch (ReflectiveOperationException | LinkageError ignored) {
-            // Keep BotRinex usable if the optional PvPBot settings class is unavailable.
-            return true;
-        }
-    }
-
     private void tickQueuedCritJump(Minecraft client, Player bot) {
         if (!pendingCritJumpAfterLanding) {
             pendingCritJumpSawAirborne = false;
             return;
         }
 
-        if (!criticalsPreferenceEnabled || !isStepanAggressiveEnabled() || client.level == null
+        if (!criticalsPreferenceEnabled || !aggressiveEnabled || client.level == null
             || isEntityTouchingAnyCobweb(client.level, bot)) {
             pendingCritJumpAfterLanding = false;
             pendingCritJumpSawAirborne = false;
@@ -6247,7 +6238,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Minecraft client, Player bot, Player opponent,
         boolean botTouchingCobweb, boolean opponentTouchingCobweb
     ) {
-        boolean pvpBotAggressive = isStepanAggressiveEnabled();
+        boolean pvpBotAggressive = aggressiveEnabled;
         if ((!aggressiveEnabled && !(criticalsPreferenceEnabled && pvpBotAggressive))
             || opponent == null || !opponent.isAlive() || isSpecialActionLocked()) {
             aggressiveAirComboHits = 0;
@@ -6280,7 +6271,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // BotRinex-only critical preference: prioritize trapped/eating targets,
         // often try a falling hit against low-health targets, and occasionally
         // quick-drop against a healthy target to vary the rhythm.
-        boolean criticalJump = criticalsPreferenceEnabled && pvpBotAggressive
+        boolean criticalJump = criticalsPreferenceEnabled && aggressiveEnabled
             && (opponentWebbedOrEating
                 || (opponentLowHealth && RANDOM.nextFloat() < 0.45F)
                 || RANDOM.nextFloat() < 0.035F);
