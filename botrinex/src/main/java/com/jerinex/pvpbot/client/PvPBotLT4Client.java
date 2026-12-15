@@ -5753,8 +5753,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         // Queue the jump for this bot. It fires only after the bot next lands on the ground.
-        boolean confirmedCritFall = !bot.onGround() && bot.getDeltaMovement().y < -0.01;
-        if (isStepanCriticalsEnabled() && confirmedCritFall) {
+        boolean confirmedCritHit = !bot.onGround()
+            && bot.getDeltaMovement().y < -0.01
+            && bot.fallDistance > 0.0F
+            && !bot.isSprinting()
+            && !bot.isTouchingWater()
+            && !bot.isSubmergedInWater();
+        if (isStepanCriticalsEnabled() && confirmedCritHit) {
             pendingCritJumpAfterLanding = true;
             pendingCritJumpSawAirborne = true;
         }
