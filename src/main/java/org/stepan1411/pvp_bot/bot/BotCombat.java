@@ -1101,7 +1101,9 @@ public class BotCombat {
         // Legacy Stepan crit-priority and p-crit behavior is intentionally disabled.
         // BotRinex owns the user-facing critical/aggressive verification controls.
 
-        double meleeRange = settings.getMeleeRange();
+        // Vanilla player reach is about three blocks; never issue melee attacks beyond it.
+        double meleeRange = Math.min(3.0, settings.getMeleeRange());
+        double pursuitSpeed = settings.isAggressiveEnabled() ? settings.getMoveSpeed() : settings.getMoveSpeed() * 0.85;
 
         // Automatic cobweb placement is disabled; the separate /bot cobweb command is untouched.
 
@@ -1111,7 +1113,7 @@ public class BotCombat {
                 BotNavigation.moveTowardCombat(
                     bot,
                     new Vec3d(target.getX(), target.getY(), target.getZ()),
-                    settings.getMoveSpeed() * 0.35,
+                    pursuitSpeed * 0.35,
                     0.0f
                 );
             } else if (distance < 1.0) {
@@ -1126,7 +1128,7 @@ public class BotCombat {
                 BotNavigation.moveTowardCombat(
                     bot,
                     new Vec3d(target.getX(), target.getY(), target.getZ()),
-                    settings.getMoveSpeed(),
+                    pursuitSpeed,
                     0.0f
                 );
             }
@@ -1267,7 +1269,8 @@ public class BotCombat {
 
             attackWithCarpet(bot, target, server);
 
-            int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
+            int baseCooldown = settings.isAggressiveEnabled() ? settings.getAttackCooldown() : Math.max(settings.getAttackCooldown(), 14);
+            int cooldown = lowHealth ? (int)(baseCooldown * 1.5) : baseCooldown;
             state.attackCooldown = cooldown;
         } else {
 
