@@ -7161,8 +7161,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         @Override
-        public boolean mouseClicked(double mouseX, double mouseY, int button) {
-            if (selectedCategory == null && button == 1) {
+        public boolean mouseClicked(MouseButtonEvent click, boolean doubleClick) {
+            double mouseX = click.x();
+            double mouseY = click.y();
+            if (selectedCategory == null && click.button() == 1) {
                 for (int i = 0; i < CATEGORY_NAMES.length; i++) {
                     int col = i % 3;
                     int row = i / 3;
@@ -7175,7 +7177,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     }
                 }
             }
-            return super.mouseClicked(mouseX, mouseY, button);
+            return super.mouseClicked(click, doubleClick);
         }
 
         private String settingLabel(String key, boolean enabled) {
