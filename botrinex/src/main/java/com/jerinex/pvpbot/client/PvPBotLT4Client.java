@@ -344,7 +344,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean healWebAttemptedThisJump= false;
     private boolean predictWebAttemptedThisJump= false;
     private boolean pendingCritJumpAfterLanding= false;
-    private boolean pendingCritJumpSawAirborne= false;
     private int pendingCritJumpDelayTicks = -1;
     private int blockClimbCooldownTicks= 0;
     private int blockClimbStep= 0;
@@ -633,7 +632,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         healWebAttemptedThisJump = false;
         predictWebAttemptedThisJump = false;
         pendingCritJumpAfterLanding = false;
-        pendingCritJumpSawAirborne = false;
         blockClimbCooldownTicks = 0;
         blockClimbStep = 0;
         blockClimbDelay = -1;
@@ -5640,33 +5638,25 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return hitTarget;
     }
     private void tickQueuedCritJump(Minecraft client, Player bot) {
-        if (!pendingCritJumpAfterLanding) {
-            pendingCritJumpSawAirborne = false;
-            return;
-        }
+        if (!pendingCritJumpAfterLanding) return;
 
+        // The chain jump is valid only if the bot lands within the 1-4 tick
+        // window after the confirmed critical hit, and is never allowed in a web.
         if (!criticalsPreferenceEnabled || !aggressiveEnabled || client.level == null
             || isEntityTouchingAnyCobweb(client.level, bot)) {
             pendingCritJumpAfterLanding = false;
-            pendingCritJumpSawAirborne = false;
             pendingCritJumpDelayTicks = -1;
             return;
         }
 
-        if (!bot.onGround()) {
-            pendingCritJumpSawAirborne = true;
+        if (pendingCritJumpDelayTicks > 0) {
+            pendingCritJumpDelayTicks--;
             return;
         }
 
-        if (pendingCritJumpSawAirborne) {
-            if (pendingCritJumpDelayTicks < 0) pendingCritJumpDelayTicks = randomRange(1, 4);
-            if (pendingCritJumpDelayTicks > 0) {
-                pendingCritJumpDelayTicks--;
-                return;
-            }
-            pendingCritJumpAfterLanding = false;
-            pendingCritJumpSawAirborne = false;
-            pendingCritJumpDelayTicks = -1;
+        pendingCritJumpAfterLanding = false;
+        pendingCritJumpDelayTicks = -1;
+        if (bot.onGround()) {
             sendCommand(client, "player " + botName + " jump once");
         }
     }
@@ -5725,7 +5715,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && !bot.isInWater();
         if (criticalsPreferenceEnabled && confirmedCritHit) {
             pendingCritJumpAfterLanding = true;
-            pendingCritJumpSawAirborne = true;
+            pendingCritJumpDelayTicks = randomRange(1, 4);
         }
 
         boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
@@ -6266,7 +6256,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (aggressiveJumpStopTicks > 0 || !bot.onGround() || aggroJumpCooldownTicks > 0) return;
 
         boolean opponentLowHealth = opponent.getHealth() <= 12.0F; // six hearts
-        boolean opponentWebbedOrEating = opponentTouchingCobweb || isHoldingFood(opponent);
+        boolean opponentWebbedOrEating = opponentTouchingCobweb || (opponent.isUsingItem() && isHoldingFood(opponent));
 
         // BotRinex-only critical preference: prioritize trapped/eating targets,
         // often try a falling hit against low-health targets, and occasionally
