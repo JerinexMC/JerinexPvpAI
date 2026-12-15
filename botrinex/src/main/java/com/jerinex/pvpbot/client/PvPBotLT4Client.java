@@ -345,6 +345,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean predictWebAttemptedThisJump= false;
     private boolean pendingCritJumpAfterLanding= false;
     private int pendingCritJumpDelayTicks = -1;
+    private boolean pendingCriticalAttack = false;
+    private int pendingCriticalAttackTicks = -1;
     private int blockClimbCooldownTicks= 0;
     private int blockClimbStep= 0;
     private int blockClimbDelay= -1;
@@ -633,6 +635,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         predictWebAttemptedThisJump = false;
         pendingCritJumpAfterLanding = false;
         pendingCritJumpDelayTicks = -1;
+        pendingCriticalAttack = false;
+        pendingCriticalAttackTicks = -1;
         blockClimbCooldownTicks = 0;
         blockClimbStep = 0;
         blockClimbDelay = -1;
@@ -2930,8 +2934,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        // When only the opponent is webbed, keep jumping and make small safe
-        // lateral adjustments. Never choose a side whose next step enters another web.
+        // A webbed opponent is a spacing target, not a chase target.
+        // Clear every competing movement routine, then hold a 2.8-3.4 block buffer.
         if (oppTouchingCobweb && opponent != null && opponent.isAlive()) {
             boolean botAlsoWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, bot);
             strafeTicksRemaining = 0; strafeSideDir = null;
@@ -2940,17 +2944,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
             dodgeMoveTicksRemaining = 0; dodgeMovingLeft = false; dodgeMovingRight = false;
             spinTicksRemaining = 0; anklesTicksRemaining = 0; anklesMoveDir = null;
             randomWasdTicksRemaining = 0; randomWasdDir = null;
-
-            // Stop orbiting webbed opponents. Keep direct pursuit instead of
-            // issuing forward + left/right commands every tick.
+            aggroActiveTicks = 0; aggroSideMoveDir = null;
             webCombatSideDir = null;
-            if (!botAlsoWebbed && webOpponentJumpCooldownTicks <= 0) {
-                sendCommand(client, "player " + botName + " jump once");
-                webOpponentJumpCooldownTicks = 7;
-            }
+            webOpponentJumpCooldownTicks = 0;
+
             double distance = bot.distanceTo(opponent);
-            if (distance < 1.5) sendCommand(client, "player " + botName + " move backward");
-            else sendCommand(client, "player " + botName + " move forward");
+            if (distance < 2.8) {
+                applyMoveCommand(client, "move backward", false);
+            } else if (distance > 3.4) {
+                applyMoveCommand(client, "move forward", false);
+            } else if (botAlsoWebbed) {
+                String safeSide = chooseSafeWebCombatSide(client.level, bot);
+                applyMoveCommand(client, safeSide, false);
+            } else {
+                applyMoveCommand(client, null, false);
+            }
             return;
         } else {
             webCombatSideDir = "move left";
@@ -6227,20 +6235,62 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 
+    private void tickPendingCriticalAttack(Minecraft client, Player bot, Player opponent) {
+        if (!pendingCriticalAttack) return;
+        if (!criticalsPreferenceEnabled || !aggressiveEnabled || opponent == null
+            || !opponent.isAlive() || botTouchingCobwebForCritical(client, bot)) {
+            pendingCriticalAttack = false;
+            pendingCriticalAttackTicks = -1;
+            return;
+        }
+
+        if (pendingCriticalAttackTicks > 0) pendingCriticalAttackTicks--;
+        if (pendingCriticalAttackTicks <= 0 || bot.onGround()) {
+            pendingCriticalAttack = false;
+            pendingCriticalAttackTicks = -1;
+            return;
+        }
+
+        // A critical hit is only possible during the falling portion of the jump.
+        // Aim at the opponent at the moment of descent, then issue one real attack.
+        if (bot.getDeltaMovement().y < -0.05 && bot.fallDistance > 0.05F
+            && !bot.isSprinting() && !bot.isInWater() && !bot.isPassenger()
+            && bot.distanceTo(opponent) <= 3.1 && bot.hasLineOfSight(opponent)) {
+            float[] rotation = computeLookYawPitch(bot.getEyePosition(1.0F), opponent.getEyePosition(0.65F));
+            sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s "
+                + String.format(Locale.ROOT, "%.1f %.1f", rotation[0], rotation[1]));
+            sendCommand(client, "player " + botName + " attack once");
+            pendingCriticalAttack = false;
+            pendingCriticalAttackTicks = -1;
+            aggroJumpCooldownTicks = Math.max(aggroJumpCooldownTicks, randomRange(5, 8));
+        }
+    }
+
+    private boolean botTouchingCobwebForCritical(Minecraft client, Player bot) {
+        return client.level == null || isEntityTouchingAnyCobweb(client.level, bot);
+    }
+
     private void tickAggressiveCombat(
         Minecraft client, Player bot, Player opponent,
         boolean botTouchingCobweb, boolean opponentTouchingCobweb
     ) {
-        boolean pvpBotAggressive = aggressiveEnabled;
-        if ((!aggressiveEnabled && !(criticalsPreferenceEnabled && pvpBotAggressive))
-            || opponent == null || !opponent.isAlive() || isSpecialActionLocked()) {
+        if (opponent == null || !opponent.isAlive() || isSpecialActionLocked()) {
+            pendingCriticalAttack = false;
+            pendingCriticalAttackTicks = -1;
             aggressiveAirComboHits = 0;
             lastAggressiveHurtTime = bot.hurtTime;
             return;
         }
 
+        // Resolve an already-started crit jump before considering another jump.
+        tickPendingCriticalAttack(client, bot, opponent);
+
+        if (!aggressiveEnabled) return;
+
         // Never attempt jump chains while the bot itself is webbed.
         if (botTouchingCobweb) {
+            pendingCriticalAttack = false;
+            pendingCriticalAttackTicks = -1;
             aggressiveJumpStopTicks = Math.max(aggressiveJumpStopTicks, randomRange(30, 55));
             aggressiveAirComboHits = 0;
             lastAggressiveHurtTime = bot.hurtTime;
@@ -6251,29 +6301,32 @@ public class PvPBotLT4Client implements ClientModInitializer {
         else if (bot.hurtTime > 0 && lastAggressiveHurtTime == 0) aggressiveAirComboHits++;
         lastAggressiveHurtTime = bot.hurtTime;
 
-        // Stop repeated jump attempts after 2-3 separate hits while airborne.
         if (aggressiveAirComboHits >= 2 + RANDOM.nextInt(2)) {
             aggressiveJumpStopTicks = randomRange(30, 55);
             aggressiveAirComboHits = 0;
         }
-        if (aggressiveJumpStopTicks > 0 || !bot.onGround() || aggroJumpCooldownTicks > 0) return;
+        if (pendingCriticalAttack || aggressiveJumpStopTicks > 0 || !bot.onGround()
+            || aggroJumpCooldownTicks > 0) return;
 
-        boolean opponentLowHealth = opponent.getHealth() <= 12.0F; // six hearts
-        boolean opponentWebbedOrEating = opponentTouchingCobweb || (opponent.isUsingItem() && isHoldingFood(opponent));
+        boolean opponentLowHealth = opponent.getHealth() <= 12.0F;
+        boolean opponentWebbedOrEating = opponentTouchingCobweb
+            || (opponent.isUsingItem() && isHoldingFood(opponent));
 
-        // BotRinex-only critical preference: prioritize trapped/eating targets,
-        // often try a falling hit against low-health targets, and occasionally
-        // quick-drop against a healthy target to vary the rhythm.
+        // Trapped or actively eating opponents trigger a deliberate crit attempt every
+        // grounded cycle; low-health and neutral targets retain lower-probability jumps.
         boolean criticalJump = criticalsPreferenceEnabled && aggressiveEnabled
             && (opponentWebbedOrEating
                 || (opponentLowHealth && RANDOM.nextFloat() < 0.45F)
                 || RANDOM.nextFloat() < 0.035F);
+        boolean aggressivePressureJump = opponentLowHealth && RANDOM.nextFloat() < 0.18F;
 
-        // Aggressive pressure jumps are independent of the critical preference.
-        boolean aggressivePressureJump = aggressiveEnabled && opponentLowHealth && RANDOM.nextFloat() < 0.18F;
         if (criticalJump || aggressivePressureJump) {
+            if (criticalJump) {
+                pendingCriticalAttack = true;
+                pendingCriticalAttackTicks = 20;
+            }
             sendCommand(client, "player " + botName + " jump once");
-            aggroJumpCooldownTicks = randomRange(3, 6);
+            aggroJumpCooldownTicks = randomRange(5, 7);
         }
     }
 
