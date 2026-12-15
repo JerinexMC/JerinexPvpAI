@@ -632,6 +632,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         healWebAttemptedThisJump = false;
         predictWebAttemptedThisJump = false;
         pendingCritJumpAfterLanding = false;
+        pendingCritJumpDelayTicks = -1;
         blockClimbCooldownTicks = 0;
         blockClimbStep = 0;
         blockClimbDelay = -1;
@@ -5640,8 +5641,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void tickQueuedCritJump(Minecraft client, Player bot) {
         if (!pendingCritJumpAfterLanding) return;
 
-        // The chain jump is valid only if the bot lands within the 1-4 tick
-        // window after the confirmed critical hit, and is never allowed in a web.
+        // Only chain if the bot lands within four ticks of the confirmed crit.
         if (!criticalsPreferenceEnabled || !aggressiveEnabled || client.level == null
             || isEntityTouchingAnyCobweb(client.level, bot)) {
             pendingCritJumpAfterLanding = false;
@@ -5649,15 +5649,18 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        if (pendingCritJumpDelayTicks > 0) {
-            pendingCritJumpDelayTicks--;
+        if (bot.onGround()) {
+            pendingCritJumpAfterLanding = false;
+            pendingCritJumpDelayTicks = -1;
+            sendCommand(client, "player " + botName + " jump once");
             return;
         }
 
-        pendingCritJumpAfterLanding = false;
-        pendingCritJumpDelayTicks = -1;
-        if (bot.onGround()) {
-            sendCommand(client, "player " + botName + " jump once");
+        if (pendingCritJumpDelayTicks > 0) {
+            pendingCritJumpDelayTicks--;
+        } else {
+            pendingCritJumpAfterLanding = false;
+            pendingCritJumpDelayTicks = -1;
         }
     }
 
@@ -5715,7 +5718,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && !bot.isInWater();
         if (criticalsPreferenceEnabled && confirmedCritHit) {
             pendingCritJumpAfterLanding = true;
-            pendingCritJumpDelayTicks = randomRange(1, 4);
+            pendingCritJumpDelayTicks = 4;
         }
 
         boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
@@ -7093,7 +7096,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return switch (category) {
                 case "Movement" -> new String[] {"strafe", "movementfix", "jumpreset", "ankles", "jumpcopy"};
                 case "Cobweb" -> new String[] {"cobweb", "dodgeweb", "headwebbing"};
-                case "Combat" -> new String[] {"criticals", "spacing", "stun", "aggressive"};
+                case "Combat" -> new String[] {"spacing", "stun", "aggressive"};
                 case "Wind Charges" -> new String[] {"windcharges"};
                 case "Spear" -> new String[] {"spear"};
                 case "Pearl" -> new String[] {"pearlaggro"};
