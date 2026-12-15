@@ -107,7 +107,7 @@ public class BotCommand {
 
             // ========== SETTINGS ==========
             .then(CommandManager.literal("settings")
-                .then(CommandManager.literal("realistic-aim-plus")
+                .then(CommandManager.literal("realisticaimplus")
                     .then(CommandManager.literal("true").executes(ctx -> {
                         BotSettings.get().setRealisticAimPlusEnabled(true);
                         ctx.getSource().sendFeedback(() -> Text.literal("RealisticAimPlus enabled"), false);
@@ -381,6 +381,7 @@ public class BotCommand {
         settings.then(doubleSetting("drop-distance", "Drop check distance", () -> BotSettings.get().getDropDistance(), v -> BotSettings.get().setDropDistance(v), 1.0, 10.0, BotSettings.DEFAULTS::getDropDistance));
         settings.then(intSetting("interval", "Equipment check interval (ticks)", () -> BotSettings.get().getCheckInterval(), v -> BotSettings.get().setCheckInterval(v), 1, 100, BotSettings.DEFAULTS::getCheckInterval));
         settings.then(boolSetting("combat", "Enable combat AI", () -> BotSettings.get().isCombatEnabled(), v -> BotSettings.get().setCombatEnabled(v), BotSettings.DEFAULTS::isCombatEnabled));
+        settings.then(boolSetting("aggressive", "Aggressive melee pursuit and attack cadence", () -> BotSettings.get().isAggressiveEnabled(), v -> BotSettings.get().setAggressiveEnabled(v), BotSettings.DEFAULTS::isAggressiveEnabled));
         settings.then(boolSetting("revenge", "Auto-attack last damager", () -> BotSettings.get().isRevengeEnabled(), v -> BotSettings.get().setRevengeEnabled(v), BotSettings.DEFAULTS::isRevengeEnabled));
         settings.then(boolSetting("auto-target", "Auto-target nearest player", () -> BotSettings.get().isAutoTargetEnabled(), v -> BotSettings.get().setAutoTargetEnabled(v), BotSettings.DEFAULTS::isAutoTargetEnabled));
         settings.then(boolSetting("target-players", "Target real players", () -> BotSettings.get().isTargetPlayers(), v -> BotSettings.get().setTargetPlayers(v), BotSettings.DEFAULTS::isTargetPlayers));
