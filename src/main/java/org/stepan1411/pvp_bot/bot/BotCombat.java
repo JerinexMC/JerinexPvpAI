@@ -1268,14 +1268,10 @@ public class BotCombat {
                     state.critFallTicks = 0;
                     return;
                 } else if (bot.getVelocity().y < -0.05 && bot.fallDistance > 0.0f) {
-                    // Keep sprint until the final critical window. Release it only
-                    // on the descending tick immediately before the configured hit.
+                    // Critical-only mode always releases sprint while descending so
+                    // vanilla can register the hit as a critical.
+                    if (bot.isSprinting()) bot.setSprinting(false);
                     int requiredFallTicks = settings.getCriticalFallTicks();
-                    if (settings.isPCritEnabled()
-                        && distance <= 3.3
-                        && state.critFallTicks + 2 >= requiredFallTicks) {
-                        bot.setSprinting(false);
-                    }
                     state.critFallTicks++;
                     if (state.critFallTicks >= requiredFallTicks) {
                         // A real critical requires an actual descending fall and no sprint.
