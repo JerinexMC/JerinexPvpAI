@@ -1289,11 +1289,11 @@ public class BotCombat {
                         state.attackCooldown = cooldown;
                     }
                 }
-            } else {
+            } else if (!state.critPriorityForAttack) {
                 attackWithCarpet(bot, target, server);
                 state.critPriorityChosen = false;
                 state.critPriorityForAttack = false;
-                
+
                 int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
                 state.attackCooldown = cooldown;
             }
