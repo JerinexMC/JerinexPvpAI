@@ -1104,49 +1104,21 @@ public class BotCombat {
             stopUsingBow(bot, state);
         }
 
-        // Critical-only mode owns the entire melee attack decision. It deliberately
-        // bypasses the legacy attackCooldown / auto-hit / carpet path, which otherwise
-        // delays or competes with a falling critical.
-        if (settings.isCriticalsEnabled()) {
-            state.critPriorityChosen = false;
-            state.critPriorityForAttack = false;
-            state.critFallTicks = 0;
-
-            // A new fall is available only after the bot has landed.
-            if (bot.isOnGround() || bot.getVelocity().y >= 0.0) {
-                state.criticalAttackUsedThisFall = false;
-            }
-
-            boolean validCriticalFall = !bot.isOnGround()
-                && bot.getVelocity().y < -0.05
-                && bot.fallDistance > 0.0f
-                && !bot.isTouchingWater()
-                && !bot.isSubmergedInWater()
-                && !touchingCobweb(bot)
-                && !bot.hasVehicle();
-
-            if (validCriticalFall && !state.criticalAttackUsedThisFall
-                && bot.getAttackCooldownProgress(0.5f) >= 0.85f
-                && bot.canSee(target)) {
-                if (bot.isSprinting()) bot.setSprinting(false);
-                // Mark before invoking attack so another tick cannot duplicate it.
-                state.criticalAttackUsedThisFall = true;
-                attack(bot, target);
-            }
-            return;
-        }
-
+        // Legacy Stepan crit-priority and p-crit behavior is intentionally disabled.
+        // BotRinex owns the user-facing critical/aggressive verification controls.
         state.criticalAttackUsedThisFall = false;
+        state.critPriorityChosen = false;
+        state.critPriorityForAttack = false;
+        state.critFallTicks = 0;
 
         double meleeRange = settings.getMeleeRange();
 
         // Automatic cobweb placement is disabled; the separate /bot cobweb command is untouched.
 
         if (distance > meleeRange) {
-            // Do not orbit a target trapped in cobwebs; approach directly so the
-            // bot keeps its crosshair on the exposed hitbox instead of circling.
+            // Never enter an opponent's cobweb. Hold a 1-2 block buffer instead.
             if (touchingCobweb(target)) {
-                BotNavigation.moveToward(bot, target, settings.getMoveSpeed());
+                BotNavigation.moveAway(bot, target, settings.getMoveSpeed() * 0.65);
             } else {
                 BotNavigation.moveTowardCombat(
                     bot,
@@ -1236,6 +1208,7 @@ public class BotCombat {
         }
 
         if (distance <= meleeRange && state.attackCooldown <= 0) {
+            if (touchingCobweb(target) && distance <= 2.0) return;
             if (!bot.canSee(target)) return;
             if (state.firstEncounterDelayTicks > 0) return;
             if (state.hitSelectDelayTicks > 0) {
@@ -1291,47 +1264,12 @@ public class BotCombat {
             }
             
 
-            if (!state.critPriorityChosen) {
-                state.critPriorityForAttack = settings.isCriticalsEnabled()
-                    && settings.isPrioritizeCritEnabled()
-                    && random.nextInt(100) < settings.getPrioritizeCritChance();
-                state.critPriorityChosen = true;
-            }
-            if (state.critPriorityForAttack && !bot.isTouchingWater() && !bot.isSubmergedInWater()) {
-                if (bot.isOnGround()) {
-                    bot.jump();
-                    state.critFallTicks = 0;
-                    return;
-                } else if (bot.getVelocity().y < -0.05 && bot.fallDistance > 0.0f) {
-                    // Critical-only mode always releases sprint while descending so
-                    // vanilla can register the hit as a critical.
-                    if (bot.isSprinting()) bot.setSprinting(false);
-                    int requiredFallTicks = settings.getCriticalFallTicks();
-                    state.critFallTicks++;
-                    if (state.critFallTicks >= requiredFallTicks) {
-                        // A real critical requires an actual descending fall and no sprint.
-                        // Never manufacture fall distance: wait for vanilla's real fall state.
-                        if (bot.isSprinting()) bot.setSprinting(false);
-                        if (bot.fallDistance >= 0.1f) {
-                            attack(bot, target);
-                        } else {
-                            return;
-                        }
-                        state.critFallTicks = 0;
-                        state.critPriorityChosen = false;
-                        state.critPriorityForAttack = false;
-                        int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
-                        state.attackCooldown = cooldown;
-                    }
-                }
-            } else if (!state.critPriorityForAttack) {
-                attackWithCarpet(bot, target, server);
-                state.critPriorityChosen = false;
-                state.critPriorityForAttack = false;
+            attackWithCarpet(bot, target, server);
+            state.critPriorityChosen = false;
+            state.critPriorityForAttack = false;
 
-                int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
-                state.attackCooldown = cooldown;
-            }
+            int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
+            state.attackCooldown = cooldown;
         } else {
             state.critFallTicks = 0;
             state.critPriorityChosen = false;
