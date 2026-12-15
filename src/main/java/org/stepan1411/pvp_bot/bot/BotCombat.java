@@ -42,8 +42,6 @@ public class BotCombat {
         public float encounterBotLastHealth = -1.0f;
         public boolean encounterHadHit = false;
         public long lastCombatActivityTick = 0L;
-        public boolean critPriorityChosen = false;
-        public boolean critPriorityForAttack = false;
         public int bowDrawTicks = 0;
         public boolean isDrawingBow = false;
         public Entity lastAttacker = null;
@@ -106,8 +104,6 @@ public class BotCombat {
         public boolean realisticShieldBreakRollMade = false;
         public PlayerEntity shieldBreakTarget = null;
         public long shieldBreakStartedAt = 0L;
-        public int critFallTicks = 0;
-        public boolean criticalAttackUsedThisFall = false;
         public int hitSelectDelayTicks = 0;
         public int strafeCooldown = 0;
         public int strafeDir = 1;
@@ -370,7 +366,6 @@ public class BotCombat {
             state.encounterBotLastHealth = -1.0f;
             state.firstEncounterDelayTicks = 0;
             state.encounterHadHit = false;
-            state.critPriorityChosen = false;
         } else {
             boolean targetChanged = !target.getUuid().equals(state.encounterTargetUuid);
             if (targetChanged) {
@@ -383,7 +378,6 @@ public class BotCombat {
                 state.encounterHadHit = false;
                 int reactionDelay = random.nextInt(settings.getFirstEncounterDelayMaxTicks() - settings.getFirstEncounterDelayMinTicks() + 1) + settings.getFirstEncounterDelayMinTicks();
                 state.firstEncounterDelayTicks = reactionDelay == 0 ? 0 : reactionDelay + 1;
-                state.critPriorityChosen = false;
             } else {
                 boolean tookDamage = state.encounterBotLastHealth >= 0.0f
                     && bot.getHealth() < state.encounterBotLastHealth - 0.001f;
@@ -401,7 +395,6 @@ public class BotCombat {
                     state.lastCombatActivityTick = encounterTick;
                     int reactionDelay = random.nextInt(settings.getFirstEncounterDelayMaxTicks() - settings.getFirstEncounterDelayMinTicks() + 1) + settings.getFirstEncounterDelayMinTicks();
                     state.firstEncounterDelayTicks = reactionDelay == 0 ? 0 : reactionDelay + 1;
-                    state.critPriorityChosen = false;
                 }
             }
         }
@@ -829,7 +822,8 @@ public class BotCombat {
         state.maceGroundChoiceTarget = null;
         state.useGroundMeleeAgainstMace = false;
 
-        double meleeRange = settings.getMeleeRange();
+        // Vanilla player reach is about three blocks; do not issue melee attacks beyond it.
+        double meleeRange = Math.min(3.0, settings.getMeleeRange());
         double rangedMinRange = settings.getRangedMinRange();
         double maceRange = settings.getMaceRange();
         double spearRange = settings.getSpearRange();
@@ -1106,10 +1100,6 @@ public class BotCombat {
 
         // Legacy Stepan crit-priority and p-crit behavior is intentionally disabled.
         // BotRinex owns the user-facing critical/aggressive verification controls.
-        state.criticalAttackUsedThisFall = false;
-        state.critPriorityChosen = false;
-        state.critPriorityForAttack = false;
-        state.critFallTicks = 0;
 
         double meleeRange = settings.getMeleeRange();
 
@@ -1238,8 +1228,6 @@ public class BotCombat {
                     bot.setYaw(bot.getYaw() + yawOffset);
                     bot.swingHand(Hand.MAIN_HAND);
                     state.attackCooldown = settings.getAttackCooldown();
-                    state.critPriorityChosen = false;
-                    state.critPriorityForAttack = false;
                     return;
                 }
             }
@@ -1264,15 +1252,10 @@ public class BotCombat {
             
 
             attackWithCarpet(bot, target, server);
-            state.critPriorityChosen = false;
-            state.critPriorityForAttack = false;
 
             int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
             state.attackCooldown = cooldown;
         } else {
-            state.critFallTicks = 0;
-            state.critPriorityChosen = false;
-            state.critPriorityForAttack = false;
 
             int currentSlot = org.stepan1411.pvp_bot.utils.InventoryHelper.getSelectedSlot(inventory);
             ItemStack currentItem = inventory.getStack(currentSlot);
