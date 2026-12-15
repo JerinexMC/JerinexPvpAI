@@ -1102,7 +1102,7 @@ public class BotCombat {
 
         // Vanilla player reach is about three blocks; never issue melee attacks beyond it.
         double meleeRange = Math.min(3.0, settings.getMeleeRange());
-        double pursuitSpeed = settings.isAggressiveEnabled() ? settings.getMoveSpeed() : settings.getMoveSpeed() * 0.85;
+        double pursuitSpeed = settings.getMoveSpeed();
 
         // Automatic cobweb placement is disabled; the separate /bot cobweb command is untouched.
 
@@ -1267,7 +1267,7 @@ public class BotCombat {
 
             attackWithCarpet(bot, target, server);
 
-            int baseCooldown = settings.isAggressiveEnabled() ? settings.getAttackCooldown() : Math.max(settings.getAttackCooldown(), 14);
+            int baseCooldown = settings.getAttackCooldown();
             int cooldown = lowHealth ? (int)(baseCooldown * 1.5) : baseCooldown;
             state.attackCooldown = cooldown;
         } else {
