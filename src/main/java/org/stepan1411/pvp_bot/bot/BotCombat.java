@@ -1098,8 +1098,7 @@ public class BotCombat {
             stopUsingBow(bot, state);
         }
 
-        // Legacy Stepan crit-priority and p-crit behavior is intentionally disabled.
-        // BotRinex owns the user-facing critical/aggressive verification controls.
+        // BotRinex owns critical timing; this server-side path handles ordinary melee reach and attacks.
 
         // Vanilla player reach is about three blocks; never issue melee attacks beyond it.
         double meleeRange = Math.min(3.0, settings.getMeleeRange());
