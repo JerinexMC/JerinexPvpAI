@@ -106,7 +106,7 @@ public class BotCommand {
                 .executes(BotCommand::removeAll))
 
             // ========== SETTINGS ==========
-            .then(CommandManager.literal("setting")
+            .then(CommandManager.literal("settings")
                 .then(CommandManager.literal("realistic-aim-plus")
                     .then(CommandManager.literal("true").executes(ctx -> {
                         BotSettings.get().setRealisticAimPlusEnabled(true);
@@ -411,7 +411,7 @@ public class BotCommand {
         settings.then(boolSetting("auto-potion", "Auto-use potions", () -> BotSettings.get().isAutoPotionEnabled(), v -> BotSettings.get().setAutoPotionEnabled(v), BotSettings.DEFAULTS::isAutoPotionEnabled));
         settings.then(boolSetting("shield-break", "Auto-axe enemy shield", () -> BotSettings.get().isShieldBreakEnabled(), v -> BotSettings.get().setShieldBreakEnabled(v), BotSettings.DEFAULTS::isShieldBreakEnabled));
         settings.then(boolSetting("prefer-sword", "Prefer sword over axe", () -> BotSettings.get().isPreferSword(), v -> BotSettings.get().setPreferSword(v), BotSettings.DEFAULTS::isPreferSword));
-        settings.then(boolSetting("bhop", "Bunny-hop movement (disabled by default)", () -> BotSettings.get().isBhopEnabled(), v -> BotSettings.get().setBhopEnabled(false), BotSettings.DEFAULTS::isBhopEnabled));
+        
         settings.then(boolSetting("idle", "Wander when idle", () -> BotSettings.get().isIdleWanderEnabled(), v -> BotSettings.get().setIdleWanderEnabled(v), BotSettings.DEFAULTS::isIdleWanderEnabled));
         settings.then(doubleSetting("idle-radius", "Idle wander radius", () -> BotSettings.get().getIdleWanderRadius(), v -> BotSettings.get().setIdleWanderRadius(v), 3.0, 50.0, BotSettings.DEFAULTS::getIdleWanderRadius));
         settings.then(boolSetting("friendly-fire", "Allow attacking allies", () -> BotSettings.get().isFriendlyFireEnabled(), v -> BotSettings.get().setFriendlyFireEnabled(v), BotSettings.DEFAULTS::isFriendlyFireEnabled));
@@ -619,7 +619,6 @@ public class BotCommand {
         source.sendFeedback(() -> Text.literal("target-players: " + s.isTargetPlayers()), false);
         source.sendFeedback(() -> Text.literal("target-mobs: " + s.isTargetHostileMobs()), false);
         source.sendFeedback(() -> Text.literal("target-bots: " + s.isTargetOtherBots()), false);
-        source.sendFeedback(() -> Text.literal("criticals: " + s.isCriticalsEnabled()), false);
         source.sendFeedback(() -> Text.literal("ranged: " + s.isRangedEnabled()), false);
         source.sendFeedback(() -> Text.literal("ranged-min-range: " + s.getRangedMinRange()), false);
         source.sendFeedback(() -> Text.literal("ranged-optimal-range: " + s.getRangedOptimalRange()), false);
@@ -645,7 +644,6 @@ public class BotCommand {
         source.sendFeedback(() -> Text.literal("attack-invincible: " + s.isAttackInvincible()), false);
         source.sendFeedback(() -> Text.literal("aim-speed: " + s.getAimSpeed()), false);
         source.sendFeedback(() -> Text.literal("=== Navigation Settings ==="), false);
-        source.sendFeedback(() -> Text.literal("bhop: " + s.isBhopEnabled()), false);
 
         source.sendFeedback(() -> Text.literal("idle: " + s.isIdleWanderEnabled()), false);
         source.sendFeedback(() -> Text.literal("idle-radius: " + s.getIdleWanderRadius()), false);
