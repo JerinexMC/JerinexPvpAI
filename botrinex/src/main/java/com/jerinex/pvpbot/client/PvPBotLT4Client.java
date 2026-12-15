@@ -66,7 +66,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private static boolean strafeEnabled = true;
     private static boolean movementFixEnabled = false;
-    private static boolean critEnabled = true;
     private static boolean spacingEnabled = false;
     private static boolean stunEnabled = false;
     private static boolean aggressiveEnabled = true;
@@ -266,6 +265,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int aggroActiveTicks= 0;
     private int aggroCooldownTicks= 0;
     private int aggroJumpCooldownTicks= 0;
+    private int aggressiveAirComboHits = 0;
+    private int lastAggressiveHurtTime = 0;
+    private int aggressiveJumpStopTicks = 0;
     private String aggroSideMoveDir= null;
     private String webCombatSideDir= "move left";
     private boolean wasBothWebbed= false;
@@ -344,6 +346,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int critJumpCooldownTicks= 0;
     private boolean pendingCritJumpAfterLanding= false;
     private boolean pendingCritJumpSawAirborne= false;
+    private int pendingCritJumpDelayTicks = -1;
     private int blockClimbCooldownTicks= 0;
     private int blockClimbStep= 0;
     private int blockClimbDelay= -1;
@@ -672,7 +675,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Map<String, Boolean> map = new LinkedHashMap<>();
         map.put("strafe", strafeEnabled);
         map.put("movementfix", movementFixEnabled);
-        map.put("criticals", criticalsPreferenceEnabled);
         map.put("spacing", spacingEnabled);
         map.put("stun", stunEnabled);
         map.put("aggressive", aggressiveEnabled);
@@ -2460,6 +2462,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (helmetAxeCooldownTicks > 0) helmetAxeCooldownTicks--;
             if (aggroCooldownTicks > 0) aggroCooldownTicks--;
             if (aggroJumpCooldownTicks > 0) aggroJumpCooldownTicks--;
+            if (aggressiveJumpStopTicks > 0) aggressiveJumpStopTicks--;
             if (spinCooldownTicks > 0) spinCooldownTicks--;
             if (surroundEscapeCooldown > 0) surroundEscapeCooldown--;
             if (idleJumpCooldownTicks > 0) idleJumpCooldownTicks--;
@@ -2591,7 +2594,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (!isSpecialActionLocked()) {
                 tickShieldPunish(client, bot, opponent, botTookDamage);
                 tickShieldBreakStun(client, bot, opponent);
-                // Critical preference is a BotRinex verification toggle; aggressive mode owns jumps.
+                tickAggressiveCombat(client, bot, opponent, botTouchingCobweb, oppTouchingCobweb);
             }
 
             // Never spam sword while touching cobweb
@@ -5636,21 +5639,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
         return hitTarget;
     }
-    /**
-     * Reads Stepan's existing PvP Bot setting without linking this addon against its classes at compile time.
-     * The setting is exposed by /pvpbot settings criticals true|false.
-     */
-    private boolean isStepanCriticalsEnabled() {
-        try {
-            Class<?> settingsClass = Class.forName("org.stepan1411.pvp_bot.bot.BotSettings");
-            Object settings = settingsClass.getMethod("get").invoke(null);
-            Object enabled = settingsClass.getMethod("isCriticalsEnabled").invoke(settings);
-            return Boolean.TRUE.equals(enabled);
-        } catch (ReflectiveOperationException | LinkageError exception) {
-            return false;
-        }
-    }
-
     private void tickQueuedCritJump(Minecraft client, Player bot) {
         if (!pendingCritJumpAfterLanding) {
             pendingCritJumpSawAirborne = false;
@@ -5669,8 +5657,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         if (pendingCritJumpSawAirborne) {
+            if (pendingCritJumpDelayTicks < 0) pendingCritJumpDelayTicks = randomRange(1, 4);
+            if (pendingCritJumpDelayTicks > 0) {
+                pendingCritJumpDelayTicks--;
+                return;
+            }
             pendingCritJumpAfterLanding = false;
             pendingCritJumpSawAirborne = false;
+            pendingCritJumpDelayTicks = -1;
             sendCommand(client, "player " + botName + " jump once");
         }
     }
@@ -5734,14 +5728,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
         if (opponentWebbed) {
-            // Keep forward pressure while the opponent is webbed.
-            if (isEntityTouchingAnyCobweb(client.level, bot) && RANDOM.nextFloat() < 0.50F) {
-                webCombatSideDir = RANDOM.nextBoolean() ? "move left" : "move right";
-            } else if (RANDOM.nextFloat() < 0.35F) {
+            // Do not chase into the opponent's web.
+            stopAggroMovement(client);
+            if (isEntityTouchingAnyCobweb(client.level, bot)) {
                 webCombatSideDir = RANDOM.nextBoolean() ? "move left" : "move right";
             }
-        } else if (shouldAggroOpponent(bot, opponent)) {
-            // Close-range aggro is handled by the movement controller; the Stepan crit toggle owns hit jumps.
         }
 
         double dist = bot.distanceTo(opponent);
@@ -6241,19 +6232,31 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 
-    private void tickCritOpening(Minecraft client, Player bot, Player opponent) {
-        if (!criticalsPreferenceEnabled || opponent == null || !opponent.isAlive()
-            || !bot.onGround() || critJumpCooldownTicks > 0) return;
-        double distance = bot.distanceTo(opponent);
-        boolean outnumbered = getRecentAttackers(client, bot).size() >= 2;
-        if (outnumbered) {
-            if (distance >= 2.0 && distance <= 5.5 && RANDOM.nextFloat() < 0.75F) {
-                sendCommand(client, "player " + botName + " jump once");
-                critJumpCooldownTicks = 5;
-            }
-        } else if (distance >= 5.0 && distance <= 6.0 && RANDOM.nextFloat() < 0.20F) {
+    private void tickAggressiveCombat(
+        Minecraft client, Player bot, Player opponent,
+        boolean botTouchingCobweb, boolean opponentTouchingCobweb
+    ) {
+        if (!aggressiveEnabled || opponent == null || !opponent.isAlive()
+            || botTouchingCobweb || opponentTouchingCobweb || isSpecialActionLocked()) {
+            aggressiveAirComboHits = 0;
+            lastAggressiveHurtTime = bot.hurtTime;
+            return;
+        }
+        if (bot.onGround()) aggressiveAirComboHits = 0;
+        else if (bot.hurtTime > 0 && lastAggressiveHurtTime == 0) aggressiveAirComboHits++;
+        lastAggressiveHurtTime = bot.hurtTime;
+
+        if (aggressiveAirComboHits >= 2 + RANDOM.nextInt(2)) {
+            aggressiveJumpStopTicks = randomRange(30, 55);
+            aggressiveAirComboHits = 0;
+        }
+        if (aggressiveJumpStopTicks > 0 || !bot.onGround() || aggroJumpCooldownTicks > 0) return;
+
+        boolean lowOpponent = opponent.getHealth() <= 12.0F;
+        boolean occasionalChain = RANDOM.nextFloat() < 0.035F;
+        if ((lowOpponent && RANDOM.nextFloat() < 0.18F) || occasionalChain) {
             sendCommand(client, "player " + botName + " jump once");
-            critJumpCooldownTicks = 16;
+            aggroJumpCooldownTicks = randomRange(3, 6);
         }
     }
 
