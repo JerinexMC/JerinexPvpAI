@@ -855,10 +855,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 ClientCommandManager.literal("critical")
                     .then(ClientCommandManager.literal("true").executes(ctx -> {
                         Minecraft mc = Minecraft.getInstance();
+                        // Critical-only mode is handled by BotCombat's dedicated
+                        // falling-hit path; do not enable the legacy crit-priority jump loop.
                         sendCommand(mc, "pvpbot settings criticals true");
-                        sendCommand(mc, "pvpbot settings prioritize-crit true");
-                        sendCommand(mc, "pvpbot settings prioritize-crit-chance 100");
-                        sendCommand(mc, "pvpbot p-crit true");
                         ctx.getSource().sendFeedback(Component.literal(
                             "§8[§bBotRinex§8] §aCritical-only attacks enabled. Bot will wait for a falling crit."
                         ));
@@ -866,9 +865,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     }))
                     .then(ClientCommandManager.literal("false").executes(ctx -> {
                         Minecraft mc = Minecraft.getInstance();
-                        sendCommand(mc, "pvpbot settings prioritize-crit false");
                         sendCommand(mc, "pvpbot settings criticals false");
-                        sendCommand(mc, "pvpbot p-crit false");
                         ctx.getSource().sendFeedback(Component.literal(
                             "§8[§bBotRinex§8] §cCritical-only attacks disabled."
                         ));
