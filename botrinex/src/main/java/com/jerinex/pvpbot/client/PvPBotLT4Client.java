@@ -359,6 +359,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean wasHoldingGapples= false;
     private boolean wasHoldingOtherFood= false;
     private int foodBuffCooldownTicks= 0;
+    private int webBaitCooldownTicks = 0;
 
     // Swing & hit tracking
     private int lastBotSwingTick= -100;
@@ -2503,6 +2504,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (shieldFullChargeTapCooldownTicks > 0) shieldFullChargeTapCooldownTicks--;
             if (axeShieldReleaseCooldownTicks > 0) axeShieldReleaseCooldownTicks--;
             if (critJumpCooldownTicks > 0) critJumpCooldownTicks--;
+            if (webBaitCooldownTicks > 0) webBaitCooldownTicks--;
             if (blockClimbCooldownTicks > 0) blockClimbCooldownTicks--;
             if (secondaryThreatHitCooldownTicks > 0) secondaryThreatHitCooldownTicks--;
 
@@ -5757,8 +5759,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && bot.getDeltaMovement().y < -0.01
             && bot.fallDistance > 0.0F
             && !bot.isSprinting()
-            && !bot.isTouchingWater()
-            && !bot.isSubmergedInWater();
+            && !bot.isInWater();
         if (isStepanCriticalsEnabled() && confirmedCritHit) {
             pendingCritJumpAfterLanding = true;
             pendingCritJumpSawAirborne = true;
@@ -6674,7 +6675,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // Bait: hold the gapple at range, or when the opponent is at least five HP lower.
         if (botHealth >= 7.0F && (distance >= 3.0 && distance <= 6.0
             || opponentHealth <= botHealth - 5.0F)) {
-            if (cobwebEnabled && getEffectiveCobwebCount(bot) > 0) {
+            if (cobwebEnabled && getEffectiveCobwebCount(bot) > 0 && webBaitCooldownTicks <= 0) {
                 return startCustomHeal(client, bot, opponent, CustomHealMode.WEB_BAIT, false);
             }
             if (bot.getOffhandItem().is(Items.SHIELD)) {
@@ -6708,6 +6709,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         customHealMode = mode;
         customHealOpponentUuid = opponent.getUUID();
         customHealTicks = 32;
+        if (mode == CustomHealMode.WEB_BAIT) {
+            webBaitCooldownTicks = randomRange(500, 1200); // 25–60 seconds
+        }
         customHealSecondEatAllowed = mode == CustomHealMode.NORMAL && bot.distanceTo(opponent) >= 5.0;
         customHealSecondEatUsed = false;
         customHealStartedUse = false;
