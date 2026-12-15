@@ -1,7 +1,5 @@
 package com.jerinex.pvpbot.client;
 
-import org.stepan1411.pvp_bot.bot.BotSettings;
-
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
@@ -5639,13 +5637,24 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
         return hitTarget;
     }
+    private boolean isStepanAggressiveEnabled() {
+        try {
+            Class<?> settingsClass = Class.forName("org.stepan1411.pvp_bot.bot.BotSettings");
+            Object settings = settingsClass.getMethod("get").invoke(null);
+            return Boolean.TRUE.equals(settingsClass.getMethod("isAggressiveEnabled").invoke(settings));
+        } catch (ReflectiveOperationException | LinkageError ignored) {
+            // Keep BotRinex usable if the optional PvPBot settings class is unavailable.
+            return true;
+        }
+    }
+
     private void tickQueuedCritJump(Minecraft client, Player bot) {
         if (!pendingCritJumpAfterLanding) {
             pendingCritJumpSawAirborne = false;
             return;
         }
 
-        if (!criticalsPreferenceEnabled || !BotSettings.get().isAggressiveEnabled() || client.level == null
+        if (!criticalsPreferenceEnabled || !isStepanAggressiveEnabled() || client.level == null
             || isEntityTouchingAnyCobweb(client.level, bot)) {
             pendingCritJumpAfterLanding = false;
             pendingCritJumpSawAirborne = false;
@@ -6238,7 +6247,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Minecraft client, Player bot, Player opponent,
         boolean botTouchingCobweb, boolean opponentTouchingCobweb
     ) {
-        boolean pvpBotAggressive = BotSettings.get().isAggressiveEnabled();
+        boolean pvpBotAggressive = isStepanAggressiveEnabled();
         if ((!aggressiveEnabled && !(criticalsPreferenceEnabled && pvpBotAggressive))
             || opponent == null || !opponent.isAlive() || isSpecialActionLocked()) {
             aggressiveAirComboHits = 0;
