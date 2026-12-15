@@ -7098,7 +7098,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return switch (category) {
                 case "Movement" -> new String[] {"strafe", "movementfix", "jumpreset", "ankles", "jumpcopy"};
                 case "Cobweb" -> new String[] {"cobweb", "dodgeweb", "headwebbing"};
-                case "Combat" -> new String[] {"crit", "spacing", "stun", "aggro"};
+                case "Combat" -> new String[] {"criticals", "spacing", "stun", "aggressive"};
                 case "Wind Charges" -> new String[] {"windcharges"};
                 case "Spear" -> new String[] {"spear"};
                 case "Pearl" -> new String[] {"pearlaggro"};
