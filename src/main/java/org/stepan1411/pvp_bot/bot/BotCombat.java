@@ -1106,8 +1106,22 @@ public class BotCombat {
         // Automatic cobweb placement is disabled; the separate /bot cobweb command is untouched.
 
         if (touchingCobweb(target)) {
-            // Opponent webbed: keep a 1-2 block gap rather than entering the web.
-            if (distance < 1.8) BotNavigation.moveAway(bot, target, settings.getMoveSpeed() * 0.65);
+            // Hold a 1-2 block buffer around a webbed opponent; never path into the web.
+            if (distance > 2.0) {
+                BotNavigation.moveTowardCombat(
+                    bot,
+                    new Vec3d(target.getX(), target.getY(), target.getZ()),
+                    settings.getMoveSpeed() * 0.35,
+                    0.0f
+                );
+            } else if (distance < 1.0) {
+                BotNavigation.moveAway(bot, target, settings.getMoveSpeed() * 0.45);
+            } else {
+                var velocity = bot.getVelocity();
+                bot.setVelocity(velocity.x * 0.35, velocity.y, velocity.z * 0.35);
+                bot.forwardSpeed = 0.0f;
+                bot.sidewaysSpeed = 0.0f;
+            }
         } else if (distance > meleeRange) {
                 BotNavigation.moveTowardCombat(
                     bot,
