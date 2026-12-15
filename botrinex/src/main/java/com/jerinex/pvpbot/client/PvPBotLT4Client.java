@@ -1,5 +1,7 @@
 package com.jerinex.pvpbot.client;
 
+import org.stepan1411.pvp_bot.bot.BotSettings;
+
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
@@ -5643,7 +5645,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        if (!criticalsPreferenceEnabled || client.level == null
+        if (!criticalsPreferenceEnabled || !BotSettings.get().isAggressiveEnabled() || client.level == null
             || isEntityTouchingAnyCobweb(client.level, bot)) {
             pendingCritJumpAfterLanding = false;
             pendingCritJumpSawAirborne = false;
@@ -6267,7 +6269,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // BotRinex-only critical preference: prioritize trapped/eating targets,
         // often try a falling hit against low-health targets, and occasionally
         // quick-drop against a healthy target to vary the rhythm.
-        boolean criticalJump = criticalsPreferenceEnabled
+        boolean criticalJump = criticalsPreferenceEnabled && BotSettings.get().isAggressiveEnabled()
             && (opponentWebbedOrEating
                 || (opponentLowHealth && RANDOM.nextFloat() < 0.45F)
                 || RANDOM.nextFloat() < 0.035F);
