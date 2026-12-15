@@ -69,7 +69,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static boolean critEnabled = true;
     private static boolean spacingEnabled = false;
     private static boolean stunEnabled = false;
-    private static boolean aggroEnabled = true;
+    private static boolean aggressiveEnabled = true;
+    private static boolean criticalsPreferenceEnabled = false;
     private static boolean cobwebEnabled = true;
     private static boolean jumpResetEnabled = true;
     private static boolean dodgeWebEnabled = true;
@@ -671,10 +672,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Map<String, Boolean> map = new LinkedHashMap<>();
         map.put("strafe", strafeEnabled);
         map.put("movementfix", movementFixEnabled);
-        map.put("crit", critEnabled);
+        map.put("criticals", criticalsPreferenceEnabled);
         map.put("spacing", spacingEnabled);
         map.put("stun", stunEnabled);
-        map.put("aggro", aggroEnabled);
+        map.put("aggressive", aggressiveEnabled);
+        map.put("criticals", criticalsPreferenceEnabled);
         map.put("cobweb", cobwebEnabled);
         map.put("jumpreset", jumpResetEnabled);
         map.put("dodgeweb", dodgeWebEnabled);
@@ -705,7 +707,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     cancelStrafe(client);
                 }
             }
-            case "crit" -> critEnabled = val;
+            case "criticals" -> criticalsPreferenceEnabled = val;
             case "spacing" -> {
                 spacingEnabled = val;
                 if (!val && spacingRetreatingWithGapple) {
@@ -714,8 +716,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 }
             }
             case "stun" -> stunEnabled = val;
-            case "aggro" -> {
-                aggroEnabled = val;
+            case "aggressive" -> {
+                aggressiveEnabled = val;
                 if (!val) {
                     stopAggroMovement(client);
                 }
@@ -852,27 +854,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     })
             );
             dispatcher.register(
-                ClientCommandManager.literal("critical")
-                    .then(ClientCommandManager.literal("true").executes(ctx -> {
-                        Minecraft mc = Minecraft.getInstance();
-                        // Critical-only mode is handled by BotCombat's dedicated
-                        // falling-hit path; do not enable the legacy crit-priority jump loop.
-                        sendCommand(mc, "pvpbot settings criticals true");
-                        ctx.getSource().sendFeedback(Component.literal(
-                            "§8[§bBotRinex§8] §aCritical-only attacks enabled. Bot will wait for a falling crit."
-                        ));
-                        return 1;
-                    }))
-                    .then(ClientCommandManager.literal("false").executes(ctx -> {
-                        Minecraft mc = Minecraft.getInstance();
-                        sendCommand(mc, "pvpbot settings criticals false");
-                        ctx.getSource().sendFeedback(Component.literal(
-                            "§8[§bBotRinex§8] §cCritical-only attacks disabled."
-                        ));
-                        return 1;
-                    }))
-            );
-            dispatcher.register(
                 ClientCommandManager.literal("admin")
                     .then(ClientCommandManager.literal("add")
                         .then(ClientCommandManager.argument("playername", StringArgumentType.word())
@@ -975,13 +956,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
                             })
                         )
                     )
-                    .then(ClientCommandManager.literal("setting")
+                    .then(ClientCommandManager.literal("settings")
                         .then(toggleBranch("movementfix", val -> setSettingByName("movementfix", val, Minecraft.getInstance())))
                         .then(toggleBranch("strafe", val -> setSettingByName("strafe", val, Minecraft.getInstance())))
                         .then(toggleBranch("crit", val -> setSettingByName("crit", val, Minecraft.getInstance())))
                         .then(toggleBranch("spacing", val -> setSettingByName("spacing", val, Minecraft.getInstance())))
                         .then(toggleBranch("stun", val -> setSettingByName("stun", val, Minecraft.getInstance())))
-                        .then(toggleBranch("aggro", val -> setSettingByName("aggro", val, Minecraft.getInstance())))
+                        .then(toggleBranch("aggressive", val -> setSettingByName("aggressive", val, Minecraft.getInstance())))
+                        .then(toggleBranch("criticals", val -> setSettingByName("criticals", val, Minecraft.getInstance())))
                         .then(toggleBranch("cobweb", val -> setSettingByName("cobweb", val, Minecraft.getInstance())))
                         .then(toggleBranch("jumpreset", val -> setSettingByName("jumpreset", val, Minecraft.getInstance())))
                         .then(toggleBranch("dodgeweb", val -> setSettingByName("dodgeweb", val, Minecraft.getInstance())))
@@ -1068,18 +1050,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void registerAdvancedCommands() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
             dispatcher.register(ClientCommandManager.literal("botrinex")
-                .then(ClientCommandManager.literal("p-crit")
-                    .then(ClientCommandManager.literal("true").executes(ctx -> {
-                        sendCommand(Minecraft.getInstance(), "pvpbot p-crit true");
-                        ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §aP-crits enabled."));
-                        return 1;
-                    }))
-                    .then(ClientCommandManager.literal("false").executes(ctx -> {
-                        sendCommand(Minecraft.getInstance(), "pvpbot p-crit false");
-                        ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cP-crits disabled."));
-                        return 1;
-                    }))
-                )
                 .then(ClientCommandManager.literal("pearljump")
                     .then(ClientCommandManager.literal("true").executes(ctx -> {
                         pearlJumpEnabled = true;
@@ -2621,7 +2591,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (!isSpecialActionLocked()) {
                 tickShieldPunish(client, bot, opponent, botTookDamage);
                 tickShieldBreakStun(client, bot, opponent);
-                tickCritOpening(client, bot, opponent);
+                // Critical preference is a BotRinex verification toggle; aggressive mode owns jumps.
             }
 
             // Never spam sword while touching cobweb
@@ -2789,7 +2759,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
             // Upgraded aggro
             {
-                if (aggroEnabled) {
+                if (aggressiveEnabled) {
                     handleUpgradedAggro(client, bot, opponent, oppTouchingCobweb);
                 } else if (aggroActiveTicks > 0) {
                     stopAggroMovement(client);
@@ -5687,7 +5657,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        if (!isStepanCriticalsEnabled()) {
+        if (!criticalsPreferenceEnabled) {
             pendingCritJumpAfterLanding = false;
             pendingCritJumpSawAirborne = false;
             return;
@@ -5757,7 +5727,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && bot.fallDistance > 0.0F
             && !bot.isSprinting()
             && !bot.isInWater();
-        if (isStepanCriticalsEnabled() && confirmedCritHit) {
+        if (criticalsPreferenceEnabled && confirmedCritHit) {
             pendingCritJumpAfterLanding = true;
             pendingCritJumpSawAirborne = true;
         }
@@ -6272,7 +6242,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void tickCritOpening(Minecraft client, Player bot, Player opponent) {
-        if (!critEnabled || !isStepanCriticalsEnabled() || opponent == null || !opponent.isAlive()
+        if (!criticalsPreferenceEnabled || opponent == null || !opponent.isAlive()
             || !bot.onGround() || critJumpCooldownTicks > 0) return;
         double distance = bot.distanceTo(opponent);
         boolean outnumbered = getRecentAttackers(client, bot).size() >= 2;
