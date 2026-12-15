@@ -39,12 +39,12 @@ public class BotSettings {
     private int firstEncounterDelayMaxTicks = 7;
     private int encounterResetTicks = 120;
     private double moveSpeed = 1.0;
-    private boolean criticalsEnabled = true;
-    private boolean prioritizeCritEnabled = true;
+    private boolean criticalsEnabled = false;
+    private boolean prioritizeCritEnabled = false;
     private int prioritizeCritChance = 100;
     private int backstabChance = 20;
     private int backstabCooldownTicks = 160;
-    private boolean pCritEnabled = true;
+    private boolean pCritEnabled = false;
     private int criticalFallTicks = 2;
     private int bowMinDrawTime = 40;
     private boolean rangedEnabled = true;
@@ -71,7 +71,7 @@ public class BotSettings {
     private boolean retreatEnabled = false;
     private double retreatHealthPercent = 0.3;
     private double criticalHealthPercent = 0.15;
-    private boolean bhopEnabled = true;
+    private boolean bhopEnabled = false;
     private boolean idleWanderEnabled = false;
     private double idleWanderRadius = 10.0;
     private boolean factionsEnabled = true;
@@ -131,6 +131,10 @@ public class BotSettings {
         // Aggressive melee is the intended default: old saved configs may have
         // retreatEnabled=true, so migrate that behavior off on every load.
         INSTANCE.retreatEnabled = false;
+        INSTANCE.criticalsEnabled = false;
+        INSTANCE.prioritizeCritEnabled = false;
+        INSTANCE.pCritEnabled = false;
+        INSTANCE.bhopEnabled = false;
         if (INSTANCE.criticalFallTicks > 3) {
             INSTANCE.criticalFallTicks = 2;
         }
