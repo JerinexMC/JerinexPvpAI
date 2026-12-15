@@ -381,7 +381,16 @@ public class BotCommand {
         settings.then(doubleSetting("drop-distance", "Drop check distance", () -> BotSettings.get().getDropDistance(), v -> BotSettings.get().setDropDistance(v), 1.0, 10.0, BotSettings.DEFAULTS::getDropDistance));
         settings.then(intSetting("interval", "Equipment check interval (ticks)", () -> BotSettings.get().getCheckInterval(), v -> BotSettings.get().setCheckInterval(v), 1, 100, BotSettings.DEFAULTS::getCheckInterval));
         settings.then(boolSetting("combat", "Enable combat AI", () -> BotSettings.get().isCombatEnabled(), v -> BotSettings.get().setCombatEnabled(v), BotSettings.DEFAULTS::isCombatEnabled));
-        settings.then(boolSetting("aggressive", "Aggressive melee pursuit and attack cadence", () -> BotSettings.get().isAggressiveEnabled(), v -> BotSettings.get().setAggressiveEnabled(v), BotSettings.DEFAULTS::isAggressiveEnabled));
+        settings.then(CommandManager.literal("criticals")
+            .then(CommandManager.literal("true").executes(ctx -> {
+                ctx.getSource().sendFeedback(() -> Text.literal("PvPBot criticals are permanently disabled; use /botrinex criticals for BotRinex's optional feature."), false);
+                return 1;
+            }))
+            .then(CommandManager.literal("false").executes(ctx -> {
+                ctx.getSource().sendFeedback(() -> Text.literal("PvPBot criticals: false"), false);
+                return 1;
+            }))
+        );
         settings.then(boolSetting("revenge", "Auto-attack last damager", () -> BotSettings.get().isRevengeEnabled(), v -> BotSettings.get().setRevengeEnabled(v), BotSettings.DEFAULTS::isRevengeEnabled));
         settings.then(boolSetting("auto-target", "Auto-target nearest player", () -> BotSettings.get().isAutoTargetEnabled(), v -> BotSettings.get().setAutoTargetEnabled(v), BotSettings.DEFAULTS::isAutoTargetEnabled));
         settings.then(boolSetting("target-players", "Target real players", () -> BotSettings.get().isTargetPlayers(), v -> BotSettings.get().setTargetPlayers(v), BotSettings.DEFAULTS::isTargetPlayers));
