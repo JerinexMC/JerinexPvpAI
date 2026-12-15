@@ -343,7 +343,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean wasBotTouchingCobweb= false;
     private boolean healWebAttemptedThisJump= false;
     private boolean predictWebAttemptedThisJump= false;
-    private int critJumpCooldownTicks= 0;
     private boolean pendingCritJumpAfterLanding= false;
     private boolean pendingCritJumpSawAirborne= false;
     private int pendingCritJumpDelayTicks = -1;
@@ -633,7 +632,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         headwebAimTagInitialized = false;
         healWebAttemptedThisJump = false;
         predictWebAttemptedThisJump = false;
-        critJumpCooldownTicks = 0;
         pendingCritJumpAfterLanding = false;
         pendingCritJumpSawAirborne = false;
         blockClimbCooldownTicks = 0;
@@ -2473,7 +2471,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (shieldPunishCooldownTicks > 0) shieldPunishCooldownTicks--;
             if (shieldFullChargeTapCooldownTicks > 0) shieldFullChargeTapCooldownTicks--;
             if (axeShieldReleaseCooldownTicks > 0) axeShieldReleaseCooldownTicks--;
-            if (critJumpCooldownTicks > 0) critJumpCooldownTicks--;
             if (webBaitCooldownTicks > 0) webBaitCooldownTicks--;
             if (blockClimbCooldownTicks > 0) blockClimbCooldownTicks--;
             if (secondaryThreatHitCooldownTicks > 0) secondaryThreatHitCooldownTicks--;
@@ -5646,9 +5643,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        if (!criticalsPreferenceEnabled) {
+        if (!criticalsPreferenceEnabled || client.level == null
+            || isEntityTouchingAnyCobweb(client.level, bot)) {
             pendingCritJumpAfterLanding = false;
             pendingCritJumpSawAirborne = false;
+            pendingCritJumpDelayTicks = -1;
             return;
         }
 
