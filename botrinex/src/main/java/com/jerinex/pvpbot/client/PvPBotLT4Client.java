@@ -6238,7 +6238,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Minecraft client, Player bot, Player opponent,
         boolean botTouchingCobweb, boolean opponentTouchingCobweb
     ) {
-        if (!aggressiveEnabled || opponent == null || !opponent.isAlive() || isSpecialActionLocked()) {
+        boolean pvpBotAggressive = BotSettings.get().isAggressiveEnabled();
+        if ((!aggressiveEnabled && !(criticalsPreferenceEnabled && pvpBotAggressive))
+            || opponent == null || !opponent.isAlive() || isSpecialActionLocked()) {
             aggressiveAirComboHits = 0;
             lastAggressiveHurtTime = bot.hurtTime;
             return;
@@ -6269,13 +6271,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // BotRinex-only critical preference: prioritize trapped/eating targets,
         // often try a falling hit against low-health targets, and occasionally
         // quick-drop against a healthy target to vary the rhythm.
-        boolean criticalJump = criticalsPreferenceEnabled && BotSettings.get().isAggressiveEnabled()
+        boolean criticalJump = criticalsPreferenceEnabled && pvpBotAggressive
             && (opponentWebbedOrEating
                 || (opponentLowHealth && RANDOM.nextFloat() < 0.45F)
                 || RANDOM.nextFloat() < 0.035F);
 
         // Aggressive pressure jumps are independent of the critical preference.
-        boolean aggressivePressureJump = opponentLowHealth && RANDOM.nextFloat() < 0.18F;
+        boolean aggressivePressureJump = aggressiveEnabled && opponentLowHealth && RANDOM.nextFloat() < 0.18F;
         if (criticalJump || aggressivePressureJump) {
             sendCommand(client, "player " + botName + " jump once");
             aggroJumpCooldownTicks = randomRange(3, 6);
