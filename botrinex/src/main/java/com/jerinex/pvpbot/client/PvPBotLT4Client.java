@@ -6352,8 +6352,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Attack only during descent, never while rising or merely airborne.
         if (!bot.onGround() && bot.getDeltaMovement().y < -0.05 && bot.fallDistance > 0.05F
-            && !bot.isSprinting() && !bot.isInWater() && !bot.isPassenger()
+            && !bot.isInWater() && !bot.isPassenger()
             && distance <= 3.1 && bot.hasLineOfSight(opponent)) {
+            sendCommand(client, "player " + botName + " unsprint");
             float[] rotation = computeLookYawPitch(bot.getEyePosition(1.0F), opponent.getEyePosition(0.65F));
             sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s "
                 + String.format(Locale.ROOT, "%.1f %.1f", rotation[0], rotation[1]));
