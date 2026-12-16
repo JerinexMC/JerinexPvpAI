@@ -92,6 +92,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static int cobwebExtraAllowance = 4;
     private static int actionDelayMinTicks = 1;
     private static int actionDelayMaxTicks = 1;
+    // Recorded-input test mode temporarily owns this bot's entire tick.
+    private boolean testModeActive = false;
+    private int testModeProfile = 0;
+    private int testModeTick = 0;
+    private int testModePreviousMask = -1;
+    private int testModePreviousSprint = -1;
+    private int testModeLookRefreshTicks = 0;
+
     private boolean moleModeEnabled = false;
     private int moleEnvironmentCheckTicks = 0;
 
@@ -433,6 +441,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (!CONTROLLERS.contains(this)) CONTROLLERS.add(this);
         if (selectedController == null) selectedController = this;
         CombatRecorder.register();
+        registerTestModeCommands();
         registerCommands();
         registerAdvancedCommands();
         registerPearlTestCommands();
@@ -463,6 +472,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void registerDisconnectCleanup() {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             for (PvPBotLT4Client controller : new ArrayList<>(CONTROLLERS)) {
+                controller.testModeActive = false;
                 controller.moleModeEnabled = false;
                 controller.moleEnvironmentCheckTicks = 0;
                 controller.moleTagApplied = false;
@@ -1084,6 +1094,175 @@ public class PvPBotLT4Client implements ClientModInitializer {
         });
     }
 
+
+    private void registerTestModeCommands() {
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
+            dispatcher.register(ClientCommandManager.literal("testmode")
+                .then(ClientCommandManager.literal("bot")
+                    .then(ClientCommandManager.argument("botname", StringArgumentType.word())
+                        .executes(ctx -> {
+                            Minecraft mc = Minecraft.getInstance();
+                            String requestedName = StringArgumentType.getString(ctx, "botname");
+                            PvPBotLT4Client target = findController(requestedName);
+                            if (target == null) {
+                                if (CONTROLLERS.size() >= MAX_CONTROLLED_BOTS) {
+                                    ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cMaximum of 3 managed bots."));
+                                    return 0;
+                                }
+                                target = new PvPBotLT4Client(requestedName);
+                                CONTROLLERS.add(target);
+                                target.registerTickLoop();
+                            }
+                            Player bot = target.findBotEntity(mc);
+                            if (bot == null || !bot.isAlive()) {
+                                ctx.getSource().sendFeedback(Component.literal("§8[§bTestMode§8] §cBot " + requestedName + " is not loaded."));
+                                return 0;
+                            }
+                            target.startRecordedTestMode(mc);
+                            selectedController = target;
+                            ctx.getSource().sendFeedback(Component.literal("§8[§bTestMode§8] §aRecording playback started for §f"
+                                + target.botName + "§7. Profile " + (target.testModeProfile + 1) + ". Use /testmode stop "
+                                + target.botName + " to return to normal BotRinex."));
+                            return 1;
+                        })
+                    )
+                )
+                .then(ClientCommandManager.literal("stop")
+                    .then(ClientCommandManager.argument("botname", StringArgumentType.word())
+                        .executes(ctx -> {
+                            String requestedName = StringArgumentType.getString(ctx, "botname");
+                            PvPBotLT4Client target = findController(requestedName);
+                            if (target == null || !target.testModeActive) {
+                                ctx.getSource().sendFeedback(Component.literal("§8[§bTestMode§8] §cNo active test mode for " + requestedName + "."));
+                                return 0;
+                            }
+                            target.stopRecordedTestMode(Minecraft.getInstance());
+                            ctx.getSource().sendFeedback(Component.literal("§8[§bTestMode§8] §aStopped for §f" + target.botName
+                                + "§7. Normal BotRinex control resumed."));
+                            return 1;
+                        })
+                    )
+                )
+                .then(ClientCommandManager.literal("status")
+                    .then(ClientCommandManager.argument("botname", StringArgumentType.word())
+                        .executes(ctx -> {
+                            String requestedName = StringArgumentType.getString(ctx, "botname");
+                            PvPBotLT4Client target = findController(requestedName);
+                            if (target == null || !target.testModeActive) {
+                                ctx.getSource().sendFeedback(Component.literal("§8[§bTestMode§8] §7" + requestedName + ": OFF"));
+                                return 1;
+                            }
+                            ctx.getSource().sendFeedback(Component.literal("§8[§bTestMode§8] §a" + target.botName
+                                + "§7: ON | recording " + (target.testModeProfile + 1) + " | tick "
+                                + (target.testModeTick + 1) + "/" + TestModeProfiles.length(target.testModeProfile)));
+                            return 1;
+                        })
+                    )
+                )
+            )
+        );
+    }
+
+    private void startRecordedTestMode(Minecraft client) {
+        resetAllState(client);
+        sendCommand(client, "player " + botName + " stop");
+        testModeActive = true;
+        testModeProfile = RANDOM.nextInt(TestModeProfiles.profileCount());
+        testModeTick = 0;
+        testModePreviousMask = -1;
+        testModePreviousSprint = -1;
+        testModeLookRefreshTicks = 0;
+        activeMoveCommand = null;
+    }
+
+    private void stopRecordedTestMode(Minecraft client) {
+        testModeActive = false;
+        testModeTick = 0;
+        testModePreviousMask = -1;
+        testModePreviousSprint = -1;
+        testModeLookRefreshTicks = 0;
+        stopBotMove(client);
+        sendCommand(client, "player " + botName + " stop");
+        sendCommand(client, "player " + botName + " unsprint");
+        resetAllState(client);
+    }
+
+    private void tickRecordedTestMode(Minecraft client, Player bot) {
+        if (client == null || client.level == null || bot == null || !bot.isAlive()) {
+            stopRecordedTestMode(client);
+            return;
+        }
+
+        if (testModeTick >= TestModeProfiles.length(testModeProfile)) {
+            testModeProfile = (testModeProfile + 1) % TestModeProfiles.profileCount();
+            testModeTick = 0;
+            testModePreviousMask = -1;
+            testModePreviousSprint = -1;
+        }
+
+        int mask = TestModeProfiles.maskAt(testModeProfile, testModeTick++);
+        boolean forward = (mask & 1) != 0;
+        boolean back = (mask & 2) != 0;
+        boolean left = (mask & 4) != 0;
+        boolean right = (mask & 8) != 0;
+        boolean jump = (mask & 16) != 0;
+        boolean sprintKey = (mask & 32) != 0;
+        boolean attack = (mask & 64) != 0;
+        boolean actualSprint = (mask & 128) != 0;
+
+        // Keep the recording's camera-relative movement oriented around the current opponent.
+        if (testModeLookRefreshTicks-- <= 0) {
+            Player target = findTestModeTarget(client, bot);
+            if (target != null) sendCommand(client, buildPlayerLookCommand(bot, target.getEyePosition()));
+            testModeLookRefreshTicks = 2;
+        }
+
+        // HeroBot exposes one directional move command at a time. Preserve lateral strafes
+        // whenever a side key is present; otherwise replay forward/backward movement.
+        String move = null;
+        if (left != right && (left || right)) {
+            move = left ? "move left" : "move right";
+        } else if (forward != back) {
+            move = forward ? "move forward" : "move backward";
+        }
+        applyMoveCommand(client, move, false);
+
+        if (testModePreviousSprint != (actualSprint ? 1 : 0)) {
+            sendCommand(client, "player " + botName + (actualSprint ? " sprint" : " unsprint"));
+            testModePreviousSprint = actualSprint ? 1 : 0;
+        }
+
+        boolean wasJumping = testModePreviousMask >= 0 && (testModePreviousMask & 16) != 0;
+        if (jump && !wasJumping) sendCommand(client, "player " + botName + " jump once");
+
+        boolean wasAttacking = testModePreviousMask >= 0 && (testModePreviousMask & 64) != 0;
+        if (attack && !wasAttacking) sendCommand(client, "player " + botName + " attack once");
+
+        // sprintKey is retained in the source profile as part of the recorded input data;
+        // actualSprint is used for the command so the bot follows the observed sprint state.
+        if (sprintKey && !actualSprint && bot.onGround()) {
+            // A key hold alone does not force sprint if the recording shows sprint was not active.
+        }
+
+        testModePreviousMask = mask;
+    }
+
+    private Player findTestModeTarget(Minecraft client, Player bot) {
+        if (client == null || client.level == null) return null;
+        Player local = client.player;
+        if (local != null && local != bot && local.isAlive() && !local.isSpectator()) return local;
+        Player nearest = null;
+        double nearestDistance = 16.0;
+        for (Player candidate : client.level.players()) {
+            if (candidate == bot || !candidate.isAlive() || candidate.isSpectator()) continue;
+            double distance = bot.distanceTo(candidate);
+            if (distance < nearestDistance) {
+                nearest = candidate;
+                nearestDistance = distance;
+            }
+        }
+        return nearest;
+    }
 
     private void registerAdvancedCommands() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
@@ -2457,6 +2636,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
 
     private void processBotTick(Minecraft client, Player bot) {
+            if (testModeActive) {
+                tickRecordedTestMode(client, bot);
+                return;
+            }
             updateMoleEnvironment(client, bot);
             clientTicks++;
             if (movementDirectionSwitchCooldownTicks > 0) movementDirectionSwitchCooldownTicks--;
