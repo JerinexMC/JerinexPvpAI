@@ -432,6 +432,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     public void onInitializeClient() {
         if (!CONTROLLERS.contains(this)) CONTROLLERS.add(this);
         if (selectedController == null) selectedController = this;
+        CombatRecorder.register();
         registerCommands();
         registerAdvancedCommands();
         registerPearlTestCommands();
