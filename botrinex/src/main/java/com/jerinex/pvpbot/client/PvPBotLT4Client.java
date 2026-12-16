@@ -73,7 +73,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean criticalModeAwaitingHit = false;
     private boolean criticalModeJumpAfterLanding = false;
     private int criticalModeJumpCooldownTicks = 0;
-    private int criticalModeAggroCooldownTicks = 1800;
+    private int criticalModeAggroCooldownTicks = 0;
+    private int criticalModeAttackTimeoutTicks = 0;
     private int criticalModeWebStopHealth = 6;
     private UUID criticalModeOpponentUuid = null;
     private static boolean cobwebEnabled = true;
@@ -878,6 +879,35 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     )
             );
             dispatcher.register(
+                ClientCommandManager.literal("criticals")
+                    .then(ClientCommandManager.literal("player")
+                        .then(ClientCommandManager.argument("botname", StringArgumentType.word())
+                            .then(ClientCommandManager.literal("true").executes(ctx -> {
+                                String name = StringArgumentType.getString(ctx, "botname");
+                                PvPBotLT4Client target = findController(name);
+                                if (target == null) {
+                                    ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cNo managed bot named " + name));
+                                    return 0;
+                                }
+                                target.setSettingByName("criticals", true, Minecraft.getInstance());
+                                ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §aCriticals enabled for " + name));
+                                return 1;
+                            }))
+                            .then(ClientCommandManager.literal("false").executes(ctx -> {
+                                String name = StringArgumentType.getString(ctx, "botname");
+                                PvPBotLT4Client target = findController(name);
+                                if (target == null) {
+                                    ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cNo managed bot named " + name));
+                                    return 0;
+                                }
+                                target.setSettingByName("criticals", false, Minecraft.getInstance());
+                                ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cCriticals disabled for " + name));
+                                return 1;
+                            }))
+                        )
+                    )
+            );
+            dispatcher.register(
                 ClientCommandManager.literal("botrinex")
                     .then(ClientCommandManager.literal("gui")
                         .executes(ctx -> {
@@ -966,7 +996,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
                         .then(toggleBranch("strafe", val -> setSettingByName("strafe", val, Minecraft.getInstance())))
                         .then(toggleBranch("spacing", val -> setSettingByName("spacing", val, Minecraft.getInstance())))
                         .then(toggleBranch("stun", val -> setSettingByName("stun", val, Minecraft.getInstance())))
-                        .then(toggleBranch("criticals", val -> setSettingByName("criticals", val, Minecraft.getInstance())))
+                        .then(toggleBranch("criticals", val -> {
+                            PvPBotLT4Client target = selectedController == null ? this : selectedController;
+                            target.setSettingByName("criticals", val, Minecraft.getInstance());
+                        }))
                         .then(toggleBranch("cobweb", val -> setSettingByName("cobweb", val, Minecraft.getInstance())))
                         .then(toggleBranch("jumpreset", val -> setSettingByName("jumpreset", val, Minecraft.getInstance())))
                         .then(toggleBranch("dodgeweb", val -> setSettingByName("dodgeweb", val, Minecraft.getInstance())))
@@ -2464,6 +2497,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (aggroCooldownTicks > 0) aggroCooldownTicks--;
             if (aggroJumpCooldownTicks > 0) aggroJumpCooldownTicks--;
             if (criticalModeJumpCooldownTicks > 0) criticalModeJumpCooldownTicks--;
+            if (criticalModeAttackTimeoutTicks > 0) {
+                criticalModeAttackTimeoutTicks--;
+                if (criticalModeAttackTimeoutTicks == 0) criticalModeAwaitingHit = false;
+            }
             if (criticalModeAggroCooldownTicks > 0) criticalModeAggroCooldownTicks--;
             if (spinCooldownTicks > 0) spinCooldownTicks--;
             if (surroundEscapeCooldown > 0) surroundEscapeCooldown--;
@@ -5722,6 +5759,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && !bot.isInWater();
         if (criticalsEnabled && confirmedCritHit && criticalModeActive) {
             criticalModeAwaitingHit = false;
+            criticalModeAttackTimeoutTicks = 0;
             if (!isEntityTouchingAnyCobweb(client.level, opponent)) criticalModeJumpAfterLanding = true;
             else criticalModeJumpCooldownTicks = 0;
         }
@@ -6238,6 +6276,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         criticalModeJumpAfterLanding = false;
         criticalModeOpponentUuid = null;
         criticalModeJumpCooldownTicks = 0;
+        criticalModeAttackTimeoutTicks = 0;
         if (client != null) {
             sendCommand(client, "player " + botName + " stop");
             stopBotForcedShield(client);
@@ -6256,7 +6295,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void tickCriticalMode(Minecraft client, Player bot, Player opponent) {
-        if (criticalModeAggroCooldownTicks > 0) criticalModeAggroCooldownTicks--;
         if (!criticalsEnabled) {
             if (criticalModeActive) stopCriticalMode(client);
             return;
@@ -6324,6 +6362,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 + String.format(Locale.ROOT, "%.1f %.1f", rotation[0], rotation[1]));
             sendCommand(client, "player " + botName + " attack once");
             criticalModeAwaitingHit = true;
+            criticalModeAttackTimeoutTicks = 8;
             criticalModeJumpCooldownTicks = 5;
         }
     }
