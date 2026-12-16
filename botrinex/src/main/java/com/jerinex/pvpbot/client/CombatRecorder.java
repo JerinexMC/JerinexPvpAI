@@ -156,6 +156,11 @@ public final class CombatRecorder {
             + ",\"horizontal_speed\":" + num(Math.sqrt(v.x*v.x + v.z*v.z))
             + ",\"yaw\":" + num(self.getYRot()) + ",\"pitch\":" + num(self.getXRot())
             + ",\"forward_motion\":" + num(forwardMotion) + ",\"strafe_motion\":" + num(strafeMotion)
+            + ",\"keys\":{\"forward\":" + mc.options.keyUp.isDown()
+            + ",\"back\":" + mc.options.keyDown.isDown() + ",\"left\":" + mc.options.keyLeft.isDown()
+            + ",\"right\":" + mc.options.keyRight.isDown() + ",\"jump\":" + mc.options.keyJump.isDown()
+            + ",\"sneak\":" + mc.options.keyShift.isDown() + ",\"sprint\":" + mc.options.keySprint.isDown()
+            + ",\"attack\":" + mc.options.keyAttack.isDown() + ",\"use\":" + mc.options.keyUse.isDown() + "}"
             + ",\"on_ground\":" + self.onGround() + ",\"falling\":" + falling + ",\"rising\":" + rising
             + ",\"sprinting\":" + self.isSprinting() + ",\"crouching\":" + self.isCrouching()
             + ",\"blocking\":" + self.isBlocking() + ",\"swinging\":" + self.swinging
