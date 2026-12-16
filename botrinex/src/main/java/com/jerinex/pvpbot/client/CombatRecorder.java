@@ -206,9 +206,11 @@ public final class CombatRecorder {
     }
 
     private static boolean has(Player p, String id) {
-        for (ItemStack s : p.getInventory().items) if (!s.isEmpty() && id.equals(item(s))) return true;
-        for (ItemStack s : p.getInventory().offhand) if (!s.isEmpty() && id.equals(item(s))) return true;
-        return false;
+        for (int slot = 0; slot < p.getInventory().getContainerSize(); slot++) {
+            ItemStack stack = p.getInventory().getItem(slot);
+            if (!stack.isEmpty() && id.equals(item(stack))) return true;
+        }
+        return !p.getOffhandItem().isEmpty() && id.equals(item(p.getOffhandItem()));
     }
 
     private static String item(ItemStack stack) {
