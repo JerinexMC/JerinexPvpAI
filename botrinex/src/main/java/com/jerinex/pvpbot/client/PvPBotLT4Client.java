@@ -99,6 +99,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int testModePreviousMask = -1;
     private int testModePreviousSprint = -1;
     private int testModeLookRefreshTicks = 0;
+    private boolean testModePendingCritAttack = false;
+    private int testModeAttackRetryTicks = 0;
 
     private boolean moleModeEnabled = false;
     private int moleEnvironmentCheckTicks = 0;
@@ -1172,6 +1174,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         testModePreviousMask = -1;
         testModePreviousSprint = -1;
         testModeLookRefreshTicks = 0;
+        testModePendingCritAttack = false;
+        testModeAttackRetryTicks = 0;
         activeMoveCommand = null;
     }
 
@@ -1181,6 +1185,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         testModePreviousMask = -1;
         testModePreviousSprint = -1;
         testModeLookRefreshTicks = 0;
+        testModePendingCritAttack = false;
+        testModeAttackRetryTicks = 0;
         stopBotMove(client);
         sendCommand(client, "player " + botName + " stop");
         sendCommand(client, "player " + botName + " unsprint");
@@ -1236,7 +1242,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (jump && !wasJumping) sendCommand(client, "player " + botName + " jump once");
 
         boolean wasAttacking = testModePreviousMask >= 0 && (testModePreviousMask & 64) != 0;
-        if (attack && !wasAttacking) sendCommand(client, "player " + botName + " attack once");
+        if (attack && !wasAttacking) testModePendingCritAttack = true;
+
+        // The recording's attack press is a request, not permission to swing during ascent
+        // or while grounded. Wait for the bot's real descending state before sending it.
+        if (testModeAttackRetryTicks > 0) testModeAttackRetryTicks--;
+        boolean actuallyFalling = !bot.onGround() && bot.getDeltaMovement().y < -0.01D
+            && bot.fallDistance > 0.0F;
+        if (testModePendingCritAttack && actuallyFalling && testModeAttackRetryTicks <= 0) {
+            Player target = findTestModeTarget(client, bot);
+            if (target != null && bot.distanceTo(target) <= 4.25D) {
+                sendCommand(client, "player " + botName + " attack once");
+                testModePendingCritAttack = false;
+                testModeAttackRetryTicks = 2;
+            }
+        }
 
         // sprintKey is retained in the source profile as part of the recorded input data;
         // actualSprint is used for the command so the bot follows the observed sprint state.
