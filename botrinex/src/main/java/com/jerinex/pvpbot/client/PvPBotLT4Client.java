@@ -68,8 +68,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static boolean movementFixEnabled = false;
     private static boolean spacingEnabled = false;
     private static boolean stunEnabled = false;
-    private static boolean aggressiveEnabled = true;
-    private static boolean criticalsPreferenceEnabled = false;
+    private boolean criticalsEnabled = false;
+    private boolean criticalModeActive = false;
+    private boolean criticalModeAwaitingHit = false;
+    private boolean criticalModeJumpAfterLanding = false;
+    private int criticalModeJumpCooldownTicks = 0;
+    private int criticalModeAggroCooldownTicks = 1800;
+    private int criticalModeWebStopHealth = 6;
+    private UUID criticalModeOpponentUuid = null;
     private static boolean cobwebEnabled = true;
     private static boolean jumpResetEnabled = true;
     private static boolean dodgeWebEnabled = true;
@@ -678,7 +684,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         map.put("movementfix", movementFixEnabled);
         map.put("spacing", spacingEnabled);
         map.put("stun", stunEnabled);
-        map.put("aggressive", aggressiveEnabled);
+        if (selectedController != null) map.put("criticals", selectedController.criticalsEnabled);
         map.put("cobweb", cobwebEnabled);
         map.put("jumpreset", jumpResetEnabled);
         map.put("dodgeweb", dodgeWebEnabled);
@@ -717,11 +723,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 }
             }
             case "stun" -> stunEnabled = val;
-            case "aggressive" -> {
-                aggressiveEnabled = val;
-                if (!val) {
-                    stopAggroMovement(client);
-                }
+            case "criticals" -> {
+                criticalsEnabled = val;
+                if (!val) stopCriticalMode(client);
             }
             case "cobweb" -> {
                 cobwebEnabled = val;
@@ -875,13 +879,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             );
             dispatcher.register(
                 ClientCommandManager.literal("botrinex")
-                    .then(toggleBranch("criticals", val -> {
-                criticalsPreferenceEnabled = val;
-                Minecraft mc = Minecraft.getInstance();
-                if (mc.player != null) mc.player.displayClientMessage(
-                    Component.literal("§8[§bBotRinex§8] §7Criticals: " + (val ? "§aON" : "§cOFF")), false);
-            }))
-            .then(ClientCommandManager.literal("gui")
+                    .then(ClientCommandManager.literal("gui")
                         .executes(ctx -> {
                             Minecraft mc = Minecraft.getInstance();
                             mc.execute(() -> mc.setScreen(new BotSettingsScreen()));
@@ -968,7 +966,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                         .then(toggleBranch("strafe", val -> setSettingByName("strafe", val, Minecraft.getInstance())))
                         .then(toggleBranch("spacing", val -> setSettingByName("spacing", val, Minecraft.getInstance())))
                         .then(toggleBranch("stun", val -> setSettingByName("stun", val, Minecraft.getInstance())))
-                        .then(toggleBranch("aggressive", val -> setSettingByName("aggressive", val, Minecraft.getInstance())))
+                        .then(toggleBranch("criticals", val -> setSettingByName("criticals", val, Minecraft.getInstance())))
                         .then(toggleBranch("cobweb", val -> setSettingByName("cobweb", val, Minecraft.getInstance())))
                         .then(toggleBranch("jumpreset", val -> setSettingByName("jumpreset", val, Minecraft.getInstance())))
                         .then(toggleBranch("dodgeweb", val -> setSettingByName("dodgeweb", val, Minecraft.getInstance())))
@@ -2465,7 +2463,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (helmetAxeCooldownTicks > 0) helmetAxeCooldownTicks--;
             if (aggroCooldownTicks > 0) aggroCooldownTicks--;
             if (aggroJumpCooldownTicks > 0) aggroJumpCooldownTicks--;
-            if (aggressiveJumpStopTicks > 0) aggressiveJumpStopTicks--;
+            if (criticalModeJumpCooldownTicks > 0) criticalModeJumpCooldownTicks--;
+            if (criticalModeAggroCooldownTicks > 0) criticalModeAggroCooldownTicks--;
             if (spinCooldownTicks > 0) spinCooldownTicks--;
             if (surroundEscapeCooldown > 0) surroundEscapeCooldown--;
             if (idleJumpCooldownTicks > 0) idleJumpCooldownTicks--;
@@ -2487,7 +2486,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
 
             // A queued crit jump cannot interrupt a special item/escape sequence.
-            if (!isSpecialActionLocked()) tickQueuedCritJump(client, bot);
+            if (!isSpecialActionLocked()) tickCriticalMode(client, bot, findLockedOpponent(client, bot));
 
             boolean botTouchingCobweb = isEntityTouchingAnyCobweb(client.level, bot);
             Player opponent = findLockedOpponent(client, bot);
@@ -2594,10 +2593,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 tickBlockClimb(client, bot, opponent);
             }
             if (!isSpecialActionLocked()) {
-                tickShieldPunish(client, bot, opponent, botTookDamage);
-                tickShieldBreakStun(client, bot, opponent);
-                tickAggressiveCombat(client, bot, opponent, botTouchingCobweb,
-                    opponent != null && opponent.isAlive() && isEntityTouchingAnyCobweb(client.level, opponent));
+                if (!criticalModeActive) {
+                    tickShieldPunish(client, bot, opponent, botTookDamage);
+                    tickShieldBreakStun(client, bot, opponent);
+                }
             }
 
             // Never spam sword while touching cobweb
@@ -2765,11 +2764,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
             // Upgraded aggro
             {
-                if (aggressiveEnabled) {
-                    handleUpgradedAggro(client, bot, opponent, oppTouchingCobweb);
-                } else if (aggroActiveTicks > 0) {
-                    stopAggroMovement(client);
-                }
+                if (criticalModeActive) stopAggroMovement(client);
+                else handleUpgradedAggro(client, bot, opponent, oppTouchingCobweb);
             }
 
             // Dodgeweb setting
@@ -5650,7 +5646,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (!pendingCritJumpAfterLanding) return;
 
         // Only chain if the bot lands within four ticks of the confirmed crit.
-        if (!criticalsPreferenceEnabled || !aggressiveEnabled || client.level == null
+        if (!criticalsEnabled || false || client.level == null
             || isEntityTouchingAnyCobweb(client.level, bot)) {
             pendingCritJumpAfterLanding = false;
             pendingCritJumpDelayTicks = -1;
@@ -5724,9 +5720,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && bot.fallDistance > 0.0F
             && !bot.isSprinting()
             && !bot.isInWater();
-        if (criticalsPreferenceEnabled && confirmedCritHit) {
-            pendingCritJumpAfterLanding = true;
-            pendingCritJumpDelayTicks = 4;
+        if (criticalsEnabled && confirmedCritHit && criticalModeActive) {
+            criticalModeAwaitingHit = false;
+            if (!isEntityTouchingAnyCobweb(client.level, opponent)) criticalModeJumpAfterLanding = true;
+            else criticalModeJumpCooldownTicks = 0;
         }
 
         boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
@@ -6235,9 +6232,105 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 
+    private void stopCriticalMode(Minecraft client) {
+        criticalModeActive = false;
+        criticalModeAwaitingHit = false;
+        criticalModeJumpAfterLanding = false;
+        criticalModeOpponentUuid = null;
+        criticalModeJumpCooldownTicks = 0;
+        if (client != null) {
+            sendCommand(client, "player " + botName + " stop");
+            stopBotForcedShield(client);
+        }
+    }
+
+    private void startCriticalMode(Minecraft client, Player opponent) {
+        criticalModeActive = true;
+        criticalModeAwaitingHit = false;
+        criticalModeJumpAfterLanding = false;
+        criticalModeOpponentUuid = opponent.getUUID();
+        criticalModeWebStopHealth = randomRange(4, 10);
+        criticalModeJumpCooldownTicks = 0;
+        stopBotForcedShield(client);
+        sendCommand(client, "player " + botName + " stop");
+    }
+
+    private void tickCriticalMode(Minecraft client, Player bot, Player opponent) {
+        if (criticalModeAggroCooldownTicks > 0) criticalModeAggroCooldownTicks--;
+        if (!criticalsEnabled) {
+            if (criticalModeActive) stopCriticalMode(client);
+            return;
+        }
+        if (opponent == null || !opponent.isAlive()) {
+            if (criticalModeActive) stopCriticalMode(client);
+            return;
+        }
+
+        boolean botWebbed = isEntityTouchingAnyCobweb(client.level, bot);
+        boolean opponentWebbed = isEntityTouchingAnyCobweb(client.level, opponent);
+        if (botWebbed) {
+            if (criticalModeActive) stopCriticalMode(client);
+            return;
+        }
+        if (criticalModeOpponentUuid != null && !criticalModeOpponentUuid.equals(opponent.getUUID())) {
+            stopCriticalMode(client);
+        }
+
+        double distance = bot.distanceTo(opponent);
+        boolean opponentHoldingFood = isHoldingFood(opponent);
+        boolean opponentEatingFood = opponent.isUsingItem() && opponentHoldingFood;
+        boolean lowHealthTrade = opponent.getHealth() <= 8.0F && opponent.getHealth() >= bot.getHealth();
+
+        boolean foodTrigger = distance <= 7.0 && (opponentHoldingFood || opponentEatingFood);
+        if (!criticalModeActive && (foodTrigger || lowHealthTrade || opponentWebbed)) {
+            startCriticalMode(client, opponent);
+        }
+
+        // Every 90 seconds, occasionally trigger a surprise critical-mode aggro burst.
+        if (!criticalModeActive && criticalModeAggroCooldownTicks <= 0) {
+            if (distance <= 9.0 && RANDOM.nextFloat() < 0.50F) startCriticalMode(client, opponent);
+            criticalModeAggroCooldownTicks = 1800;
+        }
+        if (!criticalModeActive) return;
+
+        if (opponentWebbed && opponent.getHealth() <= criticalModeWebStopHealth) {
+            stopCriticalMode(client);
+            return;
+        }
+
+        if (criticalModeJumpAfterLanding) {
+            if (bot.onGround()) {
+                criticalModeJumpAfterLanding = false;
+                criticalModeJumpCooldownTicks = 2;
+                sendCommand(client, "player " + botName + " jump once");
+            }
+            return;
+        }
+        if (criticalModeAwaitingHit) return;
+
+        if (bot.onGround() && criticalModeJumpCooldownTicks <= 0) {
+            stopBotForcedShield(client);
+            sendCommand(client, "player " + botName + " jump once");
+            criticalModeJumpCooldownTicks = 2;
+            return;
+        }
+
+        // Attack only during descent, never while rising or merely airborne.
+        if (!bot.onGround() && bot.getDeltaMovement().y < -0.05 && bot.fallDistance > 0.05F
+            && !bot.isSprinting() && !bot.isInWater() && !bot.isPassenger()
+            && distance <= 3.1 && bot.hasLineOfSight(opponent)) {
+            float[] rotation = computeLookYawPitch(bot.getEyePosition(1.0F), opponent.getEyePosition(0.65F));
+            sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s "
+                + String.format(Locale.ROOT, "%.1f %.1f", rotation[0], rotation[1]));
+            sendCommand(client, "player " + botName + " attack once");
+            criticalModeAwaitingHit = true;
+            criticalModeJumpCooldownTicks = 5;
+        }
+    }
+
     private void tickPendingCriticalAttack(Minecraft client, Player bot, Player opponent) {
         if (!pendingCriticalAttack) return;
-        if (!criticalsPreferenceEnabled || !aggressiveEnabled || opponent == null
+        if (!criticalsEnabled || false || opponent == null
             || !opponent.isAlive() || botTouchingCobwebForCritical(client, bot)) {
             pendingCriticalAttack = false;
             pendingCriticalAttackTicks = -1;
@@ -6285,7 +6378,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // Resolve an already-started crit jump before considering another jump.
         tickPendingCriticalAttack(client, bot, opponent);
 
-        if (!aggressiveEnabled) return;
+        if (false) return;
 
         // Never attempt jump chains while the bot itself is webbed.
         if (botTouchingCobweb) {
@@ -6314,7 +6407,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Trapped or actively eating opponents trigger a deliberate crit attempt every
         // grounded cycle; low-health and neutral targets retain lower-probability jumps.
-        boolean criticalJump = criticalsPreferenceEnabled && aggressiveEnabled
+        boolean criticalJump = criticalsEnabled
             && (opponentWebbedOrEating
                 || (opponentLowHealth && RANDOM.nextFloat() < 0.45F)
                 || RANDOM.nextFloat() < 0.035F);
