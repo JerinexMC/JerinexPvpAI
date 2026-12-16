@@ -6390,6 +6390,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && !bot.isInWater() && !bot.isPassenger()
             && distance <= 3.6 && bot.hasLineOfSight(opponent)) {
             // Re-assert unsprint immediately before the swing as well as in the tick-level sync.
+            sendCommand(client, "player " + botName + " unsprint");
             float[] rotation = computeLookYawPitch(bot.getEyePosition(1.0F), opponent.getEyePosition(0.65F));
             sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s "
                 + String.format(Locale.ROOT, "%.1f %.1f", rotation[0], rotation[1]));
