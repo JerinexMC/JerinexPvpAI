@@ -133,6 +133,10 @@ public final class CombatRecorder {
         }
 
         recordBlocks(mc, self, events);
+        events.append(']');
+        double yawRadians = Math.toRadians(self.getYRot());
+        double forwardMotion = -Math.sin(yawRadians) * v.x + Math.cos(yawRadians) * v.z;
+        double strafeMotion = Math.cos(yawRadians) * v.x + Math.sin(yawRadians) * v.z;
         String targetJson = target == null ? "null" :
             "{\"name\":\"" + esc(target.getName().getString()) + "\",\"health\":" + num(target.getHealth())
             + ",\"max_health\":" + num(target.getMaxHealth()) + ",\"absorption\":" + num(target.getAbsorptionAmount())
@@ -150,6 +154,8 @@ public final class CombatRecorder {
             + ",\"x\":" + num(p.x) + ",\"y\":" + num(p.y) + ",\"z\":" + num(p.z)
             + ",\"vx\":" + num(v.x) + ",\"vy\":" + num(v.y) + ",\"vz\":" + num(v.z)
             + ",\"horizontal_speed\":" + num(Math.sqrt(v.x*v.x + v.z*v.z))
+            + ",\"yaw\":" + num(self.getYRot()) + ",\"pitch\":" + num(self.getXRot())
+            + ",\"forward_motion\":" + num(forwardMotion) + ",\"strafe_motion\":" + num(strafeMotion)
             + ",\"on_ground\":" + self.onGround() + ",\"falling\":" + falling + ",\"rising\":" + rising
             + ",\"sprinting\":" + self.isSprinting() + ",\"crouching\":" + self.isCrouching()
             + ",\"blocking\":" + self.isBlocking() + ",\"swinging\":" + self.swinging
