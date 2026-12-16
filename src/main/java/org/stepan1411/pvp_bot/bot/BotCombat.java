@@ -29,6 +29,10 @@ public class BotCombat {
         public Entity target = null;
         public String forcedTargetName = null;
         public int attackCooldown = 0;
+        public int realisticAimDisconnectTicks = 0;
+        public int realisticAimCooldownTicks = 0;
+        public float realisticAimHealthThreshold = 13.0f;
+        public boolean realisticAimFirstCloseHit = true;
         public int backstabCooldownTicks = 0;
         public boolean backstabAttemptActive = false;
         public java.util.UUID backstabTargetUuid = null;
@@ -38,8 +42,6 @@ public class BotCombat {
         public float encounterBotLastHealth = -1.0f;
         public boolean encounterHadHit = false;
         public long lastCombatActivityTick = 0L;
-        public boolean critPriorityChosen = false;
-        public boolean critPriorityForAttack = false;
         public int bowDrawTicks = 0;
         public boolean isDrawingBow = false;
         public Entity lastAttacker = null;
@@ -97,9 +99,11 @@ public class BotCombat {
         public int shieldHitTicks = 0;
         public int shieldBreakDelay = -1;
         public int shieldBreakCooldown = 0;
+        public int realisticShieldBreakCooldownTicks = 0;
+        public int realisticShieldBreakDelayTicks = -1;
+        public boolean realisticShieldBreakRollMade = false;
         public PlayerEntity shieldBreakTarget = null;
         public long shieldBreakStartedAt = 0L;
-        public int critFallTicks = 0;
         public int hitSelectDelayTicks = 0;
         public int strafeCooldown = 0;
         public int strafeDir = 1;
@@ -333,6 +337,9 @@ public class BotCombat {
         if (state.attackCooldown > 0) {
             state.attackCooldown--;
         }
+        if (state.realisticShieldBreakCooldownTicks > 0) state.realisticShieldBreakCooldownTicks--;
+        if (state.realisticAimDisconnectTicks > 0) state.realisticAimDisconnectTicks--;
+        if (state.realisticAimCooldownTicks > 0) state.realisticAimCooldownTicks--;
         if (state.backstabCooldownTicks > 0) {
             state.backstabCooldownTicks--;
         }
@@ -359,18 +366,18 @@ public class BotCombat {
             state.encounterBotLastHealth = -1.0f;
             state.firstEncounterDelayTicks = 0;
             state.encounterHadHit = false;
-            state.critPriorityChosen = false;
         } else {
             boolean targetChanged = !target.getUuid().equals(state.encounterTargetUuid);
             if (targetChanged) {
                 state.encounterTargetUuid = target.getUuid();
+                state.realisticAimFirstCloseHit = true;
+                state.realisticAimHealthThreshold = 13.0f + random.nextFloat() * 7.0f;
                 state.encounterTargetLastHealth = target instanceof LivingEntity living ? living.getHealth() : -1.0f;
                 state.encounterBotLastHealth = bot.getHealth();
                 state.lastCombatActivityTick = encounterTick;
                 state.encounterHadHit = false;
                 int reactionDelay = random.nextInt(settings.getFirstEncounterDelayMaxTicks() - settings.getFirstEncounterDelayMinTicks() + 1) + settings.getFirstEncounterDelayMinTicks();
                 state.firstEncounterDelayTicks = reactionDelay == 0 ? 0 : reactionDelay + 1;
-                state.critPriorityChosen = false;
             } else {
                 boolean tookDamage = state.encounterBotLastHealth >= 0.0f
                     && bot.getHealth() < state.encounterBotLastHealth - 0.001f;
@@ -388,7 +395,6 @@ public class BotCombat {
                     state.lastCombatActivityTick = encounterTick;
                     int reactionDelay = random.nextInt(settings.getFirstEncounterDelayMaxTicks() - settings.getFirstEncounterDelayMinTicks() + 1) + settings.getFirstEncounterDelayMinTicks();
                     state.firstEncounterDelayTicks = reactionDelay == 0 ? 0 : reactionDelay + 1;
-                    state.critPriorityChosen = false;
                 }
             }
         }
@@ -555,7 +561,7 @@ public class BotCombat {
 
         boolean shouldLookAt = !utilsState.isThrowingPotion;
         
-        if (shouldLookAt && bot.canSee(target)) {
+        if (shouldLookAt && bot.canSee(target) && state.realisticAimDisconnectTicks <= 0) {
             BotNavigation.lookAt(bot, target);
         }
         
@@ -816,7 +822,8 @@ public class BotCombat {
         state.maceGroundChoiceTarget = null;
         state.useGroundMeleeAgainstMace = false;
 
-        double meleeRange = settings.getMeleeRange();
+        // Vanilla player reach is about three blocks; do not issue melee attacks beyond it.
+        double meleeRange = Math.min(3.0, settings.getMeleeRange());
         double rangedMinRange = settings.getRangedMinRange();
         double maceRange = settings.getMaceRange();
         double spearRange = settings.getSpearRange();
@@ -996,6 +1003,7 @@ public class BotCombat {
 
     private static void handleMeleeCombat(ServerPlayerEntity bot, Entity target, CombatState state, double distance, BotSettings settings, net.minecraft.server.MinecraftServer server) {
         var utilsState = BotUtils.getState(bot.getName().getString());
+        if (state.realisticAimDisconnectTicks > 0) return;
         
  
         if (state.isUsingShield && !bot.isBlocking()) {
@@ -1024,7 +1032,24 @@ public class BotCombat {
             if (state.shieldBreakTarget != blockingPlayer) {
                 state.shieldBreakTarget = blockingPlayer;
                 state.shieldBreakStartedAt = System.currentTimeMillis();
-                state.shieldBreakDelay = 1 + random.nextInt(9);
+                state.shieldBreakDelay = -1;
+                state.realisticShieldBreakDelayTicks = -1;
+                state.realisticShieldBreakRollMade = false;
+            }
+
+            // RealisticAimPlus: sometimes reacts more slowly to a close shield on the surface.
+            // Sky visibility on both players prevents this behavior from activating underground/in Mole.
+            if (!state.realisticShieldBreakRollMade && state.shieldBreakCooldown <= 0) {
+                state.realisticShieldBreakRollMade = true;
+                boolean surfaceOnly = bot.getEntityWorld().isSkyVisible(bot.getBlockPos())
+                    && blockingPlayer.getEntityWorld().isSkyVisible(blockingPlayer.getBlockPos());
+                if (settings.isRealisticAimPlusEnabled() && surfaceOnly && distance <= 2.0
+                    && state.realisticShieldBreakCooldownTicks <= 0 && random.nextInt(100) < 65) {
+                    state.realisticShieldBreakDelayTicks = 15 + random.nextInt(6);
+                    state.realisticShieldBreakCooldownTicks = 200 + random.nextInt(201);
+                }
+                state.shieldBreakDelay = state.realisticShieldBreakDelayTicks >= 0
+                    ? state.realisticShieldBreakDelayTicks : 1 + random.nextInt(9);
             } else if (state.shieldBreakDelay < 0 && state.shieldBreakCooldown <= 0) {
                 state.shieldBreakDelay = 1 + random.nextInt(9);
             } else if (state.shieldBreakDelay > 0) {
@@ -1063,6 +1088,8 @@ public class BotCombat {
             }
             state.shieldBreakTarget = null;
             state.shieldBreakDelay = -1;
+            state.realisticShieldBreakDelayTicks = -1;
+            state.realisticShieldBreakRollMade = false;
             state.shieldBreakStartedAt = 0L;
             if (state.shieldBreakCooldown > 0) state.shieldBreakCooldown--;
         }
@@ -1070,24 +1097,39 @@ public class BotCombat {
         if (state.isDrawingBow) {
             stopUsingBow(bot, state);
         }
-        
-        double meleeRange = settings.getMeleeRange();
+
+        // BotRinex owns critical timing; this server-side path handles ordinary melee reach and attacks.
+
+        // Vanilla player reach is about three blocks; never issue melee attacks beyond it.
+        double meleeRange = Math.min(3.0, settings.getMeleeRange());
+        double pursuitSpeed = settings.getMoveSpeed();
 
         // Automatic cobweb placement is disabled; the separate /bot cobweb command is untouched.
 
-        if (distance > meleeRange) {
-            // Do not orbit a target trapped in cobwebs; approach directly so the
-            // bot keeps its crosshair on the exposed hitbox instead of circling.
-            if (touchingCobweb(target)) {
-                BotNavigation.moveToward(bot, target, settings.getMoveSpeed());
-            } else {
+        if (touchingCobweb(target)) {
+            // Hold a 1-2 block buffer around a webbed opponent; never path into the web.
+            if (distance > 2.0) {
                 BotNavigation.moveTowardCombat(
                     bot,
                     new Vec3d(target.getX(), target.getY(), target.getZ()),
-                    settings.getMoveSpeed(),
+                    pursuitSpeed * 0.35,
                     0.0f
                 );
+            } else if (distance < 1.0) {
+                BotNavigation.moveAway(bot, target, settings.getMoveSpeed() * 0.45);
+            } else {
+                var velocity = bot.getVelocity();
+                bot.setVelocity(velocity.x * 0.35, velocity.y, velocity.z * 0.35);
+                bot.forwardSpeed = 0.0f;
+                bot.sidewaysSpeed = 0.0f;
             }
+        } else if (distance > meleeRange) {
+                BotNavigation.moveTowardCombat(
+                    bot,
+                    new Vec3d(target.getX(), target.getY(), target.getZ()),
+                    pursuitSpeed,
+                    0.0f
+                );
         } else if (distance < 1.5) {
             // Stay in the fight at point-blank range; use a lateral correction,
             // not a backward retreat that gives the opponent free space.
@@ -1169,6 +1211,7 @@ public class BotCombat {
         }
 
         if (distance <= meleeRange && state.attackCooldown <= 0) {
+            if (touchingCobweb(target) && distance <= 2.0) return;
             if (!bot.canSee(target)) return;
             if (state.firstEncounterDelayTicks > 0) return;
             if (state.hitSelectDelayTicks > 0) {
@@ -1181,7 +1224,27 @@ public class BotCombat {
             if (bot.getAttackCooldownProgress(0.5f) < 1.0f) {
                 return;
             }
-            
+
+            // RealisticAimPlus occasionally gives a close-range opponent a fair opening.
+            // The health gate is randomized per encounter between 6.5 and 10 hearts.
+            boolean realisticAimEligible = settings.isRealisticAimPlusEnabled()
+                && target instanceof PlayerEntity
+                && distance <= 1.5
+                && (bot.isBlocking() || bot.getHealth() <= state.realisticAimHealthThreshold);
+            if (realisticAimEligible && state.realisticAimCooldownTicks <= 0) {
+                int missChance = state.realisticAimFirstCloseHit ? 50 : 65;
+                state.realisticAimFirstCloseHit = false;
+                if (random.nextInt(100) < missChance) {
+                    state.realisticAimDisconnectTicks = 36; // 1.8 seconds at 20 TPS
+                    state.realisticAimCooldownTicks = 140 + random.nextInt(201); // 7-17 seconds
+                    float yawOffset = (random.nextBoolean() ? -1.0f : 1.0f)
+                        * (18.0f + random.nextFloat() * 22.0f);
+                    bot.setYaw(bot.getYaw() + yawOffset);
+                    bot.swingHand(Hand.MAIN_HAND);
+                    state.attackCooldown = settings.getAttackCooldown();
+                    return;
+                }
+            }
 
             // Shield breaking is handled independently of the normal attack cooldown above.
             
@@ -1202,55 +1265,12 @@ public class BotCombat {
             }
             
 
-            if (!state.critPriorityChosen) {
-                state.critPriorityForAttack = settings.isCriticalsEnabled()
-                    && settings.isPrioritizeCritEnabled()
-                    && random.nextInt(100) < settings.getPrioritizeCritChance();
-                state.critPriorityChosen = true;
-            }
-            if (state.critPriorityForAttack && !bot.isTouchingWater() && !bot.isSubmergedInWater()) {
-                if (bot.isOnGround()) {
-                    bot.jump();
-                    state.critFallTicks = 0;
-                    return;
-                } else if (bot.getVelocity().y < -0.05 && bot.fallDistance > 0.0f) {
-                    // Keep sprint until the final critical window. Release it only
-                    // on the descending tick immediately before the configured hit.
-                    int requiredFallTicks = settings.getCriticalFallTicks();
-                    if (settings.isPCritEnabled()
-                        && distance <= 3.3
-                        && state.critFallTicks + 2 >= requiredFallTicks) {
-                        bot.setSprinting(false);
-                    }
-                    state.critFallTicks++;
-                    if (state.critFallTicks >= requiredFallTicks) {
-                        // A real critical requires an actual descending fall and no sprint.
-                        // Never manufacture fall distance: wait for vanilla's real fall state.
-                        if (bot.isSprinting()) bot.setSprinting(false);
-                        if (bot.fallDistance >= 0.1f) {
-                            attack(bot, target);
-                        } else {
-                            return;
-                        }
-                        state.critFallTicks = 0;
-                        state.critPriorityChosen = false;
-                        state.critPriorityForAttack = false;
-                        int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
-                        state.attackCooldown = cooldown;
-                    }
-                }
-            } else {
-                attackWithCarpet(bot, target, server);
-                state.critPriorityChosen = false;
-                state.critPriorityForAttack = false;
-                
-                int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
-                state.attackCooldown = cooldown;
-            }
+            attackWithCarpet(bot, target, server);
+
+            int baseCooldown = settings.getAttackCooldown();
+            int cooldown = lowHealth ? (int)(baseCooldown * 1.5) : baseCooldown;
+            state.attackCooldown = cooldown;
         } else {
-            state.critFallTicks = 0;
-            state.critPriorityChosen = false;
-            state.critPriorityForAttack = false;
 
             int currentSlot = org.stepan1411.pvp_bot.utils.InventoryHelper.getSelectedSlot(inventory);
             ItemStack currentItem = inventory.getStack(currentSlot);

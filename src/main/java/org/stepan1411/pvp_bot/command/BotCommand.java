@@ -86,18 +86,6 @@ public class BotCommand {
     private static void registerRoot(CommandDispatcher<ServerCommandSource> dispatcher, String rootLiteral) {
         dispatcher.register(cmd(rootLiteral, "PvP Bot control")
             .requires(s -> true)
-            .then(CommandManager.literal("p-crit")
-                .then(CommandManager.literal("true").executes(ctx -> {
-                    BotSettings.get().setPCritEnabled(true);
-                    ctx.getSource().sendFeedback(() -> Text.literal("P-crits enabled"), false);
-                    return 1;
-                }))
-                .then(CommandManager.literal("false").executes(ctx -> {
-                    BotSettings.get().setPCritEnabled(false);
-                    ctx.getSource().sendFeedback(() -> Text.literal("P-crits disabled"), false);
-                    return 1;
-                }))
-            )
 
             // ========== SPAWN ==========
             .then(CommandManager.literal("spawn")
@@ -118,6 +106,20 @@ public class BotCommand {
                 .executes(BotCommand::removeAll))
 
             // ========== SETTINGS ==========
+            .then(CommandManager.literal("settings")
+                .then(CommandManager.literal("realisticaimplus")
+                    .then(CommandManager.literal("true").executes(ctx -> {
+                        BotSettings.get().setRealisticAimPlusEnabled(true);
+                        ctx.getSource().sendFeedback(() -> Text.literal("RealisticAimPlus enabled"), false);
+                        return 1;
+                    }))
+                    .then(CommandManager.literal("false").executes(ctx -> {
+                        BotSettings.get().setRealisticAimPlusEnabled(false);
+                        ctx.getSource().sendFeedback(() -> Text.literal("RealisticAimPlus disabled"), false);
+                        return 1;
+                    }))
+                )
+            )
             .then(buildSettings())
 
             // ========== BOT-MANAGEMENT ==========
@@ -379,14 +381,22 @@ public class BotCommand {
         settings.then(doubleSetting("drop-distance", "Drop check distance", () -> BotSettings.get().getDropDistance(), v -> BotSettings.get().setDropDistance(v), 1.0, 10.0, BotSettings.DEFAULTS::getDropDistance));
         settings.then(intSetting("interval", "Equipment check interval (ticks)", () -> BotSettings.get().getCheckInterval(), v -> BotSettings.get().setCheckInterval(v), 1, 100, BotSettings.DEFAULTS::getCheckInterval));
         settings.then(boolSetting("combat", "Enable combat AI", () -> BotSettings.get().isCombatEnabled(), v -> BotSettings.get().setCombatEnabled(v), BotSettings.DEFAULTS::isCombatEnabled));
+        settings.then(CommandManager.literal("criticals")
+            .then(CommandManager.literal("true").executes(ctx -> {
+                ctx.getSource().sendFeedback(() -> Text.literal("PvPBot criticals are permanently disabled; use /botrinex criticals for BotRinex's optional feature."), false);
+                return 1;
+            }))
+            .then(CommandManager.literal("false").executes(ctx -> {
+                ctx.getSource().sendFeedback(() -> Text.literal("PvPBot criticals: false"), false);
+                return 1;
+            }))
+        );
         settings.then(boolSetting("revenge", "Auto-attack last damager", () -> BotSettings.get().isRevengeEnabled(), v -> BotSettings.get().setRevengeEnabled(v), BotSettings.DEFAULTS::isRevengeEnabled));
         settings.then(boolSetting("auto-target", "Auto-target nearest player", () -> BotSettings.get().isAutoTargetEnabled(), v -> BotSettings.get().setAutoTargetEnabled(v), BotSettings.DEFAULTS::isAutoTargetEnabled));
         settings.then(boolSetting("target-players", "Target real players", () -> BotSettings.get().isTargetPlayers(), v -> BotSettings.get().setTargetPlayers(v), BotSettings.DEFAULTS::isTargetPlayers));
         settings.then(boolSetting("target-mobs", "Target hostile mobs", () -> BotSettings.get().isTargetHostileMobs(), v -> BotSettings.get().setTargetHostileMobs(v), BotSettings.DEFAULTS::isTargetHostileMobs));
         settings.then(boolSetting("target-bots", "Target other bots", () -> BotSettings.get().isTargetOtherBots(), v -> BotSettings.get().setTargetOtherBots(v), BotSettings.DEFAULTS::isTargetOtherBots));
-        settings.then(boolSetting("criticals", "Jump-crit on melee attacks", () -> BotSettings.get().isCriticalsEnabled(), v -> BotSettings.get().setCriticalsEnabled(v), BotSettings.DEFAULTS::isCriticalsEnabled));
-        settings.then(intSetting("crit-fall-ticks", "Falling ticks before crit attack", () -> BotSettings.get().getCriticalFallTicks(), v -> BotSettings.get().setCriticalFallTicks(v), 1, 10, BotSettings.DEFAULTS::getCriticalFallTicks));
-        settings.then(boolSetting("ranged", "Use bows/crossbows", () -> BotSettings.get().isRangedEnabled(), v -> BotSettings.get().setRangedEnabled(v), BotSettings.DEFAULTS::isRangedEnabled));
+                        settings.then(boolSetting("ranged", "Use bows/crossbows", () -> BotSettings.get().isRangedEnabled(), v -> BotSettings.get().setRangedEnabled(v), BotSettings.DEFAULTS::isRangedEnabled));
         settings.then(doubleSetting("ranged-min-range", "Min bow distance", () -> BotSettings.get().getRangedMinRange(), v -> BotSettings.get().setRangedMinRange(v), 3.0, 20.0, BotSettings.DEFAULTS::getRangedMinRange));
         settings.then(doubleSetting("ranged-optimal-range", "Ideal bow distance", () -> BotSettings.get().getRangedOptimalRange(), v -> BotSettings.get().setRangedOptimalRange(v), 10.0, 50.0, BotSettings.DEFAULTS::getRangedOptimalRange));
         settings.then(doubleSetting("ranged-max-range", "Max bow engagement range", () -> BotSettings.get().getRangedMaxRange(), v -> BotSettings.get().setRangedMaxRange(v), 15.0, 100.0, BotSettings.DEFAULTS::getRangedMaxRange));
@@ -402,9 +412,7 @@ public class BotCommand {
         settings.then(intSetting("first-hit-min", "Minimum first-encounter hit delay (ticks)", () -> BotSettings.get().getFirstEncounterDelayMinTicks(), v -> BotSettings.get().setFirstEncounterDelayMinTicks(v), 0, 40, BotSettings.DEFAULTS::getFirstEncounterDelayMinTicks));
         settings.then(intSetting("first-hit-max", "Maximum first-encounter hit delay (ticks)", () -> BotSettings.get().getFirstEncounterDelayMaxTicks(), v -> BotSettings.get().setFirstEncounterDelayMaxTicks(v), 0, 40, BotSettings.DEFAULTS::getFirstEncounterDelayMaxTicks));
         settings.then(intSetting("encounter-reset", "No-damage time before new encounter (ticks)", () -> BotSettings.get().getEncounterResetTicks(), v -> BotSettings.get().setEncounterResetTicks(v), 20, 1200, BotSettings.DEFAULTS::getEncounterResetTicks));
-        settings.then(boolSetting("prioritize-crit", "Wait for falling critical hits", () -> BotSettings.get().isPrioritizeCritEnabled(), v -> BotSettings.get().setPrioritizeCritEnabled(v), BotSettings.DEFAULTS::isPrioritizeCritEnabled));
-        settings.then(intSetting("prioritize-crit-chance", "Chance to wait for falling crit (%)", () -> BotSettings.get().getPrioritizeCritChance(), v -> BotSettings.get().setPrioritizeCritChance(v), 0, 100, BotSettings.DEFAULTS::getPrioritizeCritChance));
-        settings.then(intSetting("backstab-chance", "Chance to attempt a backstab (%)", () -> BotSettings.get().getBackstabChance(), v -> BotSettings.get().setBackstabChance(v), 0, 100, BotSettings.DEFAULTS::getBackstabChance));
+                        settings.then(intSetting("backstab-chance", "Chance to attempt a backstab (%)", () -> BotSettings.get().getBackstabChance(), v -> BotSettings.get().setBackstabChance(v), 0, 100, BotSettings.DEFAULTS::getBackstabChance));
         settings.then(intSetting("backstab-cooldown", "Ticks between backstab attempts", () -> BotSettings.get().getBackstabCooldownTicks(), v -> BotSettings.get().setBackstabCooldownTicks(v), 20, 1200, BotSettings.DEFAULTS::getBackstabCooldownTicks));
         settings.then(doubleSetting("move-speed", "Movement speed multiplier", () -> BotSettings.get().getMoveSpeed(), v -> BotSettings.get().setMoveSpeed(v), 0.1, 2.0, BotSettings.DEFAULTS::getMoveSpeed));
         settings.then(boolSetting("auto-totem", "Auto-equip totem to offhand", () -> BotSettings.get().isAutoTotemEnabled(), v -> BotSettings.get().setAutoTotemEnabled(v), BotSettings.DEFAULTS::isAutoTotemEnabled));
@@ -413,7 +421,7 @@ public class BotCommand {
         settings.then(boolSetting("auto-potion", "Auto-use potions", () -> BotSettings.get().isAutoPotionEnabled(), v -> BotSettings.get().setAutoPotionEnabled(v), BotSettings.DEFAULTS::isAutoPotionEnabled));
         settings.then(boolSetting("shield-break", "Auto-axe enemy shield", () -> BotSettings.get().isShieldBreakEnabled(), v -> BotSettings.get().setShieldBreakEnabled(v), BotSettings.DEFAULTS::isShieldBreakEnabled));
         settings.then(boolSetting("prefer-sword", "Prefer sword over axe", () -> BotSettings.get().isPreferSword(), v -> BotSettings.get().setPreferSword(v), BotSettings.DEFAULTS::isPreferSword));
-        settings.then(boolSetting("bhop", "Bunny-hop movement", () -> BotSettings.get().isBhopEnabled(), v -> BotSettings.get().setBhopEnabled(v), BotSettings.DEFAULTS::isBhopEnabled));
+        
         settings.then(boolSetting("idle", "Wander when idle", () -> BotSettings.get().isIdleWanderEnabled(), v -> BotSettings.get().setIdleWanderEnabled(v), BotSettings.DEFAULTS::isIdleWanderEnabled));
         settings.then(doubleSetting("idle-radius", "Idle wander radius", () -> BotSettings.get().getIdleWanderRadius(), v -> BotSettings.get().setIdleWanderRadius(v), 3.0, 50.0, BotSettings.DEFAULTS::getIdleWanderRadius));
         settings.then(boolSetting("friendly-fire", "Allow attacking allies", () -> BotSettings.get().isFriendlyFireEnabled(), v -> BotSettings.get().setFriendlyFireEnabled(v), BotSettings.DEFAULTS::isFriendlyFireEnabled));
@@ -621,7 +629,6 @@ public class BotCommand {
         source.sendFeedback(() -> Text.literal("target-players: " + s.isTargetPlayers()), false);
         source.sendFeedback(() -> Text.literal("target-mobs: " + s.isTargetHostileMobs()), false);
         source.sendFeedback(() -> Text.literal("target-bots: " + s.isTargetOtherBots()), false);
-        source.sendFeedback(() -> Text.literal("criticals: " + s.isCriticalsEnabled()), false);
         source.sendFeedback(() -> Text.literal("ranged: " + s.isRangedEnabled()), false);
         source.sendFeedback(() -> Text.literal("ranged-min-range: " + s.getRangedMinRange()), false);
         source.sendFeedback(() -> Text.literal("ranged-optimal-range: " + s.getRangedOptimalRange()), false);
@@ -647,7 +654,6 @@ public class BotCommand {
         source.sendFeedback(() -> Text.literal("attack-invincible: " + s.isAttackInvincible()), false);
         source.sendFeedback(() -> Text.literal("aim-speed: " + s.getAimSpeed()), false);
         source.sendFeedback(() -> Text.literal("=== Navigation Settings ==="), false);
-        source.sendFeedback(() -> Text.literal("bhop: " + s.isBhopEnabled()), false);
 
         source.sendFeedback(() -> Text.literal("idle: " + s.isIdleWanderEnabled()), false);
         source.sendFeedback(() -> Text.literal("idle-radius: " + s.getIdleWanderRadius()), false);
