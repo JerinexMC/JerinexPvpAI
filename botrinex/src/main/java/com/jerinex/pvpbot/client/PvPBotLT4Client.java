@@ -2799,11 +2799,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 handleSurroundBackwardStep(client, bot);
             }
 
-            // Upgraded aggro
-            {
-                if (criticalModeActive) stopAggroMovement(client);
-                else handleUpgradedAggro(client, bot, opponent, oppTouchingCobweb);
-            }
+            // The old Aggressive mode is removed; Criticals owns its own timed aggro bursts.
+            if (aggroActiveTicks > 0 || aggroSideMoveDir != null) stopAggroMovement(client);
 
             // Dodgeweb setting
             if (dodgeWebEnabled) {
@@ -7281,7 +7278,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return switch (category) {
                 case "Movement" -> new String[] {"strafe", "movementfix", "jumpreset", "ankles", "jumpcopy"};
                 case "Cobweb" -> new String[] {"cobweb", "dodgeweb", "headwebbing"};
-                case "Combat" -> new String[] {"spacing", "stun", "aggressive"};
+                case "Combat" -> new String[] {"spacing", "stun", "criticals"};
                 case "Wind Charges" -> new String[] {"windcharges"};
                 case "Spear" -> new String[] {"spear"};
                 case "Pearl" -> new String[] {"pearlaggro"};
