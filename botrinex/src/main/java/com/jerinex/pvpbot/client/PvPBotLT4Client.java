@@ -222,6 +222,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int postHitMovementPauseTicks = 0;
     // Experimental W/S tap sequence: release or tap backward for one tick, then resume forward movement.
     private int movementTapStep = 0;
+    private int movementTapTicksRemaining = 0;
     private boolean movementTapIsSTap = false;
     private int movementTapCooldownTicks = 0;
     private int freshFoodActionCooldownTicks = 0;
@@ -2522,6 +2523,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 return;
             }
 
+            // Enforce sprint state from the bot's actual movement phase: grounded = sprint,
+            // descending = unsprint so every falling attack can qualify as a critical.
+            if (bot.onGround()) {
+                sendCommand(client, "player " + botName + " sprint");
+            } else if (bot.getDeltaMovement().y < -0.01) {
+                sendCommand(client, "player " + botName + " unsprint");
+            }
+
             // A queued crit jump cannot interrupt a special item/escape sequence.
             if (!isSpecialActionLocked()) tickCriticalMode(client, bot, findLockedOpponent(client, bot));
 
@@ -2939,16 +2948,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
     ) {
 
         if (movementTapStep == 1) {
-            if (movementTapIsSTap) sendCommand(client, "player " + botName + " move backward");
-            else sendCommand(client, "player " + botName + " stop");
-            movementTapStep = 2;
-            return;
-        }
-        if (movementTapStep == 2) {
-            // HeroBot/PvPBot's move command is the forward input; do not simulate a held W key.
-            sendCommand(client, "player " + botName + " move");
+            if (movementTapTicksRemaining > 0) {
+                sendCommand(client, "player " + botName + (movementTapIsSTap ? " move backward" : " stop"));
+                movementTapTicksRemaining--;
+                return;
+            }
             movementTapStep = 0;
-            return;
         }
 
         if (postHitMovementPauseTicks > 0) {
@@ -5718,10 +5723,20 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && !isEntityTouchingAnyCobweb(client.level, opponent)
             && !isHoldingFood(bot) && !actionPriorityTagActive && !isSpecialActionLocked()
             && movementTapCooldownTicks <= 0 && bot.distanceTo(opponent) >= 1.8
-            && bot.distanceTo(opponent) <= 3.4 && RANDOM.nextFloat() < 0.45F) {
-            movementTapIsSTap = RANDOM.nextBoolean();
-            movementTapStep = 1;
-            movementTapCooldownTicks = randomRange(10, 16);
+            && bot.distanceTo(opponent) <= 3.4) {
+            if (hasReducedStrafeLoadout(bot)) {
+                // On the requested cobweb + shield + gapple loadout, replace lateral strafes
+                // with short grounded S-taps or brief forward-input pauses after a hit.
+                movementTapIsSTap = RANDOM.nextBoolean();
+                movementTapTicksRemaining = movementTapIsSTap ? 2 : randomRange(2, 3);
+                movementTapStep = 1;
+                movementTapCooldownTicks = randomRange(8, 14);
+            } else if (RANDOM.nextFloat() < 0.45F) {
+                movementTapIsSTap = RANDOM.nextBoolean();
+                movementTapTicksRemaining = movementTapIsSTap ? 1 : randomRange(2, 3);
+                movementTapStep = 1;
+                movementTapCooldownTicks = randomRange(10, 16);
+            }
         }
 
         // Knockback heal: sprint-hit, then immediately eat when critically low and behind in health.
@@ -5752,7 +5767,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean confirmedCritHit = !bot.onGround()
             && bot.getDeltaMovement().y < -0.01
             && bot.fallDistance > 0.0F
-            && !bot.isSprinting()
             && !bot.isInWater();
         if (criticalsEnabled && confirmedCritHit && criticalModeActive) {
             criticalModeAwaitingHit = false;
@@ -6007,6 +6021,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void triggerStrafe(Player targetPlayer) {
         Minecraft client = Minecraft.getInstance();
+        Player bot = findBotEntity(client);
+        if (bot != null && hasReducedStrafeLoadout(bot)) {
+            strafeTicksRemaining = 0;
+            strafeSideDir = null;
+            return;
+        }
         Player controlledBot = findBotEntity(client);
         if (client.player == null || (controlledBot != null && getRecentAttackers(client, controlledBot).size() >= 2)) return;
         if (postHitBackStep > 0) return;
@@ -6022,6 +6042,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
         strafeSideDir = RANDOM.nextBoolean() ? "move left" : "move right";
         strafeTicksRemaining = randomRange(8, 14);
         applyMoveCommand(client, strafeSideDir, false);
+    }
+
+    private boolean hasReducedStrafeLoadout(Player bot) {
+        if (bot == null) return false;
+        boolean hasCobweb = false;
+        boolean hasShield = bot.getOffhandItem().is(Items.SHIELD);
+        boolean hasGoldenApple = false;
+        for (int i = 0; i < bot.getInventory().getContainerSize(); i++) {
+            ItemStack stack = bot.getInventory().getItem(i);
+            if (stack.isEmpty()) continue;
+            if (stack.is(Items.COBWEB)) hasCobweb = true;
+            if (stack.is(Items.SHIELD)) hasShield = true;
+            if (stack.is(Items.GOLDEN_APPLE) || stack.is(Items.ENCHANTED_GOLDEN_APPLE)) hasGoldenApple = true;
+        }
+        return hasCobweb && hasShield && hasGoldenApple;
     }
 
     private void stopAnklesBreaker(Minecraft client) {
@@ -6351,16 +6386,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         // Attack only during descent, never while rising or merely airborne.
-        if (!bot.onGround() && bot.getDeltaMovement().y < -0.05 && bot.fallDistance > 0.05F
+        if (!bot.onGround() && bot.getDeltaMovement().y < -0.01 && bot.fallDistance > 0.0F
             && !bot.isInWater() && !bot.isPassenger()
-            && distance <= 3.1 && bot.hasLineOfSight(opponent)) {
-            sendCommand(client, "player " + botName + " unsprint");
+            && distance <= 3.6 && bot.hasLineOfSight(opponent)) {
+            // Re-assert unsprint immediately before the swing as well as in the tick-level sync.
             float[] rotation = computeLookYawPitch(bot.getEyePosition(1.0F), opponent.getEyePosition(0.65F));
             sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s "
                 + String.format(Locale.ROOT, "%.1f %.1f", rotation[0], rotation[1]));
             sendCommand(client, "player " + botName + " attack once");
             criticalModeAwaitingHit = true;
-            criticalModeAttackTimeoutTicks = 8;
+            criticalModeAttackTimeoutTicks = 16;
             criticalModeJumpCooldownTicks = 5;
         }
     }
