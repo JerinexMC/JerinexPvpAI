@@ -4984,8 +4984,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private boolean isGroundWebReplaceable(BlockState state) {
-        // COB is air-only: never replace plants, liquids, or existing blocks.
-        return state != null && state.isAir();
+        // Allow air and replaceable non-fluid plants (grass, flowers, etc.).
+        // Reject water/lava and solid blocks so COB doesn't silently fail on terrain plants.
+        return state != null && (state.isAir()
+            || (state.canBeReplaced() && state.getFluidState().isEmpty()));
     }
 
     private BlockPos resolveGroundWebPos(Level level, BlockPos requested) {
@@ -5696,8 +5698,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             // The next bot tick issues the COB, giving the hotbar/look change one full tick first.
             pendingCobwebPlacement = new PendingCobwebPlacement(pos.immutable());
         }
-        botPlacedCobwebBlocks.add(pos.immutable());
-        botCobwebsPlacedAgainstOpponent++;
+        if (headWeb) {
+            botPlacedCobwebBlocks.add(pos.immutable());
+            botCobwebsPlacedAgainstOpponent++;
+        }
         return true;
     }
 
@@ -5717,6 +5721,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
         sendCommand(client, "execute if block " + x + " " + y + " " + z
             + " minecraft:cobweb run playsound minecraft:block.cobweb.place block @a "
             + x + " " + y + " " + z + " 1.0 1.0");
+        // Count a normal COB only after the world confirms the placement.
+        if (client.level.getBlockState(pos).is(Blocks.COBWEB)) {
+            botPlacedCobwebBlocks.add(pos.immutable());
+            botCobwebsPlacedAgainstOpponent = botPlacedCobwebBlocks.size();
+        }
     }
 
     private boolean hasClearCobPlacementSight(Player bot, Level level, BlockPos pos) {
@@ -6714,9 +6723,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
         if (actualWindSlot < 1) { clearWindChargeBumpState(); return; }
         windChargeBumpFoodReturnTicks = 0;
-        windChargeBumpAimPoint = RANDOM.nextBoolean()
-            ? new Vec3(opponent.getX(), opponent.getY() + 0.05, opponent.getZ())
-            : opponent.getEyePosition(1.0F);
+        windChargeBumpAimPoint = null;
         sendCommand(client, "player " + botName + " hotbar " + actualWindSlot);
         windChargeBumpCooldownTicks = randomRange(60, 200);
         windChargeBumpHitCooldownTicks = 100;
@@ -6738,61 +6745,26 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void tickWindChargeBump(Minecraft client, Player bot) {
+        if (windChargeBumpStep == 0) return;
         if (client.level != null && isEntityTouchingAnyCobweb(client.level, bot)) {
             sendCommand(client, "player " + botName + " stop");
             clearWindChargeBumpState();
             return;
         }
-        if (windChargeBumpStep == 0) {
-            if (windChargeBumpFoodReturnTicks > 0) {
-                windChargeBumpFoodReturnTicks--;
-                if (windChargeBumpFoodReturnTicks == 0 && windChargeBumpFoodSlot > 0) {
-                    sendCommand(client, "player " + botName + " hotbar " + windChargeBumpFoodSlot);
-                    windChargeBumpFoodSlot = -1;
-                    windChargeBumpAimPoint = null;
-                }
-            }
-            return;
-        }
-        if (windChargeBumpDelayTicks > 0) {
-            windChargeBumpDelayTicks--;
-            if (windChargeBumpDelayTicks > 0) return;
-        }
+
+        // WCBUMP is intentionally a two-stage action: select the charge, wait
+        // one complete bot tick, use it once, then release the action priority.
         if (windChargeBumpStep == 1) {
-            if (!bot.getMainHandItem().is(Items.WIND_CHARGE)) {
-                windChargeBumpDelayTicks = 1;
+            if (windChargeBumpDelayTicks > 0) {
+                windChargeBumpDelayTicks--;
                 return;
             }
-            if (windChargeBumpAimPoint == null) {
-                windChargeBumpStep = 0;
-                windChargeBumpFoodReturnTicks = 0;
-                return;
-            }
-            sendCommand(client, buildPlayerLookCommand(bot, windChargeBumpAimPoint));
-            windChargeBumpStep = 2;
-            windChargeBumpDelayTicks = 1;
-            return;
-        }
-        if (windChargeBumpStep == 2) {
             if (!bot.getMainHandItem().is(Items.WIND_CHARGE)) {
-                windChargeBumpStep = 1;
-                windChargeBumpDelayTicks = 1;
+                clearWindChargeBumpState();
                 return;
             }
             sendCommand(client, "player " + botName + " use once");
-            windChargeBumpStep = 0;
-            windChargeBumpDelayTicks = 0;
-            if (windBumpIsHeal) {
-                if (windChargeBumpFoodSlot > 0) {
-                    sendCommand(client, "player " + botName + " hotbar " + windChargeBumpFoodSlot);
-                }
-                windChargeBumpFoodSlot = -1;
-                windChargeBumpFoodReturnTicks = 0;
-                windChargeBumpAimPoint = null;
-                windBumpIsHeal = false;
-            } else {
-                windChargeBumpFoodReturnTicks = 32;
-            }
+            clearWindChargeBumpState();
         }
     }
 
