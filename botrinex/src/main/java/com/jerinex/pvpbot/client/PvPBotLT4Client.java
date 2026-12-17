@@ -66,6 +66,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private static boolean strafeEnabled = true;
     private static boolean sneakHitEnabled = false;
+    private static boolean backstabEnabled = false;
+    private static boolean sideStabEnabled = false;
     private static boolean movementFixEnabled = false;
     private static boolean critEnabled = false;
     private static boolean spacingEnabled = false;
@@ -221,6 +223,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int movementTapTicksRemaining = 0;
     private int movementTapPauseTicksRemaining = 0;
     private boolean movementTapIsLeft = false;
+    private int flankMode = 0; // 1 = backstab, 2 = side-stab
+    private boolean flankSideLeft = true;
+    private boolean flankFirstHitLanded = false;
+    private int backstabCooldownTicks = 0;
+    private int sideStabCooldownTicks = 0;
+    private float flankLastBotHealth = -1.0F;
+    private int strafeSessionHitCount = 0;
+    private int strafeSwingMissTicks = 0;
+    private boolean wasInStrafeHitSession = false;
     private int sneakPreHitTicks = 0;
     private int sneakPostHitTicks = 0;
     private int sneakAttemptCooldownTicks = 0;
@@ -594,6 +605,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
         movementTapStep = 0;
         movementTapIsSTap = false;
         movementTapCooldownTicks = 0;
+        flankMode = 0;
+        flankSideLeft = true;
+        flankFirstHitLanded = false;
+        backstabCooldownTicks = 0;
+        sideStabCooldownTicks = 0;
+        flankLastBotHealth = -1.0F;
+        strafeSessionHitCount = 0;
+        strafeSwingMissTicks = 0;
+        wasInStrafeHitSession = false;
         movementTapTicksRemaining = 0;
         movementTapPauseTicksRemaining = 0;
         movementTapIsLeft = false;
@@ -711,6 +731,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Map<String, Boolean> map = new LinkedHashMap<>();
         map.put("strafe", strafeEnabled);
         map.put("sneakhit", sneakHitEnabled);
+        map.put("backstab", backstabEnabled);
+        map.put("sidestab", sideStabEnabled);
         map.put("movementfix", movementFixEnabled);
         map.put("spacing", spacingEnabled);
         map.put("stun", stunEnabled);
@@ -756,6 +778,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     sneakComboActive = false;
                     sendCommand(client, "player " + botName + " unsneak");
                 }
+            }
+            case "backstab" -> {
+                backstabEnabled = val;
+                if (!val && flankMode == 1) cancelFlankApproach(client);
+            }
+            case "sidestab" -> {
+                sideStabEnabled = val;
+                if (!val && flankMode == 2) cancelFlankApproach(client);
             }
             case "spacing" -> {
                 spacingEnabled = val;
@@ -1003,6 +1033,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                         .then(toggleBranch("movementfix", val -> setSettingByName("movementfix", val, Minecraft.getInstance())))
                         .then(toggleBranch("strafe", val -> setSettingByName("strafe", val, Minecraft.getInstance())))
                         .then(toggleBranch("sneakhit", val -> setSettingByName("sneakhit", val, Minecraft.getInstance())))
+                        .then(toggleBranch("backstab", val -> setSettingByName("backstab", val, Minecraft.getInstance())))
+                        .then(toggleBranch("sidestab", val -> setSettingByName("sidestab", val, Minecraft.getInstance())))
                         .then(toggleBranch("crit", val -> setSettingByName("crit", val, Minecraft.getInstance())))
                         .then(toggleBranch("spacing", val -> setSettingByName("spacing", val, Minecraft.getInstance())))
                         .then(toggleBranch("stun", val -> setSettingByName("stun", val, Minecraft.getInstance())))
@@ -1021,6 +1053,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     .then(ClientCommandManager.literal("settings")
                         .then(toggleBranch("strafe", val -> setSettingByName("strafe", val, Minecraft.getInstance())))
                         .then(toggleBranch("sneakhit", val -> setSettingByName("sneakhit", val, Minecraft.getInstance())))
+                        .then(toggleBranch("backstab", val -> setSettingByName("backstab", val, Minecraft.getInstance())))
+                        .then(toggleBranch("sidestab", val -> setSettingByName("sidestab", val, Minecraft.getInstance())))
                     )
                     .then(ClientCommandManager.literal("list")
                         .executes(ctx -> {
@@ -2582,6 +2616,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
             boolean botTouchingCobweb = isEntityTouchingAnyCobweb(client.level, bot);
             Player opponent = findLockedOpponent(client, bot);
 
+            boolean inStrafeHitSession = strafeTicksRemaining > 0 || closeRangeStrafeTicks > 0
+                || shieldDisabledStrafeTicks > 0;
+            if (inStrafeHitSession && !wasInStrafeHitSession) strafeSessionHitCount = 0;
+            if (!inStrafeHitSession && wasInStrafeHitSession) {
+                strafeSessionHitCount = 0;
+                strafeSwingMissTicks = 0;
+            }
+            wasInStrafeHitSession = inStrafeHitSession;
+            if (inStrafeHitSession && lastBotSwingTick == clientTicks) strafeSwingMissTicks = 6;
+            if (strafeSwingMissTicks > 0 && --strafeSwingMissTicks == 0) strafeSessionHitCount = 0;
+
             // Wall mining owns the bot's inputs until its locked opponent is visible again.
             // This early return prevents combat movement, jump routines and utility swaps from
             // interrupting the pickaxe hold while a real block still obstructs the view.
@@ -3008,12 +3053,87 @@ public class PvPBotLT4Client implements ClientModInitializer {
         sendCommand(client, "player " + botName + " attack once");
         secondaryThreatHitCooldownTicks = 10;
     }
+    private void cancelFlankApproach(Minecraft client) {
+        flankMode = 0;
+        flankFirstHitLanded = false;
+        if (client != null) sendCommand(client, "player " + botName + " stop");
+    }
+
+    private boolean tickFlankApproach(Minecraft client, Player bot, Player opponent) {
+        if (backstabCooldownTicks > 0) backstabCooldownTicks--;
+        if (sideStabCooldownTicks > 0) sideStabCooldownTicks--;
+        if (bot == null || opponent == null || !opponent.isAlive() || client.level == null
+            || isEntityTouchingAnyCobweb(client.level, bot) || isEntityTouchingAnyCobweb(client.level, opponent)
+            || actionPriorityTagActive || isSpecialActionLocked()) {
+            if (flankMode != 0) cancelFlankApproach(client);
+            flankLastBotHealth = bot == null ? -1.0F : bot.getHealth();
+            return false;
+        }
+        if (flankMode != 0 && (bot.hurtTime > 0
+            || (flankLastBotHealth >= 0.0F && bot.getHealth() < flankLastBotHealth - 0.01F))) {
+            cancelFlankApproach(client);
+            flankLastBotHealth = bot.getHealth();
+            return false;
+        }
+        flankLastBotHealth = bot.getHealth();
+
+        if (flankMode == 0) {
+            boolean canStartBackstab = backstabEnabled && backstabCooldownTicks <= 0;
+            boolean canStartSideStab = sideStabEnabled && sideStabCooldownTicks <= 0;
+            if (!canStartBackstab && !canStartSideStab) return false;
+            if (bot.distanceTo(opponent) > 9.0) return false;
+            if (canStartBackstab && canStartSideStab) flankMode = RANDOM.nextBoolean() ? 1 : 2;
+            else flankMode = canStartBackstab ? 1 : 2;
+            if (flankMode == 1) backstabCooldownTicks = randomRange(200, 300);
+            else {
+                sideStabCooldownTicks = randomRange(160, 400);
+                flankSideLeft = RANDOM.nextBoolean();
+            }
+            flankFirstHitLanded = false;
+        }
+
+        Vec3 opponentForward = opponent.getLookAngle();
+        Vec3 horizontalForward = new Vec3(opponentForward.x, 0.0, opponentForward.z);
+        if (horizontalForward.lengthSqr() < 0.0001) horizontalForward = new Vec3(0.0, 0.0, 1.0);
+        horizontalForward = horizontalForward.normalize();
+        Vec3 side = new Vec3(-horizontalForward.z, 0.0, horizontalForward.x);
+        Vec3 targetPosition = flankMode == 1
+            ? opponent.position().subtract(horizontalForward.scale(1.45))
+            : opponent.position().add(side.scale((flankSideLeft ? 1.0 : -1.0) * 1.45));
+        Vec3 delta = targetPosition.subtract(bot.position());
+        double horizontalDistance = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
+
+        if (horizontalDistance > 0.55) {
+            float yaw = (float) (Math.atan2(delta.z, delta.x) * (180.0 / Math.PI) - 90.0);
+            float pitch = (float) (-Math.atan2(delta.y, Math.max(0.001, horizontalDistance)) * (180.0 / Math.PI));
+            sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s "
+                + String.format(Locale.ROOT, "%.1f %.1f", yaw, pitch));
+            sendCommand(client, "player " + botName + " move forward");
+            return true;
+        }
+
+        Vec3 aimPoint = flankMode == 1
+            ? opponent.position().subtract(horizontalForward.scale(0.30)).add(0.0, 1.05, 0.0)
+            : opponent.position().add(side.scale((flankSideLeft ? 0.30 : -0.30))).add(0.0, 1.05, 0.0);
+        Vec3 eye = bot.getEyePosition(1.0F);
+        Vec3 aimDelta = aimPoint.subtract(eye);
+        double aimHorizontal = Math.sqrt(aimDelta.x * aimDelta.x + aimDelta.z * aimDelta.z);
+        float aimYaw = (float) (Math.atan2(aimDelta.z, aimDelta.x) * (180.0 / Math.PI) - 90.0);
+        float aimPitch = (float) (-Math.atan2(aimDelta.y, Math.max(0.001, aimHorizontal)) * (180.0 / Math.PI));
+        sendCommand(client, "player " + botName + " stop");
+        sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s "
+            + String.format(Locale.ROOT, "%.1f %.1f", aimYaw, aimPitch));
+        return true;
+    }
+
     private void arbitrateMovementForTick(
         Minecraft client,
         Player bot,
         Player opponent,
         boolean oppTouchingCobweb
     ) {
+
+        if (tickFlankApproach(client, bot, opponent)) return;
 
         if (movementTapStep == 1) {
             if (movementTapTicksRemaining > 0) {
@@ -6022,6 +6142,31 @@ public class PvPBotLT4Client implements ClientModInitializer {
             sneakHitWindowTicks = 0;
             sneakPreHitTicks = 0;
             sneakPostHitTicks = 2;
+        }
+
+        if (flankMode != 0) {
+            // A confirmed hit completes the approach; normal combat resumes afterwards.
+            flankFirstHitLanded = true;
+            cancelFlankApproach(client);
+        }
+
+        boolean wasStrafingForHit = strafeTicksRemaining > 0 || closeRangeStrafeTicks > 0
+            || shieldDisabledStrafeTicks > 0;
+        if (wasStrafingForHit) {
+            strafeSwingMissTicks = 0;
+            strafeSessionHitCount++;
+            if (strafeSessionHitCount >= 3) {
+                // End this strafe window and hand movement back to the falling-only crit chain.
+                strafeSessionHitCount = 0;
+                strafeSwingMissTicks = 0;
+                strafeTicksRemaining = 0;
+                strafeSideDir = null;
+                closeRangeStrafeTicks = 0;
+                closeRangeStrafeDirectionTicks = 0;
+                shieldDisabledStrafeTicks = 0;
+                shieldDisabledStrafeDirectionTicks = 0;
+                wasInStrafeHitSession = false;
+            }
         }
 
         // Randomized lateral hit response: move sideways for 1-2 ticks, then stop for 2.
