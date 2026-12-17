@@ -4474,8 +4474,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // One priority action at a time: do not start over a spear, pearl, Elytra,
         // pending wind-charge, or delayed axe sequence.
         if (wcSlot < 1 || windChargeTechStep != 0 || isSpecialActionLocked()) return;
-        if ((mode == 1 || mode == 3) && client.level != null
-            && isEntityTouchingAnyCobweb(client.level, bot)) return;
+        if (client.level != null && isEntityTouchingAnyCobweb(client.level, bot)) return;
         if (mode == 1 && bot.isInWater()) return;
         requestActionPriority(client);
         sendCommand(client, "player " + botName + " stop");
@@ -6686,7 +6685,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void startWindChargeBump(Minecraft client, Player bot, Player opponent, int windSlot) {
-        if (windSlot < 1 || opponent == null || !opponent.isAlive() || isSpecialActionLocked()) return;
+        if (windSlot < 1 || opponent == null || !opponent.isAlive() || isSpecialActionLocked()
+            || (client.level != null && isEntityTouchingAnyCobweb(client.level, bot))) return;
         requestActionPriority(client);
         sendCommand(client, "player " + botName + " stop");
         windChargeBumpStep = 1;
@@ -6700,7 +6700,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             ? new Vec3(opponent.getX(), opponent.getY() + 0.05, opponent.getZ())
             : opponent.getEyePosition(1.0F);
         sendCommand(client, "player " + botName + " hotbar " + actualWindSlot);
-        windChargeBumpCooldownTicks = 380;
+        windChargeBumpCooldownTicks = randomRange(60, 200);
         windChargeBumpHitCooldownTicks = 100;
         windChargeBumpHitCount = 0;
         windChargeBumpHitThreshold = randomRange(2, 4);
