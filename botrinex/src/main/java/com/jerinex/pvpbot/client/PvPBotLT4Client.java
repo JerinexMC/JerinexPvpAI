@@ -2333,7 +2333,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private boolean tickManualAction(Minecraft client, Player bot, Player opponent) {
-        if (lungeChaseActive && (opponent == null || !opponent.isAlive() || bot.distanceTo(opponent) <= 6.0)) {
+        if (lungeChaseActive && (opponent == null || !opponent.isAlive() || bot.distanceTo(opponent) <= 5.0)) {
             lungeChaseActive = false;
             manualActionCommands.clear();
             manualActionIndex = 0;
@@ -4111,7 +4111,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
         Player opponent = findLockedOpponent(client, bot);
-        if (lungeChaseActive && (opponent == null || !opponent.isAlive() || bot.distanceTo(opponent) <= 6.0)) {
+        if (lungeChaseActive && (opponent == null || !opponent.isAlive() || bot.distanceTo(opponent) <= 5.0)) {
             lungeChaseActive = false;
             pendingPostWindChargeSpearTicks = -1;
             return;
@@ -4239,7 +4239,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         boolean opponentLunging = false;
-        if (opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 20.0) {
+        if (opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 32.0) {
             boolean spearUse = opponent.isUsingItem() && isSpearItem(opponent.getUseItem());
             Vec3 towardBot = bot.position().subtract(opponent.position());
             Vec3 motion = new Vec3(opponent.getDeltaMovement().x, 0.0, opponent.getDeltaMovement().z);
@@ -4513,6 +4513,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void tickWindChargeAndSpearTechs(Minecraft client, Player bot, boolean botTouchingCobweb) {
+        if (botTouchingCobweb && windChargeTechStep > 0) {
+            sendCommand(client, "player " + botName + " stop");
+            windChargeTechStep = 0;
+            windChargeMode = 0;
+            windChargeHotbarSlot = -1;
+            actionDelayTicksRemaining = 0;
+            return;
+        }
         if (elytraRetreatStep > 0) {
             tickElytraWindChargeRetreat(client, bot);
             return;
@@ -5088,6 +5096,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void tickPendingWindCharge(Minecraft client, Player bot, boolean botTouchingCobweb) {
+        if (botTouchingCobweb) {
+            pendingWindChargeStep = 0;
+            pendingWindChargeSlot = -1;
+            return;
+        }
         if (pendingWindChargeStep == 2) {
             int slot = pendingWindChargeSlot != -1
                 ? pendingWindChargeSlot
@@ -5962,7 +5975,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean lowHealthBumpRoll = bot.getHealth() <= 10.0F && RANDOM.nextFloat() < 0.25F;
         boolean comboBumpReady = hitThresholdReached && windChargeBumpHitCooldownTicks <= 0;
         boolean lowHealthBumpReady = lowHealthBumpRoll && windChargeBumpHitCooldownTicks <= 0;
-        if (windChargesEnabled && (comboBumpReady || lowHealthBumpReady)
+        if (windChargesEnabled && countWindCharges(bot) >= 20
+            && (comboBumpReady || lowHealthBumpReady)
             && !opponentWebbed && !bot.isInWater()
             && manualActionCommands.isEmpty() && pendingManualAction == null) {
             int windSlot = findOrMoveHotbarSlot(bot,
@@ -6717,6 +6731,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void tickWindChargeBump(Minecraft client, Player bot) {
+        if (client.level != null && isEntityTouchingAnyCobweb(client.level, bot)) {
+            sendCommand(client, "player " + botName + " stop");
+            clearWindChargeBumpState();
+            return;
+        }
         if (windChargeBumpStep == 0) {
             if (windChargeBumpFoodReturnTicks > 0) {
                 windChargeBumpFoodReturnTicks--;
