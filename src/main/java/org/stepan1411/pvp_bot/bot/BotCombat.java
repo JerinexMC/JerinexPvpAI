@@ -346,7 +346,7 @@ public class BotCombat {
 
         Entity target = findTarget(bot, state, settings, server);
         state.target = target;
-        long encounterTick = bot.getServerWorld().getTime();
+        long encounterTick = server.getOverworld().getTime();
         if (target == null) {
             state.encounterTargetUuid = null;
             state.encounterTargetLastHealth = -1.0f;
