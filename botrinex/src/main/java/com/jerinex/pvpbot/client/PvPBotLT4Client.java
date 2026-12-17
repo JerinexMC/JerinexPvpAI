@@ -733,6 +733,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         map.put("sneakhit", sneakHitEnabled);
         map.put("backstab", backstabEnabled);
         map.put("sidestab", sideStabEnabled);
+        map.put("crit", critEnabled);
         map.put("movementfix", movementFixEnabled);
         map.put("spacing", spacingEnabled);
         map.put("stun", stunEnabled);
@@ -786,6 +787,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
             case "sidestab" -> {
                 sideStabEnabled = val;
                 if (!val && flankMode == 2) cancelFlankApproach(client);
+            }
+            case "crit" -> {
+                critEnabled = val;
+                if (!val) {
+                    pendingCritJumpAfterLanding = false;
+                    pendingCritJumpSawAirborne = false;
+                    critUnsprintApplied = false;
+                }
             }
             case "spacing" -> {
                 spacingEnabled = val;
