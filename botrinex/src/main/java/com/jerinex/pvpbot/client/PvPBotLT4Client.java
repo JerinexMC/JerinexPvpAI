@@ -564,7 +564,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         windChargeBumpFoodReturnTicks = 0;
         windChargeBumpAimPoint = null;
         boredWindRunCooldownTicks = randomRange(200, 1200);
-        windChargeBumpCooldownTicks = randomRange(60, 200);
+        windChargeBumpCooldownTicks = randomRange(300, 600);
         windChargeBumpHitCooldownTicks = 0;
         lowDurabilityWindBumpCooldownTicks = 0;
         lungeChaseActive = false;
@@ -2278,12 +2278,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 manualActionCommands.add("player " + botName + " move forward");
             }
             case "wcrun" -> {
-                // Release any shield/use state before starting the wind-charge run.
                 manualActionCommands.add("player " + botName + " stop");
-                manualActionCommands.add("player " + botName + " look down");
-                manualActionCommands.add("player " + botName + " hotbar " + slot);
-                manualActionCommands.add("player " + botName + " use once");
                 manualActionCommands.add("player " + botName + " jump once");
+                manualActionCommands.add("player " + botName + " hotbar " + slot);
+                manualActionCommands.add("player " + botName + " look down");
+                manualActionCommands.add("player " + botName + " use once");
             }
             case "slunge" -> {
                 Vec3 opening = client.level == null ? null : findClearLungeAimPoint(client.level, bot, opponent);
@@ -2358,14 +2357,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return true;
         }
         if (manualActionIndex < manualActionCommands.size()) {
-            String command = manualActionCommands.get(manualActionIndex++);
-            sendCommand(client, command);
-            // wcrun's use and jump are one combined tick, after look-down and equip.
-            if (command.equals("player " + botName + " use once")
-                && manualActionIndex < manualActionCommands.size()
-                && manualActionCommands.get(manualActionIndex).equals("player " + botName + " jump once")) {
+            while (manualActionIndex < manualActionCommands.size()) {
                 sendCommand(client, manualActionCommands.get(manualActionIndex++));
             }
+            manualActionCommands.clear();
+            manualActionIndex = 0;
             return true;
         }
         if (manualSpearHoldActive) {
@@ -6125,6 +6121,25 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return result;
     }
 
+    private boolean hasArmorPieceAtHalfDurability(Player bot) {
+        if (bot == null) return false;
+        for (EquipmentSlot slot : List.of(EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET)) {
+            ItemStack stack = bot.getItemBySlot(slot);
+            if (stack.isEmpty() || !stack.isDamageableItem()) continue;
+            int max = stack.getMaxDamage();
+            if (max > 0 && max - stack.getDamageValue() <= max / 2) return true;
+        }
+        return false;
+    }
+
+    private boolean hasExperienceBottles(Player bot) {
+        if (bot == null) return false;
+        for (int slot = 0; slot < bot.getInventory().getContainerSize(); slot++) {
+            if (bot.getInventory().getItem(slot).is(Items.EXPERIENCE_BOTTLE)) return true;
+        }
+        return false;
+    }
+
     private int getRemainingArmorDurability(Player player) {
         if (player == null) return Integer.MAX_VALUE;
         int total = 0;
@@ -6725,7 +6740,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         windChargeBumpFoodReturnTicks = 0;
         windChargeBumpAimPoint = null;
         sendCommand(client, "player " + botName + " hotbar " + actualWindSlot);
-        windChargeBumpCooldownTicks = randomRange(60, 200);
+        windChargeBumpCooldownTicks = randomRange(300, 600);
         windChargeBumpHitCooldownTicks = 100;
         windChargeBumpHitCount = 0;
         windChargeBumpHitThreshold = randomRange(2, 4);
@@ -7053,45 +7068,20 @@ public class PvPBotLT4Client implements ClientModInitializer {
             windChargeBumpHitCount = 0;
             windChargeBumpHitThreshold = randomRange(2, 4);
         }
-        // Detect actual bot-vs-opponent damage from the opponent's hurt-time edge.
-        // AttackEntityCallback only observes the local player's attacks, not Carpet bot hits.
-        if (opponent.hurtTime > 0 && lastOpponentHurtTimeForBump <= 0) {
-            windChargeBumpHitCount++;
-            if (windChargeBumpHitCount >= windChargeBumpHitThreshold
-                && windChargeBumpHitCooldownTicks <= 0 && windChargesEnabled
-                && !botTouchingCobweb && !isEntityTouchingAnyCobweb(client.level, opponent) && !bot.isInWater()) {
-                int comboWindSlot = findOrMoveHotbarSlot(bot,
-                    stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
-                if (comboWindSlot > 0) {
-                    startWindChargeBump(client, bot, opponent, comboWindSlot);
-                    return;
-                }
-            }
-        }
         lastOpponentHurtTimeForBump = opponent.hurtTime;
         double distance = bot.distanceTo(opponent);
         boolean opponentWebbed = isEntityTouchingAnyCobweb(client.level, opponent);
-
-        // Low-durability armor pressure: when the bot has 100 or less total
-        // remaining armor durability, use WCBUMP at close range on a 1-7s interval.
-        if (windChargesEnabled && countWindCharges(bot) >= 20
-            && getRemainingArmorDurability(bot) <= 100
-            && distance >= 2.9 && distance <= 4.0
-            && lowDurabilityWindBumpCooldownTicks <= 0
+        boolean lowHealthTrigger = bot.getHealth() <= 12.0F;
+        boolean weakArmorTrigger = hasArmorPieceAtHalfDurability(bot) && !hasExperienceBottles(bot);
+        boolean opponentHealthLeadTrigger = opponent.getHealth() >= bot.getHealth() + 8.0F && RANDOM.nextFloat() < 0.20F;
+        if (windChargesEnabled && countWindCharges(bot) > 0
+            && (lowHealthTrigger || weakArmorTrigger || opponentHealthLeadTrigger)
+            && distance >= 2.8 && distance <= 5.5 && windChargeBumpCooldownTicks <= 0
             && !botTouchingCobweb && !opponentWebbed && !bot.isInWater()
-            && !isSpecialActionLocked()) {
-            int weakArmorWindSlot = findOrMoveHotbarSlot(bot,
-                stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
-            if (weakArmorWindSlot > 0) {
-                lowDurabilityWindBumpCooldownTicks = randomRange(60, 140);
-                startWindChargeBump(client, bot, opponent, weakArmorWindSlot);
-                return;
-            }
-            lowDurabilityWindBumpCooldownTicks = 40;
+            && !isSpecialActionLocked() && !actionPriorityTagActive) {
+            int situationalWindSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+            if (situationalWindSlot > 0) { startWindChargeBump(client, bot, opponent, situationalWindSlot); return; }
         }
-
-        // Legacy low-health escape is replaced by the custom wind-charge healing sequence.
-
         // Universal saturation heal: mirror an opponent who is actively eating/using food.
         // It is deliberately independent of health lead and has an 85% activation roll.
         boolean opponentActivelyEatingFood = opponent.isUsingItem()
@@ -7123,7 +7113,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 startWindChargeBump(client, bot, opponent, windSlot);
                 return;
             }
-            windChargeBumpCooldownTicks = randomRange(60, 200);
+            windChargeBumpCooldownTicks = randomRange(300, 600);
         }
 
     }
