@@ -129,7 +129,7 @@ final class MiningChasePathfinder {
     }
 
     private static boolean isUnbreakable(BlockState state) {
-        if (state.isAir() || false) return false;
+        if (state.isAir()) return false;
         String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
         return id.equals("bedrock") || id.equals("barrier") || id.equals("end_portal")
             || id.equals("end_portal_frame") || id.equals("reinforced_deepslate")
