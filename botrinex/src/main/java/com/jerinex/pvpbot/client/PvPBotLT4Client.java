@@ -69,6 +69,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static boolean spacingEnabled = false;
     private static boolean stunEnabled = false;
     private boolean criticalsEnabled = false;
+    private boolean criticalHasteApplied = false;
     private boolean criticalModeActive = false;
     private boolean criticalModeAwaitingHit = false;
     private boolean criticalModeJumpAfterLanding = false;
@@ -2739,7 +2740,23 @@ public class PvPBotLT4Client implements ClientModInitializer {
             tickTimedCobwebs(client);
 
             if (bot == null || !bot.isAlive()) {
+                if (criticalHasteApplied) {
+                    sendCommand(client, "effect clear " + botName + " minecraft:haste");
+                    criticalHasteApplied = false;
+                }
                 return;
+            }
+
+            // Haste X is applied only during the actual falling phase and removed as soon
+            // as the bot lands, starts rising, or enters water. It is not a permanent buff.
+            boolean fallingForCritical = !bot.onGround() && bot.getDeltaMovement().y < -0.01
+                && bot.fallDistance > 0.0F && !bot.isInWater() && !bot.isPassenger();
+            if (fallingForCritical && !criticalHasteApplied) {
+                sendCommand(client, "effect give " + botName + " minecraft:haste 30 9 true");
+                criticalHasteApplied = true;
+            } else if (!fallingForCritical && criticalHasteApplied) {
+                sendCommand(client, "effect clear " + botName + " minecraft:haste");
+                criticalHasteApplied = false;
             }
 
             // Enforce sprint state from the bot's actual movement phase: grounded = sprint,
@@ -3181,6 +3198,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
             miningChaseRepathTicks = 0;
         }
 
+        // If the opponent is directly visible, ordinary BotRinex pursuit should own
+        // movement. Do not rotate toward arbitrary path nodes on open ground.
+        if (bot.hasLineOfSight(opponent)) {
+            if (miningChaseActive) sendCommand(client, "player " + botName + " stop");
+            miningChaseActive = false;
+            miningChaseTargetBlock = null;
+            miningChaseRepathTicks = 0;
+            return false;
+        }
+
         if (miningChaseTargetBlock != null) {
             // Recheck for a newly opened entrance before continuing to break this block.
             List<BlockPos> newlyOpenRoute = MiningChasePathfinder.findRoute(
@@ -3196,6 +3223,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 miningChaseRepathTicks = 0;
             } else {
                 if (--miningChaseRepathTicks <= 0) {
+                    sendCommand(client, "player " + botName + " stop");
                     sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(miningChaseTargetBlock)));
                     sendCommand(client, "player " + botName + " attack continuous");
                     miningChaseRepathTicks = 8;
@@ -3254,6 +3282,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         int toolSlot = findOrMoveHotbarSlot(bot,
             stack -> !stack.isEmpty() && stack.getDestroySpeed(mineState) > 1.0F, 0);
         if (toolSlot > 0) sendCommand(client, "player " + botName + " hotbar " + toolSlot);
+        // Mining is stationary: explicitly release movement/jump inputs before breaking.
+        sendCommand(client, "player " + botName + " stop");
         sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(mine)));
         sendCommand(client, "player " + botName + " attack continuous");
         miningChaseTargetBlock = mine;
@@ -6746,6 +6776,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // Attack only during descent, never while rising or merely airborne.
         if (!bot.onGround() && bot.getDeltaMovement().y < -0.01 && bot.fallDistance > 0.0F
             && !bot.isInWater() && !bot.isPassenger()
+            && bot.getAttackStrengthScale(0.0F) >= 0.85F
             && distance <= 3.6 && bot.hasLineOfSight(opponent)) {
             sendCommand(client, "player " + botName + " unsprint");
             float[] rotation = computeLookYawPitch(bot.getEyePosition(1.0F), opponent.getEyePosition(0.65F));
