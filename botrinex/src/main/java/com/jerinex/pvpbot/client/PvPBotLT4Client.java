@@ -88,7 +88,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean moleModeEnabled = false;
     private int moleEnvironmentCheckTicks = 0;
 
-    private static final int MAX_CONTROLLED_BOTS = 3;
+    private static final int MAX_CONTROLLED_BOTS = 10;
     // The command-selected name is stable; botName is only the bot whose tick is running.
     private String botName= "Bot";
     private int axeShieldReleaseCooldownTicks= 0;
@@ -333,6 +333,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean botForcedShieldActive= false;
     private int botShieldHoldTicks= 0;
     private int botShieldCooldownTicks= 0;
+    private int botShieldDisableTicks= 0;
+    private int botShieldMaxHoldTicks= 0;
+    private int actionPriorityIdleTicks= 0;
     private int lastShieldJumpTick= -100;
     private boolean wasBotBlocking= false;
     private int pendingShieldReholdTicks= -1;
@@ -1019,7 +1022,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                                 }
                                 if (target == null) {
                                     if (CONTROLLERS.size() >= MAX_CONTROLLED_BOTS) {
-                                        ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cMaximum of 3 bots."));
+                                        ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cMaximum of 10 bots."));
                                         return 0;
                                     }
                                     target = new PvPBotLT4Client(requested);
@@ -2047,7 +2050,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                                 PvPBotLT4Client target = findController(requestedName);
                                 if (target == null) {
                                     if (CONTROLLERS.size() >= MAX_CONTROLLED_BOTS) {
-                                        ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cMaximum of 3 managed bots."));
+                                        ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cMaximum of 10 managed bots."));
                                         return 0;
                                     }
                                     target = new PvPBotLT4Client(requestedName);
@@ -2496,6 +2499,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (dodgeCooldownTicks > 0) dodgeCooldownTicks--;
             if (anklesCooldownTicks > 0) anklesCooldownTicks--;
             if (botShieldCooldownTicks > 0) botShieldCooldownTicks--;
+            if (botShieldDisableTicks > 0) botShieldDisableTicks--;
             if (shieldPunishCooldownTicks > 0) shieldPunishCooldownTicks--;
             if (shieldFullChargeTapCooldownTicks > 0) shieldFullChargeTapCooldownTicks--;
             if (axeShieldReleaseCooldownTicks > 0) axeShieldReleaseCooldownTicks--;
@@ -2631,7 +2635,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 tickBlockClimb(client, bot, opponent);
             }
             if (!isSpecialActionLocked()) {
-                tickShieldPunish(client, bot, opponent, botTookDamage);
+                // Replacement shielding logic is driven by handleBotShieldingLogic.
                 tickShieldBreakStun(client, bot, opponent);
             }
 
@@ -5284,103 +5288,78 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void handleBotShieldingLogic(Minecraft client, Player bot, Player opponent, boolean botTookDamage) {
-        if (opponent != null && opponent.isAlive()
-            && (isEntityTouchingAnyCobweb(client.level, opponent)
-                || isHoldingFood(opponent) || isOpponentRunningAway(opponent, bot))) {
-            if (botForcedShieldActive || bot.isBlocking()) {
-                stopBotForcedShield(client);
-                sendCommand(client, "player " + botName + " stop");
-            }
+        if (client == null || client.level == null || bot == null) return;
+        if (!bot.getOffhandItem().is(Items.SHIELD)) {
+            stopBotForcedShield(client);
             return;
         }
-        if (isHoldingFood(bot)) {
-            if (botForcedShieldActive) {
-                stopBotForcedShield(client);
-            }
-            return;
-        }
-
-        // If this bot has an axe equipped while its shield is raised, release the shield
-        // with one use-tap so it can resume axe pressure instead of remaining defensive.
-        if (isHoldingAxe(bot) && (botForcedShieldActive || bot.isBlocking())
-            && axeShieldReleaseCooldownTicks <= 0) {
-            axeShieldReleaseCooldownTicks = 10;
-            botForcedShieldActive = false;
-            botShieldHoldTicks = 0;
-            pendingShieldReholdTicks = -1;
-            sendCommand(client, "player " + botName + " use once");
-            return;
-        }
-
-        boolean hasOffhandShield = bot.getOffhandItem().is(Items.SHIELD) || bot.getOffhandItem().getItem() instanceof ShieldItem;
-        if (!hasOffhandShield) {
-            if (botForcedShieldActive) {
-                stopBotForcedShield(client);
-            }
-            return;
-        }
-
-        if (opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 3.0 && isHoldingAxe(opponent)) {
-            if (botForcedShieldActive) {
-                botForcedShieldActive = false;
-                botShieldHoldTicks = 0;
-            }
-            sendCommand(client, "player " + botName + " use");
-            return;
-        }
-
-        boolean oppHoldingWeapon = opponent != null && opponent.isAlive() && isWeaponItem(opponent.getMainHandItem());
-        boolean oppRunningAway = isOpponentRunningAway(opponent, bot);
-
-        if (!oppHoldingWeapon || oppRunningAway) {
-            if (botForcedShieldActive) {
-                stopBotForcedShield(client);
-            }
-            return;
-        }
-
-        if (botForcedShieldActive) {
-            botShieldHoldTicks--;
-            if (pendingShieldReholdTicks <= 0) {
-                sendCommand(client, "player " + botName + " use continuous");
-            }
-
-            // While actively shielding, occasionally release the shield for one use-tap
-            // when the vanilla attack cooldown is fully charged and the locked opponent
-            // is within four blocks. The 12-tick gate prevents per-tick rerolls.
-            if (opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 4.0
-                && bot.getAttackStrengthScale(0.0F) >= 0.999F
-                && shieldFullChargeTapCooldownTicks <= 0) {
-                shieldFullChargeTapCooldownTicks = 12;
-                if (RANDOM.nextFloat() < 0.85F) {
-                    sendCommand(client, "player " + botName + " use once");
-                    pendingShieldReholdTicks = 1;
-                }
-            }
-
-            if ((clientTicks - lastShieldJumpTick) >= 12 && RANDOM.nextFloat() < 0.40F) {
-                lastShieldJumpTick = clientTicks;
-                sendCommand(client, "player " + botName + " jump once");
-            }
-
-            if (botShieldHoldTicks <= 0) {
-                stopBotForcedShield(client);
-            }
+        if (opponent == null || !opponent.isAlive() || bot.isAlliedTo(opponent) || isHoldingFood(bot)) {
+            stopBotForcedShield(client);
             return;
         }
 
         double dist = bot.distanceTo(opponent);
-        if (botShieldCooldownTicks <= 0 && dist >= 2.8 && dist <= 3.4 && RANDOM.nextFloat() < 0.35F) {
-            botShieldCooldownTicks = 24;
-            startBotForcedShield(client, bot, 70);
+        Vec3 towardBot = bot.position().subtract(opponent.position());
+        Vec3 motion = opponent.getDeltaMovement();
+        Vec3 flatTowardBot = new Vec3(towardBot.x, 0.0, towardBot.z);
+        Vec3 flatMotion = new Vec3(motion.x, 0.0, motion.z);
+        boolean movingTowardBot = flatTowardBot.lengthSqr() > 0.0001 && flatMotion.lengthSqr() > 0.0001
+            && flatMotion.normalize().dot(flatTowardBot.normalize()) > 0.20;
+        boolean fallingThreat = !opponent.onGround() && motion.y < -0.05
+            && dist <= 4.2 && movingTowardBot;
+        boolean closeSwingThreat = opponent.swinging && dist <= 3.6 && isGenerallyFacing(opponent, bot);
+        boolean rangedThreat = opponent.isUsingItem()
+            && (opponent.getMainHandItem().is(Items.BOW) || opponent.getMainHandItem().is(Items.CROSSBOW)
+                || opponent.getOffhandItem().is(Items.BOW) || opponent.getOffhandItem().is(Items.CROSSBOW));
+        boolean windDiveThreat = dist <= 7.0 && !opponent.onGround() && motion.y < -0.02
+            && (opponent.getMainHandItem().is(Items.WIND_CHARGE)
+                || opponent.getOffhandItem().is(Items.WIND_CHARGE));
+        boolean threatening = fallingThreat || closeSwingThreat || rangedThreat || windDiveThreat;
+
+        if (botForcedShieldActive && botTookDamage && isHoldingAxe(opponent)) {
+            botShieldDisableTicks = Math.max(botShieldDisableTicks, 100);
+            stopBotForcedShield(client);
+            return;
         }
+        if (botShieldDisableTicks > 0) {
+            stopBotForcedShield(client);
+            return;
+        }
+
+        if (botForcedShieldActive) {
+            botShieldHoldTicks++;
+            if (botShieldHoldTicks >= botShieldMaxHoldTicks
+                || (botShieldHoldTicks >= 6 && !threatening)
+                || isEntityTouchingAnyCobweb(client.level, bot) || isHoldingFood(bot)) {
+                stopBotForcedShield(client);
+            }
+            return;
+        }
+        if (!threatening || dist > 7.0 || isEntityTouchingAnyCobweb(client.level, bot)
+            || isEntityTouchingAnyCobweb(client.level, opponent)
+            || isHoldingFood(opponent) || isOpponentRunningAway(opponent, bot)) return;
+
+        float chance;
+        if (dist > 4.5) chance = (rangedThreat || windDiveThreat) ? 0.10F : 0.0F;
+        else if (dist >= 2.8) chance = threatening ? 0.60F : 0.20F;
+        else if (bot.getHealth() > bot.getMaxHealth() * 0.65F) chance = 0.45F;
+        else if (bot.getHealth() >= bot.getMaxHealth() * 0.35F) chance = 0.72F;
+        else chance = 0.85F;
+
+        if (RANDOM.nextFloat() >= chance) return;
+        equipPreferredShieldWeapon(client, bot);
+        botForcedShieldActive = true;
+        botShieldHoldTicks = 0;
+        botShieldMaxHoldTicks = dist < 2.8 ? randomRange(6, 8) : randomRange(6, 10);
+        sendCommand(client, "player " + botName + " use continuous");
     }
 
     private void startBotForcedShield(Minecraft client, Player bot, int holdTicks) {
-        if (isHoldingFood(bot)) return;
+        if (isHoldingFood(bot) || botShieldDisableTicks > 0 || !bot.getOffhandItem().is(Items.SHIELD)) return;
         equipPreferredShieldWeapon(client, bot);
         botForcedShieldActive = true;
-        botShieldHoldTicks = Math.max(botShieldHoldTicks, holdTicks);
+        botShieldHoldTicks = 0;
+        botShieldMaxHoldTicks = Math.max(6, Math.min(10, holdTicks));
         sendCommand(client, "player " + botName + " use continuous");
     }
 
@@ -5388,7 +5367,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (botForcedShieldActive) {
             botForcedShieldActive = false;
             botShieldHoldTicks = 0;
-            sendCommand(client, "player " + botName + " use");
+            botShieldMaxHoldTicks = 0;
+            pendingShieldReholdTicks = -1;
+            sendCommand(client, "player " + botName + " stop");
         }
     }
 
@@ -7340,7 +7321,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void syncActionPriorityTag(Minecraft client) {
-        if (!actionPriorityTagActive) return;
         boolean actionStillRunning = pendingManualAction != null
             || manualActionIndex < manualActionCommands.size()
             || manualSpearHoldActive
@@ -7350,9 +7330,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
             || preGapActiveTicks > 0
             || maceModeActive
             || isSpecialActionLocked();
-        if (!actionStillRunning) {
+        if (actionStillRunning) {
+            actionPriorityIdleTicks = 0;
+            return;
+        }
+        actionPriorityIdleTicks++;
+        if (actionPriorityTagActive || actionPriorityIdleTicks >= 20) {
             sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
             actionPriorityTagActive = false;
+            actionPriorityIdleTicks = 0;
         }
     }
 
