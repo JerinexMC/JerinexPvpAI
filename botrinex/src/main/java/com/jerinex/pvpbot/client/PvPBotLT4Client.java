@@ -226,9 +226,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int strafeSessionHitCount = 0;
     private int strafeSwingMissTicks = 0;
     private boolean wasInStrafeHitSession = false;
-    private int strafeSessionHitCount = 0;
-    private int strafeSwingMissTicks = 0;
-    private boolean wasInStrafeHitSession = false;
     private int sneakPreHitTicks = 0;
     private int sneakPostHitTicks = 0;
     private int sneakAttemptCooldownTicks = 0;
