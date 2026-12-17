@@ -79,6 +79,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int criticalModeAttackTimeoutTicks = 0;
     private int criticalModeWebStopHealth = 6;
     private UUID criticalModeOpponentUuid = null;
+    private UUID criticalModeEncounterUuid = null;
+    private boolean criticalModeEncounterRollMade = false;
+    private boolean criticalModeRandomEncounterSelected = false;
     private static boolean cobwebEnabled = true;
     private static boolean jumpResetEnabled = true;
     private static boolean dodgeWebEnabled = true;
@@ -6539,40 +6542,62 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void tickCriticalMode(Minecraft client, Player bot, Player opponent) {
         if (!criticalsEnabled) {
             if (criticalModeActive) stopCriticalMode(client);
+            criticalModeEncounterUuid = null;
+            criticalModeEncounterRollMade = false;
+            criticalModeRandomEncounterSelected = false;
             return;
         }
         if (opponent == null || !opponent.isAlive()) {
             if (criticalModeActive) stopCriticalMode(client);
+            criticalModeEncounterUuid = null;
+            criticalModeEncounterRollMade = false;
+            criticalModeRandomEncounterSelected = false;
             return;
+        }
+
+        // Make exactly one random activation roll for each newly encountered opponent.
+        // A later low-health or cobweb trigger can still activate the mode if this roll fails.
+        if (!opponent.getUUID().equals(criticalModeEncounterUuid)) {
+            if (criticalModeActive) stopCriticalMode(client);
+            criticalModeEncounterUuid = opponent.getUUID();
+            criticalModeEncounterRollMade = true;
+            criticalModeRandomEncounterSelected = RANDOM.nextFloat() < 0.30F;
         }
 
         boolean botWebbed = isEntityTouchingAnyCobweb(client.level, bot);
         boolean opponentWebbed = isEntityTouchingAnyCobweb(client.level, opponent);
+
+        // No critical mode while both players are trapped in cobwebs.
+        if (botWebbed && opponentWebbed) {
+            if (criticalModeActive) stopCriticalMode(client);
+            return;
+        }
+
+        // The bot cannot perform a crit chain while it is trapped in a web.
         if (botWebbed) {
             if (criticalModeActive) stopCriticalMode(client);
             return;
         }
+
+        boolean opponentLowHealth = opponent.getHealth() <= 12.0F;
+        boolean activateForEncounter = criticalModeEncounterRollMade
+            && criticalModeRandomEncounterSelected;
+        boolean activateForSituation = opponentLowHealth || opponentWebbed;
+
         if (criticalModeActive && criticalModeOpponentUuid != null
             && !criticalModeOpponentUuid.equals(opponent.getUUID())) {
             stopCriticalMode(client);
         }
 
-        // /criticals is an always-on combat mode, not a conditional reaction to
-        // eating, low health, or a random timer. Start as soon as a valid target exists.
-        if (!criticalModeActive) startCriticalMode(client, opponent);
+        // Randomly activate once at first encounter, or activate immediately for
+        // a low-health/webbed opponent even if the encounter roll did not pass.
+        if (!criticalModeActive && (activateForEncounter || activateForSituation)) {
+            startCriticalMode(client, opponent);
+        }
+
+        if (!criticalModeActive) return;
 
         double distance = bot.distanceTo(opponent);
-
-        // Avoid repeatedly stopping/restarting the whole controller while the target
-        // is safely trapped at low health. Resume the same crit loop when that changes.
-        if (opponentWebbed && opponent.getHealth() <= criticalModeWebStopHealth) {
-            criticalModeAwaitingHit = false;
-            criticalModeJumpAfterLanding = false;
-            criticalModeAttackTimeoutTicks = 0;
-            criticalModeOpponentHealthBeforeAttack = -1.0F;
-            criticalModeJumpCooldownTicks = Math.max(criticalModeJumpCooldownTicks, 2);
-            return;
-        }
 
         if (criticalModeJumpAfterLanding) {
             if (bot.onGround()) {
@@ -6607,7 +6632,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (!bot.onGround() && bot.getDeltaMovement().y < -0.01 && bot.fallDistance > 0.0F
             && !bot.isInWater() && !bot.isPassenger()
             && distance <= 3.6 && bot.hasLineOfSight(opponent)) {
-            // Re-assert unsprint immediately before the swing as well as in the tick-level sync.
             sendCommand(client, "player " + botName + " unsprint");
             float[] rotation = computeLookYawPitch(bot.getEyePosition(1.0F), opponent.getEyePosition(0.65F));
             sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s "
