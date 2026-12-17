@@ -1100,80 +1100,20 @@ public class BotCombat {
         }
         
 
-        // === ENEMY ATTACK PREDICTION ===
-        if (target instanceof ServerPlayerEntity enemy) {
-            state.enemyCooldown--;
-            if (state.enemyCooldown < 0) state.enemyCooldown = 0;
-            double enemyDist = bot.distanceTo(enemy);
-            boolean enemyClosing = enemyDist < state.lastEnemyDist;
-            state.lastEnemyDist = enemyDist;
-            boolean enemySprinting = enemy.isSprinting();
-            boolean inMelee = distance <= meleeRange + 1;
-
-            // Enemy sprinting toward + in range + distance decreasing = about to attack
-            if (inMelee && enemySprinting && enemyClosing && state.enemyCooldown <= 0) {
-                state.shieldPredictTicks = settings.getShieldRaiseTicks();
-                state.shieldHoldTicks = Math.max(6, settings.getShieldRaiseTicks() / 2);
-                state.enemyCooldown = 15 + random.nextInt(10);
-            }
-        }
-        if (state.shieldPredictTicks > 0) state.shieldPredictTicks--;
-        if (state.shieldFlickerTicks > 0) state.shieldFlickerTicks--;
-        if (state.shieldHoldTicks > 0) state.shieldHoldTicks--;
-
-        float healthPercent = bot.getHealth() / bot.getMaxHealth();
-        boolean lowHealth = healthPercent < settings.getShieldHealthThreshold();
-        boolean willAttack = distance <= meleeRange && state.attackCooldown == 1;
-
-        // Combat shield management (predicts attacks, equips shield)
+        // PvPBot auto-shield is intentionally disabled. Clear any stale blocking state.
+        state.shieldPredictTicks = 0;
+        state.shieldFlickerTicks = 0;
+        state.shieldHoldTicks = 0;
         boolean isEating = utilsState.isEating;
         boolean holdShield = false;
-        if (state.shieldPredictTicks > 0 || state.shieldHoldTicks > 0) {
-            holdShield = true;
-        } else if (!willAttack && lowHealth) {
-            holdShield = true;
-        } else if (!willAttack && healthPercent < 0.8f && random.nextFloat() < 0.004f && state.shieldToggleCooldown <= 0) {
-            holdShield = true;
-            state.shieldFlickerTicks = 3 + random.nextInt(3);
-        }
-        if (state.shieldFlickerTicks > 0) holdShield = true;
-
-        // Equip shield: main hand (slot 1) when totemPriority, else offhand
-        boolean hasShieldInOffhand = bot.getOffHandStack().getItem() == Items.SHIELD;
-        if (holdShield && !hasShieldInOffhand && !isEating) {
-            if (org.stepan1411.pvp_bot.bot.BotUtils.shouldUseMainHandShield(bot)) {
-                org.stepan1411.pvp_bot.bot.BotUtils.equipShieldToMainHand(bot);
-            } else {
-                int shieldSlot = findShield(inventory);
-                if (shieldSlot >= 0) {
-                    ItemStack shield = inventory.getStack(shieldSlot);
-                    inventory.setStack(40, shield);
-                    inventory.setStack(shieldSlot, ItemStack.EMPTY);
-                }
-            }
+        boolean autoShieldActive = false;
+        if (state.isUsingShield) {
+            stopUsingShield(bot, server);
+            state.isUsingShield = false;
+            state.shieldToggleCooldown = 5;
         }
 
-        // Toggle shield (only when autoShield is NOT active to avoid double-toggling)
-        boolean autoShieldActive = settings.isAutoShieldEnabled() && utilsState.isBlocking;
-        if (!autoShieldActive) {
-            if (holdShield && !state.isUsingShield && state.shieldToggleCooldown <= 0) {
-                if (!isEating) {
-                    startUsingShield(bot, server);
-                    state.isUsingShield = true;
-                }
-            } else if (!holdShield && state.isUsingShield && state.shieldToggleCooldown <= 0) {
-                stopUsingShield(bot, server);
-                state.isUsingShield = false;
-                state.shieldToggleCooldown = 5;
-            }
-        }
-
-        // Restore main hand when not holding shield and totemPriority
-        if (!holdShield && org.stepan1411.pvp_bot.bot.BotUtils.shouldUseMainHandShield(bot) && !isEating && !autoShieldActive) {
-            org.stepan1411.pvp_bot.bot.BotUtils.unequipShieldFromMainHand(bot);
-        }
-
-        if (distance <= meleeRange && state.attackCooldown <= 0) {
+        if (distance <= Math.min(meleeRange, 3.0) && state.attackCooldown <= 0) {
             if (!bot.canSee(target)) return;
             if (state.firstEncounterDelayTicks > 0) return;
             if (state.hitSelectDelayTicks > 0) {
@@ -1208,29 +1148,28 @@ public class BotCombat {
             
 
             if (!state.critPriorityChosen) {
-                // Custom falling-only crit chain is independent of the disabled PvPBot setting.
                 state.critPriorityForAttack = true;
                 state.critPriorityChosen = true;
             }
-            if (state.critPriorityForAttack && !bot.isTouchingWater() && !bot.isSubmergedInWater()) {
+            if (state.critPriorityForAttack) {
+                boolean validCritEnvironment = !bot.isClimbing()
+                    && !bot.isTouchingWater()
+                    && !bot.isSubmergedInWater()
+                    && !bot.isInLava()
+                    && !bot.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.BLINDNESS)
+                    && !bot.hasVehicle();
+                if (!validCritEnvironment) return;
+
                 if (bot.isOnGround()) {
-                    // Keep sprint OFF for the entire custom crit chain.
                     if (bot.isSprinting()) bot.setSprinting(false);
                     bot.jump();
                     state.critFallTicks = 0;
                     return;
-                } else if (bot.getVelocity().y < -0.05 && bot.fallDistance > 0.0f) {
-                    boolean validCritState = !bot.isOnGround()
-                        && !bot.isClimbing()
-                        && !bot.isTouchingWater()
-                        && !bot.isSubmergedInWater()
-                        && !bot.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.BLINDNESS)
-                        && !bot.hasVehicle();
-                    if (!validCritState) return;
+                }
+
+                if (bot.getVelocity().y < -0.05 && bot.fallDistance > 0.0f) {
                     if (bot.isSprinting()) bot.setSprinting(false);
-                    state.critFallTicks++;
-                    if (state.critFallTicks >= 1 && bot.fallDistance > 0.0f
-                        && bot.getVelocity().y < -0.05 && !bot.isSprinting()) {
+                    if (!bot.isSprinting() && bot.getAttackCooldownProgress(0.5f) > 0.9f) {
                         attack(bot, target);
                         state.critFallTicks = 0;
                         state.critPriorityChosen = false;
@@ -1239,13 +1178,6 @@ public class BotCombat {
                         state.attackCooldown = cooldown;
                     }
                 }
-            } else {
-                attackWithCarpet(bot, target, server);
-                state.critPriorityChosen = false;
-                state.critPriorityForAttack = false;
-                
-                int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
-                state.attackCooldown = cooldown;
             }
         } else {
             state.critFallTicks = 0;
