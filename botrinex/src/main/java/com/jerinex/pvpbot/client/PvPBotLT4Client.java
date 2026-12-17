@@ -169,7 +169,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int lastOpponentHurtTimeForBump = 0;
     private UUID windChargeBumpTrackedOpponent = null;
     private int windChargeBumpHitThreshold = 3;
-    private int windChargeBumpCooldownTicks = 380;
+    private int windChargeBumpCooldownTicks = 100;
     private int windChargeBumpHitCooldownTicks = 0;
     private int lowDurabilityWindBumpCooldownTicks = 0;
     private int windChargeBumpStep = 0;
@@ -553,7 +553,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         windChargeBumpFoodReturnTicks = 0;
         windChargeBumpAimPoint = null;
         boredWindRunCooldownTicks = randomRange(200, 1200);
-        windChargeBumpCooldownTicks = randomRange(300, 460);
+        windChargeBumpCooldownTicks = randomRange(60, 200);
         windChargeBumpHitCooldownTicks = 0;
         lowDurabilityWindBumpCooldownTicks = 0;
         lungeChaseActive = false;
@@ -4030,7 +4030,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (!canWind && !canSpear) return;
 
         if (canWind && canSpear) {
-            if (RANDOM.nextBoolean()) {
+            // Wind-charge healing is the preferred food tech; spear is the occasional alternative.
+            if (RANDOM.nextFloat() < 0.90F) {
                 if (queueManualAction(client, bot, opponent, "wcrun", windSlot)) requestActionPriority(client);
             } else {
                 if (queueManualAction(client, bot, opponent, "slunge", spearSlot)) requestActionPriority(client);
@@ -4175,7 +4176,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         wasOpponentFoodChaseEligible = foodChaseEligible;
 
         boolean opponentLunging = false;
-        if (opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 10.0) {
+        if (opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 20.0) {
             boolean spearUse = opponent.isUsingItem() && isSpearItem(opponent.getUseItem());
             Vec3 towardBot = bot.position().subtract(opponent.position());
             Vec3 motion = new Vec3(opponent.getDeltaMovement().x, 0.0, opponent.getDeltaMovement().z);
@@ -4184,9 +4185,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             opponentLunging = spearUse || (opponent.isSprinting() && movingTowardBot);
         }
         // Rising-edge-only detection misses lunges already in progress when tracking begins.
-        if (opponentLunging && !botTouchingCobweb && pendingLungeChaseTicks < 0
-            && !lungeChaseActive && lungeChaseTriggerCooldownTicks <= 0) {
-            pendingLungeChaseTicks = randomRange(1, 3);
+        if (opponentLunging && opponent.isUsingItem() && isSpearItem(opponent.getUseItem())
+            && bot.distanceTo(opponent) >= 7.0 && !botTouchingCobweb
+            && pendingLungeChaseTicks < 0 && !lungeChaseActive && lungeChaseTriggerCooldownTicks <= 0) {
+            pendingLungeChaseTicks = randomRange(5, 10);
             lungeChaseTriggerCooldownTicks = 40;
         }
         wasOpponentLunging = opponentLunging;
@@ -4195,7 +4197,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void tickQueuedSpearChases(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
         // Continue a WCRUN/SLUNGE chase in fresh manual-action bursts until the target is close.
         if (lungeChaseActive && !botTouchingCobweb && opponent != null && opponent.isAlive()) {
-            if (bot.distanceTo(opponent) <= 6.0) {
+            if (bot.distanceTo(opponent) <= 5.0) {
                 lungeChaseActive = false;
                 return;
             }
@@ -6761,8 +6763,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         // Bait: hold the gapple at range, or when the opponent is at least five HP lower.
-        if (botHealth >= 7.0F && (distance >= 3.0 && distance <= 6.0
-            || opponentHealth <= botHealth - 5.0F)) {
+        boolean hasWindChargesForBait = countWindCharges(bot) > 0;
+        if (botHealth >= 7.0F && (!hasWindChargesForBait || RANDOM.nextFloat() < 0.20F)
+            && (distance >= 3.0 && distance <= 6.0
+                || opponentHealth <= botHealth - 5.0F)) {
             if (cobwebEnabled && getEffectiveCobwebCount(bot) > 0) {
                 return startCustomHeal(client, bot, opponent, CustomHealMode.WEB_BAIT, false);
             }
@@ -6846,6 +6850,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 
+    private int countWindCharges(Player bot) {
+        if (bot == null) return 0;
+        int total = 0;
+        for (int slot = 0; slot < bot.getInventory().getContainerSize(); slot++) {
+            ItemStack stack = bot.getInventory().getItem(slot);
+            if (!stack.isEmpty() && stack.is(Items.WIND_CHARGE)) total += stack.getCount();
+        }
+        return total;
+    }
+
     private void tickNewCombatTriggers(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
         // A bored bot occasionally tests a WCRUN, with a long randomized interval.
         if (boredWindRunCooldownTicks <= 0 && windChargesEnabled && !botTouchingCobweb
@@ -6889,7 +6903,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Low-durability armor pressure: when the bot has 100 or less total
         // remaining armor durability, use WCBUMP at close range on a 1-7s interval.
-        if (windChargesEnabled && getRemainingArmorDurability(bot) <= 100
+        if (windChargesEnabled && countWindCharges(bot) >= 20
+            && getRemainingArmorDurability(bot) <= 100
             && distance >= 2.9 && distance <= 4.0
             && lowDurabilityWindBumpCooldownTicks <= 0
             && !botTouchingCobweb && !opponentWebbed && !bot.isInWater()
@@ -6897,7 +6912,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             int weakArmorWindSlot = findOrMoveHotbarSlot(bot,
                 stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
             if (weakArmorWindSlot > 0) {
-                lowDurabilityWindBumpCooldownTicks = randomRange(20, 140);
+                lowDurabilityWindBumpCooldownTicks = randomRange(60, 140);
                 startWindChargeBump(client, bot, opponent, weakArmorWindSlot);
                 return;
             }
@@ -6911,7 +6926,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean opponentActivelyEatingFood = opponent.isUsingItem()
             && opponent.getUseItem().has(DataComponents.FOOD);
         if (preGapActiveTicks == 0 && preGapCooldownTicks <= 0
-            && bot.getHealth() <= 18.0F && opponent.getHealth() > bot.getHealth()
+            && bot.getHealth() <= 18.0F && opponent.getHealth() >= bot.getHealth() + 4.0F
+            && opponent.getHealth() > bot.getHealth() - 10.0F
             && distance >= 5.0 && distance <= 15.0
             && !(distance <= 8.0 && isEntityTouchingAnyCobweb(client.level, opponent))
             && opponentActivelyEatingFood) {
@@ -6928,15 +6944,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         // A periodic WCBUMP: roughly every 15-23 seconds, independently of combo triggers.
-        if (windChargeBumpCooldownTicks <= 0 && windChargesEnabled && !botTouchingCobweb
-            && !opponentWebbed && !bot.isInWater() && !isSpecialActionLocked()) {
+        if (windChargeBumpCooldownTicks <= 0 && windChargesEnabled && countWindCharges(bot) >= 20
+            && !botTouchingCobweb && !opponentWebbed && !bot.isInWater() && !isSpecialActionLocked()) {
             int windSlot = findOrMoveHotbarSlot(bot,
                 stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
             if (windSlot > 0) {
                 startWindChargeBump(client, bot, opponent, windSlot);
                 return;
             }
-            windChargeBumpCooldownTicks = 100;
+            windChargeBumpCooldownTicks = randomRange(60, 200);
         }
 
     }
