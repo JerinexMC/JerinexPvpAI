@@ -1075,19 +1075,24 @@ public class BotCombat {
 
         // Automatic cobweb placement is disabled; the separate /bot cobweb command is untouched.
 
-        if (distance > meleeRange) {
-            // Do not orbit a target trapped in cobwebs; approach directly so the
-            // bot keeps its crosshair on the exposed hitbox instead of circling.
-            if (touchingCobweb(target)) {
+        if (touchingCobweb(target)) {
+            // Keep a deliberate gap from a trapped opponent instead of walking
+            // into the web. Still close the gap if the target gets too far away.
+            if (distance < 2.35) {
+                BotNavigation.moveAway(bot, target, settings.getMoveSpeed());
+            } else if (distance > 3.0) {
                 BotNavigation.moveToward(bot, target, settings.getMoveSpeed());
             } else {
-                BotNavigation.moveTowardCombat(
-                    bot,
-                    new Vec3d(target.getX(), target.getY(), target.getZ()),
-                    settings.getMoveSpeed(),
-                    0.0f
-                );
+                bot.forwardSpeed = 0.0f;
+                bot.sidewaysSpeed = 0.0f;
             }
+        } else if (distance > meleeRange) {
+            BotNavigation.moveTowardCombat(
+                bot,
+                new Vec3d(target.getX(), target.getY(), target.getZ()),
+                settings.getMoveSpeed(),
+                0.0f
+            );
         } else if (distance < 1.5) {
             // Stay in the fight at point-blank range; use a lateral correction,
             // not a backward retreat that gives the opponent free space.
