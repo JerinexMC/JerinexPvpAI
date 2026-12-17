@@ -1183,7 +1183,7 @@ public class BotCombat {
                 return;
             }
 
-            if (bot.getAttackCooldownProgress(0.5f) < 1.0f) {
+            if (bot.getAttackCooldownProgress(0.5f) <= 0.9f) {
                 return;
             }
             
@@ -1208,35 +1208,30 @@ public class BotCombat {
             
 
             if (!state.critPriorityChosen) {
-                state.critPriorityForAttack = settings.isCriticalsEnabled()
-                    && settings.isPrioritizeCritEnabled()
-                    && random.nextInt(100) < settings.getPrioritizeCritChance();
+                // Custom falling-only crit chain is independent of the disabled PvPBot setting.
+                state.critPriorityForAttack = true;
                 state.critPriorityChosen = true;
             }
             if (state.critPriorityForAttack && !bot.isTouchingWater() && !bot.isSubmergedInWater()) {
                 if (bot.isOnGround()) {
+                    // Keep sprint OFF for the entire custom crit chain.
+                    if (bot.isSprinting()) bot.setSprinting(false);
                     bot.jump();
                     state.critFallTicks = 0;
                     return;
                 } else if (bot.getVelocity().y < -0.05 && bot.fallDistance > 0.0f) {
-                    // Keep sprint until the final critical window. Release it only
-                    // on the descending tick immediately before the configured hit.
-                    int requiredFallTicks = settings.getCriticalFallTicks();
-                    if (settings.isPCritEnabled()
-                        && distance <= 3.3
-                        && state.critFallTicks + 2 >= requiredFallTicks) {
-                        bot.setSprinting(false);
-                    }
+                    boolean validCritState = !bot.isOnGround()
+                        && !bot.isClimbing()
+                        && !bot.isTouchingWater()
+                        && !bot.isSubmergedInWater()
+                        && !bot.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.BLINDNESS)
+                        && !bot.hasVehicle();
+                    if (!validCritState) return;
+                    if (bot.isSprinting()) bot.setSprinting(false);
                     state.critFallTicks++;
-                    if (state.critFallTicks >= requiredFallTicks) {
-                        // A real critical requires an actual descending fall and no sprint.
-                        // Never manufacture fall distance: wait for vanilla's real fall state.
-                        if (bot.isSprinting()) bot.setSprinting(false);
-                        if (bot.fallDistance >= 0.1f) {
-                            attack(bot, target);
-                        } else {
-                            return;
-                        }
+                    if (state.critFallTicks >= 1 && bot.fallDistance > 0.0f
+                        && bot.getVelocity().y < -0.05 && !bot.isSprinting()) {
+                        attack(bot, target);
                         state.critFallTicks = 0;
                         state.critPriorityChosen = false;
                         state.critPriorityForAttack = false;
