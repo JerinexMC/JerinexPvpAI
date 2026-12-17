@@ -251,7 +251,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int strafeTicksRemaining= 0;
     private int randomStrafeCooldownTicks = 0;
     private int closeRangeStrafeTicks = 0;
+    private int closeRangeStrafeDirectionTicks = 0;
     private int shieldDisabledStrafeTicks = 0;
+    private int shieldDisabledStrafeDirectionTicks = 0;
     private int headWebMineTicks = 0;
     private int headWebMineRetryCooldownTicks = 0;
     private BlockPos headWebMineTarget = null;
@@ -3030,16 +3032,42 @@ public class PvPBotLT4Client implements ClientModInitializer {
             webCombatSideChangeCooldownTicks = 0;
         }
 
-        // Five-second close-range strafe window; stop at seven hearts or lower.
-        if (opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 2.0 && bot.getHealth() > 14.0F) closeRangeStrafeTicks = 100;
-        if (closeRangeStrafeTicks > 0) {
-            if (bot.getHealth() <= 14.0F || opponent == null || !opponent.isAlive()) closeRangeStrafeTicks = 0;
-            else { closeRangeStrafeTicks--; strafeSideDir = RANDOM.nextBoolean() ? "move left" : "move right"; applyMoveCommand(client, strafeSideDir, false); return; }
+        // Five-second close-range strafe mode. Start once on entry; do not
+        // refresh the timer every tick or randomly flip direction every tick.
+        if (opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 2.0
+            && bot.getHealth() > 14.0F && closeRangeStrafeTicks <= 0) {
+            closeRangeStrafeTicks = 100;
+            strafeSideDir = RANDOM.nextBoolean() ? "move left" : "move right";
+            closeRangeStrafeDirectionTicks = randomRange(6, 10);
         }
-        // Ten-second strafe window after shield disable, ending at six opponent hearts.
+        if (closeRangeStrafeTicks > 0) {
+            if (bot.getHealth() <= 14.0F || opponent == null || !opponent.isAlive()) {
+                closeRangeStrafeTicks = 0;
+                closeRangeStrafeDirectionTicks = 0;
+            } else {
+                closeRangeStrafeTicks--;
+                if (--closeRangeStrafeDirectionTicks <= 0) {
+                    strafeSideDir = "move left".equals(strafeSideDir) ? "move right" : "move left";
+                    closeRangeStrafeDirectionTicks = randomRange(6, 10);
+                }
+                applyMoveCommand(client, strafeSideDir, false);
+                return;
+            }
+        }
+        // Ten-second shield-disable strafe mode, ending when the opponent reaches six hearts.
         if (shieldDisabledStrafeTicks > 0) {
-            if (opponent == null || !opponent.isAlive() || opponent.getHealth() <= 12.0F) shieldDisabledStrafeTicks = 0;
-            else { shieldDisabledStrafeTicks--; if (RANDOM.nextInt(5) == 0) strafeSideDir = RANDOM.nextBoolean() ? "move left" : "move right"; if (strafeSideDir == null) strafeSideDir = "move left"; applyMoveCommand(client, strafeSideDir, false); return; }
+            if (opponent == null || !opponent.isAlive() || opponent.getHealth() <= 12.0F) {
+                shieldDisabledStrafeTicks = 0;
+                shieldDisabledStrafeDirectionTicks = 0;
+            } else {
+                shieldDisabledStrafeTicks--;
+                if (--shieldDisabledStrafeDirectionTicks <= 0) {
+                    strafeSideDir = RANDOM.nextBoolean() ? "move left" : "move right";
+                    shieldDisabledStrafeDirectionTicks = randomRange(6, 10);
+                }
+                applyMoveCommand(client, strafeSideDir, false);
+                return;
+            }
         }
         if (shouldUseStraightPursuit(bot, opponent)) {
             clearLateralMovementForPursuit();
@@ -6005,7 +6033,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean lowHealthBumpRoll = bot.getHealth() <= 10.0F && RANDOM.nextFloat() < 0.25F;
         boolean comboBumpReady = hitThresholdReached && windChargeBumpHitCooldownTicks <= 0;
         boolean lowHealthBumpReady = lowHealthBumpRoll && windChargeBumpHitCooldownTicks <= 0;
-        if (windChargesEnabled && countWindCharges(bot) >= 20
+        if (windChargesEnabled && opponent.getHealth() > 14.0F && countWindCharges(bot) >= 20
             && (comboBumpReady || lowHealthBumpReady)
             && dist >= 4.3 && dist <= 9.0
             && !opponentWebbed && !bot.isInWater()
@@ -6475,7 +6503,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         wasOpponentShielding = shieldingNow;
 
-        if (shieldJustDisabled && opponent.getHealth() <= 20.0F) { shieldDisabledStrafeTicks = 200; strafeSideDir = RANDOM.nextBoolean() ? "move left" : "move right"; }
+        if (shieldJustDisabled && opponent.getHealth() <= 20.0F && RANDOM.nextFloat() < 0.65F) {
+            shieldDisabledStrafeTicks = 200;
+            strafeSideDir = RANDOM.nextBoolean() ? "move left" : "move right";
+            shieldDisabledStrafeDirectionTicks = randomRange(6, 10);
+        }
 
         if (shieldJustDisabled && shieldBreakAttackDelay < 0 && stunWebPlaceDelay < 0) {
             shieldBreakAttackDelay = randomRange(1, 3);
@@ -7089,7 +7121,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean lowHealthTrigger = bot.getHealth() <= 12.0F;
         boolean weakArmorTrigger = hasArmorPieceAtHalfDurability(bot) && !hasExperienceBottles(bot);
         boolean opponentHealthLeadTrigger = opponent.getHealth() >= bot.getHealth() + 8.0F && RANDOM.nextFloat() < 0.20F;
-        if (windChargesEnabled && countWindCharges(bot) > 0
+        if (windChargesEnabled && opponent.getHealth() > 14.0F && countWindCharges(bot) > 0
             && (lowHealthTrigger || weakArmorTrigger || opponentHealthLeadTrigger)
             && distance >= 4.3 && distance <= 9.0 && windChargeBumpCooldownTicks <= 0
             && !botTouchingCobweb && !opponentWebbed && !bot.isInWater()
