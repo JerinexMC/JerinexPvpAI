@@ -249,6 +249,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     // Strafe & post-hit tap-back states
     private int strafeTicksRemaining= 0;
+    private int randomStrafeCooldownTicks = 0;
+    private int headWebMineTicks = 0;
+    private BlockPos headWebMineTarget = null;
     private String strafeSideDir= null;
     private int postHitBackStep= 0;
 
@@ -2439,9 +2442,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 if (!moleActionWasBusy) tickMoleMechanics(client, bot);
                 return;
             }
+            if (tickHeadWebEscape(client, bot)) return;
             clientTicks++;
             if (movementDirectionSwitchCooldownTicks > 0) movementDirectionSwitchCooldownTicks--;
             if (movementTapCooldownTicks > 0) movementTapCooldownTicks--;
+            if (randomStrafeCooldownTicks > 0) randomStrafeCooldownTicks--;
             if (bot.swinging && !wasBotSwinging) lastBotSwingTick = clientTicks;
             wasBotSwinging = bot.swinging;
             trackIncomingAttackers(client, bot);
@@ -3131,6 +3136,18 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     superSpacingBacking = false;
                 }
             }
+        }
+
+        // Occasional independent side-steps keep strafing alive even when the external
+        // PvPBot criticals toggle is disabled and no hit callback has fired recently.
+        if (strafeEnabled && opponent != null && opponent.isAlive()
+            && bot.distanceTo(opponent) >= 2.4 && bot.distanceTo(opponent) <= 5.5
+            && randomStrafeCooldownTicks <= 0 && !isHoldingFood(bot)
+            && !actionPriorityTagActive && !isSpecialActionLocked()
+            && RANDOM.nextFloat() < 0.08F) {
+            randomStrafeCooldownTicks = randomRange(12, 24);
+            applyMoveCommand(client, RANDOM.nextBoolean() ? "move left" : "move right", false);
+            return;
         }
 
         // Default: no movement command this tick
@@ -5094,6 +5111,56 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (webBehind && botTookDamage && shouldCombatJump(opponent, level)) {
             sendCommand(client, "player " + botName + " jump once");
         }
+    }
+
+    private boolean tickHeadWebEscape(Minecraft client, Player bot) {
+        if (client == null || client.level == null || bot == null) return false;
+        BlockPos web = findBotHeadWebBlock(client.level, bot);
+        if (web == null) {
+            if (headWebMineTarget != null) sendCommand(client, "player " + botName + " stop");
+            headWebMineTarget = null;
+            headWebMineTicks = 0;
+            return false;
+        }
+        if (headWebMineTarget == null || !headWebMineTarget.equals(web)) {
+            int swordSlot = findOrMoveHotbarSlot(bot,
+                stack -> !stack.isEmpty() && stack.is(ItemTags.SWORDS), 0);
+            if (swordSlot < 1) swordSlot = findOrMoveHotbarSlot(bot,
+                stack -> !stack.isEmpty() && stack.is(ItemTags.PICKAXES), 0);
+            if (swordSlot < 1) return false;
+            headWebMineTarget = web.immutable();
+            headWebMineTicks = 0;
+            sendCommand(client, "tag " + botName + " add botrinex_action_priority");
+            sendCommand(client, "player " + botName + " hotbar " + swordSlot);
+            sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(web)));
+            sendCommand(client, "player " + botName + " attack continuous");
+        }
+        headWebMineTicks++;
+        // Try for up to two seconds; stop immediately once the head cell is clear.
+        if (headWebMineTicks >= 40) {
+            sendCommand(client, "player " + botName + " stop");
+            headWebMineTarget = null;
+            headWebMineTicks = 0;
+            if (actionPriorityTagActive && manualActionCommands.isEmpty()
+                && pendingManualAction == null && !isSpecialActionLocked()) {
+                sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
+                actionPriorityTagActive = false;
+            }
+        }
+        return true;
+    }
+
+    private BlockPos findBotHeadWebBlock(Level level, Player bot) {
+        if (level == null || bot == null) return null;
+        AABB box = bot.getBoundingBox();
+        int y = (int) Math.floor(Math.max(box.minY, box.maxY - 0.20));
+        int minX = (int) Math.floor(box.minX + 0.02), maxX = (int) Math.floor(box.maxX - 0.02);
+        int minZ = (int) Math.floor(box.minZ + 0.02), maxZ = (int) Math.floor(box.maxZ - 0.02);
+        for (int x = minX; x <= maxX; x++) for (int z = minZ; z <= maxZ; z++) {
+            BlockPos pos = new BlockPos(x, y, z);
+            if (level.getBlockState(pos).is(Blocks.COBWEB)) return pos;
+        }
+        return null;
     }
 
     private boolean isBotHeadWebbed(Level level, Player bot) {
