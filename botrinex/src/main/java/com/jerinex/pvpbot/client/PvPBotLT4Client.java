@@ -313,6 +313,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private final Set<BlockPos> observedOpponentCobwebBlocks= new HashSet<>();
     private final Set<BlockPos> botPlacedCobwebBlocks= new HashSet<>();
     private int cobwebCooldownTicks= 0;
+    private PendingCobwebPlacement pendingCobwebPlacement;
+    private record PendingCobwebPlacement(BlockPos pos) {}
     private int closeCobwebCooldownTicks= 0;
     private int botHitCounter= 0;
     private int nextHitwebThreshold= 6;
@@ -2428,6 +2430,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
 
     private void processBotTick(Minecraft client, Player bot) {
+            tickPendingCobwebPlacement(client, bot);
             updateMoleEnvironment(client, bot);
             if (moleModeEnabled) {
                 boolean moleActionWasBusy = activeMoleAction != null || pendingMoleInventoryAction != null
@@ -4484,7 +4487,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (spearTechStep == 1) {
             if (lungeChaseActive) {
                 Player chaseTarget = findLockedOpponent(client, bot);
-                if (chaseTarget == null || !chaseTarget.isAlive() || bot.distanceTo(chaseTarget) <= 6.0) {
+                if (chaseTarget == null || !chaseTarget.isAlive() || bot.distanceTo(chaseTarget) <= 5.0) {
                     spearTechStep = 0; spearActiveSlot = -1; spearAimPoint = null;
                     spearUsesRemaining = 1; lungeChaseActive = false;
                     clearSpearAttackSpeed(client);
@@ -4506,7 +4509,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (spearTechStep == 2) {
             if (lungeChaseActive) {
                 Player chaseTarget = findLockedOpponent(client, bot);
-                if (chaseTarget == null || !chaseTarget.isAlive() || bot.distanceTo(chaseTarget) <= 6.0) {
+                if (chaseTarget == null || !chaseTarget.isAlive() || bot.distanceTo(chaseTarget) <= 5.0) {
                     spearTechStep = 0; spearActiveSlot = -1; spearAimPoint = null;
                     spearUsesRemaining = 1; lungeChaseActive = false;
                     clearSpearAttackSpeed(client);
@@ -5481,11 +5484,20 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // Intentional head-webs stay exact so the head-web mechanic remains reliable.
         if (!headWeb && RANDOM.nextFloat() < 0.25F) {
             Direction facing = opponent.getDirection();
-            Direction missDirection = switch (RANDOM.nextInt(3)) {
-                case 0 -> facing.getCounterClockWise();
-                case 1 -> facing.getClockWise();
-                default -> facing.getOpposite();
-            };
+            Vec3 towardOpponent = opponent.position().subtract(bot.position());
+            Vec3 botMotion = new Vec3(bot.getDeltaMovement().x, 0.0, bot.getDeltaMovement().z);
+            Vec3 flatToward = new Vec3(towardOpponent.x, 0.0, towardOpponent.z);
+            boolean botMovingForward = botMotion.lengthSqr() > 0.0025
+                && flatToward.lengthSqr() > 0.0025
+                && botMotion.normalize().dot(flatToward.normalize()) > 0.25;
+            // When advancing, only miss sideways; a rearward target offset can land in front of the bot.
+            Direction missDirection = botMovingForward
+                ? (RANDOM.nextBoolean() ? facing.getCounterClockWise() : facing.getClockWise())
+                : switch (RANDOM.nextInt(3)) {
+                    case 0 -> facing.getCounterClockWise();
+                    case 1 -> facing.getClockWise();
+                    default -> facing.getOpposite();
+                };
             pos = pos.relative(missDirection);
         }
         if (!isSafeCobwebPos(bot, pos)
@@ -5505,12 +5517,44 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (placementBox.intersects(nearby.getBoundingBox())) return false;
         }
 
+        if (pendingCobwebPlacement != null) return false;
         cobwebCooldownTicks = 40;
-        // Aim at the exact placement cell before issuing COB. For a deliberate
-        // head-web this naturally aims at the head cell; normal COB aims at feet.
-        sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(pos)));
-        // The bot must have a clear view and not be eating/head-webbed before this
-        // server-side placement is issued, just like a real player attempting the web.
+        if (headWeb) {
+            // Headwebs remain exact and immediate; the normal COB pre-aim does not apply.
+            sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(pos)));
+            String x = Integer.toString(pos.getX()), y = Integer.toString(pos.getY()), z = Integer.toString(pos.getZ());
+            sendCommand(client, "execute if items entity " + botName
+                + " container.* minecraft:cobweb run setblock " + x + " " + y + " " + z
+                + " minecraft:cobweb keep");
+            sendCommand(client, "execute if block " + x + " " + y + " " + z
+                + " minecraft:cobweb run clear " + botName + " minecraft:cobweb 1");
+            sendCommand(client, "execute if block " + x + " " + y + " " + z
+                + " minecraft:cobweb run playsound minecraft:block.cobweb.place block @a "
+                + x + " " + y + " " + z + " 1.0 1.0");
+        } else {
+            int webSlot = findOrMoveHotbarSlot(bot,
+                stack -> !stack.isEmpty() && stack.is(Items.COBWEB), 1);
+            if (webSlot < 1) return false;
+            sendCommand(client, "player " + botName + " hotbar " + webSlot);
+            float[] rotation = computeLookYawPitch(bot.getEyePosition(1.0F), Vec3.atCenterOf(pos));
+            rotation[1] = Math.max(5.0F, Math.min(12.0F, rotation[1]));
+            sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s "
+                + String.format(Locale.ROOT, "%.1f %.1f", rotation[0], rotation[1]));
+            // The next bot tick issues the COB, giving the hotbar/look change one full tick first.
+            pendingCobwebPlacement = new PendingCobwebPlacement(pos.immutable());
+        }
+        botPlacedCobwebBlocks.add(pos.immutable());
+        botCobwebsPlacedAgainstOpponent++;
+        return true;
+    }
+
+    private void tickPendingCobwebPlacement(Minecraft client, Player bot) {
+        if (pendingCobwebPlacement == null) return;
+        BlockPos pos = pendingCobwebPlacement.pos();
+        pendingCobwebPlacement = null;
+        if (client == null || client.level == null || bot == null || !bot.isAlive()
+            || !isGroundWebReplaceable(client.level.getBlockState(pos))
+            || !isGroundWebReplaceable(client.level.getBlockState(pos.above()))) return;
         String x = Integer.toString(pos.getX()), y = Integer.toString(pos.getY()), z = Integer.toString(pos.getZ());
         sendCommand(client, "execute if items entity " + botName
             + " container.* minecraft:cobweb run setblock " + x + " " + y + " " + z
@@ -5520,11 +5564,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         sendCommand(client, "execute if block " + x + " " + y + " " + z
             + " minecraft:cobweb run playsound minecraft:block.cobweb.place block @a "
             + x + " " + y + " " + z + " 1.0 1.0");
-        // The server-side clear above consumes the web. Do not shrink the client's
-        // mirrored fake-player inventory locally; it can be stale for remote bots.
-        botPlacedCobwebBlocks.add(pos.immutable());
-        botCobwebsPlacedAgainstOpponent++;
-        return true;
     }
 
     private boolean hasClearCobPlacementSight(Player bot, Level level, BlockPos pos) {
@@ -7165,6 +7204,28 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private static void sendCommand(Minecraft client, String commandWithoutSlash) {
+        if (client != null && client.level != null && commandWithoutSlash != null
+            && commandWithoutSlash.startsWith("player ") && commandWithoutSlash.endsWith(" move backward")) {
+            String[] parts = commandWithoutSlash.split(" ");
+            if (parts.length == 4) {
+                Player movingBot = null;
+                Player nearestPlayer = null;
+                double nearestDistance = Double.MAX_VALUE;
+                for (Player candidate : client.level.players()) {
+                    if (candidate.getName().getString().equalsIgnoreCase(parts[1])) movingBot = candidate;
+                }
+                if (movingBot != null) {
+                    for (Player candidate : client.level.players()) {
+                        if (candidate == movingBot || !candidate.isAlive()) continue;
+                        double distance = movingBot.distanceTo(candidate);
+                        if (distance < nearestDistance) { nearestDistance = distance; nearestPlayer = candidate; }
+                    }
+                    if (nearestPlayer != null && nearestDistance >= 5.0) {
+                        commandWithoutSlash = "player " + parts[1] + " move forward";
+                    }
+                }
+            }
+        }
         if (commandWithoutSlash != null && (commandWithoutSlash.startsWith("player ")
             || commandWithoutSlash.startsWith("pvpbot-heal ")
             || commandWithoutSlash.startsWith("tag ")
