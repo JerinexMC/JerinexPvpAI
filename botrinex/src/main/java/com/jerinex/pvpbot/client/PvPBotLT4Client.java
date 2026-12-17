@@ -3182,7 +3182,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         if (miningChaseTargetBlock != null) {
-            if (client.level.getBlockState(miningChaseTargetBlock).isAir()) {
+            // Recheck for a newly opened entrance before continuing to break this block.
+            List<BlockPos> newlyOpenRoute = MiningChasePathfinder.findRoute(
+                client.level, bot.blockPosition(), opponent.blockPosition(), false, 12, 5);
+            if (newlyOpenRoute != null && newlyOpenRoute.size() > 1) {
+                sendCommand(client, "player " + botName + " stop");
+                miningChaseTargetBlock = null;
+                miningChaseActive = false;
+                miningChaseRepathTicks = 0;
+            } else if (client.level.getBlockState(miningChaseTargetBlock).isAir()) {
                 sendCommand(client, "player " + botName + " stop");
                 miningChaseTargetBlock = null;
                 miningChaseRepathTicks = 0;
