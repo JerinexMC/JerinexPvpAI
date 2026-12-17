@@ -1101,12 +1101,11 @@ public class BotCombat {
         
 
         // PvPBot auto-shield is intentionally disabled. Clear any stale blocking state.
+        float healthPercent = bot.getHealth() / bot.getMaxHealth();
+        boolean lowHealth = healthPercent < settings.getShieldHealthThreshold();
         state.shieldPredictTicks = 0;
         state.shieldFlickerTicks = 0;
         state.shieldHoldTicks = 0;
-        boolean isEating = utilsState.isEating;
-        boolean holdShield = false;
-        boolean autoShieldActive = false;
         if (state.isUsingShield) {
             stopUsingShield(bot, server);
             state.isUsingShield = false;
