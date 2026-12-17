@@ -250,6 +250,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     // Strafe & post-hit tap-back states
     private int strafeTicksRemaining= 0;
     private int randomStrafeCooldownTicks = 0;
+    private int closeRangeStrafeTicks = 0;
+    private int shieldDisabledStrafeTicks = 0;
     private int headWebMineTicks = 0;
     private int headWebMineRetryCooldownTicks = 0;
     private BlockPos headWebMineTarget = null;
@@ -3028,6 +3030,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
             webCombatSideChangeCooldownTicks = 0;
         }
 
+        // Five-second close-range strafe window; stop at seven hearts or lower.
+        if (opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 2.0 && bot.getHealth() > 14.0F) closeRangeStrafeTicks = 100;
+        if (closeRangeStrafeTicks > 0) {
+            if (bot.getHealth() <= 14.0F || opponent == null || !opponent.isAlive()) closeRangeStrafeTicks = 0;
+            else { closeRangeStrafeTicks--; strafeSideDir = RANDOM.nextBoolean() ? "move left" : "move right"; applyMoveCommand(client, strafeSideDir, false); return; }
+        }
+        // Ten-second strafe window after shield disable, ending at six opponent hearts.
+        if (shieldDisabledStrafeTicks > 0) {
+            if (opponent == null || !opponent.isAlive() || opponent.getHealth() <= 12.0F) shieldDisabledStrafeTicks = 0;
+            else { shieldDisabledStrafeTicks--; if (RANDOM.nextInt(5) == 0) strafeSideDir = RANDOM.nextBoolean() ? "move left" : "move right"; if (strafeSideDir == null) strafeSideDir = "move left"; applyMoveCommand(client, strafeSideDir, false); return; }
+        }
         if (shouldUseStraightPursuit(bot, opponent)) {
             clearLateralMovementForPursuit();
             applyMoveCommand(client, "move forward", false);
@@ -5994,6 +6007,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean lowHealthBumpReady = lowHealthBumpRoll && windChargeBumpHitCooldownTicks <= 0;
         if (windChargesEnabled && countWindCharges(bot) >= 20
             && (comboBumpReady || lowHealthBumpReady)
+            && dist >= 4.3 && dist <= 9.0
             && !opponentWebbed && !bot.isInWater()
             && manualActionCommands.isEmpty() && pendingManualAction == null) {
             int windSlot = findOrMoveHotbarSlot(bot,
@@ -6461,6 +6475,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         wasOpponentShielding = shieldingNow;
 
+        if (shieldJustDisabled && opponent.getHealth() <= 20.0F) { shieldDisabledStrafeTicks = 200; strafeSideDir = RANDOM.nextBoolean() ? "move left" : "move right"; }
+
         if (shieldJustDisabled && shieldBreakAttackDelay < 0 && stunWebPlaceDelay < 0) {
             shieldBreakAttackDelay = randomRange(1, 3);
             stunWebAttackDelay = -1;
@@ -6725,7 +6741,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void startWindChargeBump(Minecraft client, Player bot, Player opponent, int windSlot) {
-        if (windSlot < 1 || opponent == null || !opponent.isAlive() || isSpecialActionLocked()
+        if (windSlot < 1 || opponent == null || !opponent.isAlive()
+            || bot.distanceTo(opponent) < 4.3 || bot.distanceTo(opponent) > 9.0 || isSpecialActionLocked()
             || (client.level != null && isEntityTouchingAnyCobweb(client.level, bot))) return;
         requestActionPriority(client);
         sendCommand(client, "player " + botName + " stop");
@@ -7074,7 +7091,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean opponentHealthLeadTrigger = opponent.getHealth() >= bot.getHealth() + 8.0F && RANDOM.nextFloat() < 0.20F;
         if (windChargesEnabled && countWindCharges(bot) > 0
             && (lowHealthTrigger || weakArmorTrigger || opponentHealthLeadTrigger)
-            && distance >= 2.8 && distance <= 5.5 && windChargeBumpCooldownTicks <= 0
+            && distance >= 4.3 && distance <= 9.0 && windChargeBumpCooldownTicks <= 0
             && !botTouchingCobweb && !opponentWebbed && !bot.isInWater()
             && !isSpecialActionLocked() && !actionPriorityTagActive) {
             int situationalWindSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
@@ -7102,17 +7119,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
         }
 
-        // A periodic WCBUMP: roughly every 15-23 seconds, independently of combo triggers.
-        if (windChargeBumpCooldownTicks <= 0 && windChargesEnabled && countWindCharges(bot) >= 20
-            && !botTouchingCobweb && !opponentWebbed && !bot.isInWater() && !isSpecialActionLocked()) {
-            int windSlot = findOrMoveHotbarSlot(bot,
-                stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
-            if (windSlot > 0) {
-                startWindChargeBump(client, bot, opponent, windSlot);
-                return;
-            }
-            windChargeBumpCooldownTicks = randomRange(300, 600);
-        }
 
     }
 
