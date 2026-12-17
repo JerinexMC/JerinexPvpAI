@@ -4651,7 +4651,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        if (!critEnabled || !shouldCombatJump(findLockedOpponent(client, bot), client.level)) {
+        if (!critEnabled) {
             pendingCritJumpAfterLanding = false;
             pendingCritJumpSawAirborne = false;
             return;
@@ -4717,7 +4717,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Queue the jump for this bot. It fires only after the bot next lands on the ground.
         boolean confirmedCritFall = !bot.onGround() && bot.getDeltaMovement().y < -0.01;
-        if (critEnabled && confirmedCritFall && shouldCombatJump(opponent, client.level)) {
+        if (critEnabled && confirmedCritFall) {
             pendingCritJumpAfterLanding = true;
             pendingCritJumpSawAirborne = true;
         }
