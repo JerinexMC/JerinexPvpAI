@@ -423,6 +423,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (!CONTROLLERS.contains(this)) CONTROLLERS.add(this);
         if (selectedController == null) selectedController = this;
         registerCommands();
+        registerMoleCommands();
         registerAdvancedCommands();
         registerPearlTestCommands();
         registerActionCommands();
@@ -1197,6 +1198,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean shouldEnable = opponent != null && isInMoleEnvironment(client, opponent);
         if (shouldEnable == moleModeEnabled) return;
         moleModeEnabled = shouldEnable;
+        sendCommand(client, "tag " + botName + " " + (shouldEnable ? "add" : "remove") + " botrinex_mole_mode");
         if (client.player != null) {
             client.player.displayClientMessage(Component.literal(
                 shouldEnable
@@ -2423,6 +2425,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void processBotTick(Minecraft client, Player bot) {
             updateMoleEnvironment(client, bot);
+            if (moleModeEnabled) {
+                boolean moleActionWasBusy = activeMoleAction != null || pendingMoleInventoryAction != null
+                    || moleActionIndex < moleActionCommands.size() || activeMoleMiningAction != null;
+                tickMoleAction(client, bot);
+                if (!moleActionWasBusy) tickMoleMechanics(client, bot);
+                return;
+            }
+            sendCommand(client, "tag " + botName + " remove botrinex_mole_mode");
             clientTicks++;
             if (movementDirectionSwitchCooldownTicks > 0) movementDirectionSwitchCooldownTicks--;
             if (movementTapCooldownTicks > 0) movementTapCooldownTicks--;
