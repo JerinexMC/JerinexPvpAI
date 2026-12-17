@@ -4087,15 +4087,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
         freshFoodTriggerExpiryTicks = 0;
         if (!canWind && !canSpear) return;
 
-        if (canWind && canSpear) {
-            // Wind-charge healing is the preferred food tech; spear is the occasional alternative.
-            if (RANDOM.nextFloat() < 0.90F) {
-                if (queueManualAction(client, bot, opponent, "wcrun", windSlot)) requestActionPriority(client);
-            } else {
-                if (queueManualAction(client, bot, opponent, "slunge", spearSlot)) requestActionPriority(client);
-            }
-        } else if (canWind) {
-            if (queueManualAction(client, bot, opponent, "wcrun", windSlot)) requestActionPriority(client);
+        if (canWind && (!canSpear || RANDOM.nextFloat() < 0.90F)) {
+            // The server-side windrun action equips/uses the charge, waits one tick,
+            // then starts the normal 32-tick food action.
+            sendCommand(client, "pvpbot-heal " + botName + " windrun");
+            freshFoodWindCooldownTicks = 100;
+            freshFoodActionCooldownTicks = 20;
         } else if (canSpear) {
             if (queueManualAction(client, bot, opponent, "slunge", spearSlot)) requestActionPriority(client);
         }
