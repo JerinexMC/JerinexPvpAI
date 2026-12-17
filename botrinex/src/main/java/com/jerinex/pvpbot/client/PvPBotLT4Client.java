@@ -235,6 +235,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int lowHealthEscapeDelayTicks = 0;
     private int lowHealthEscapeCooldownTicks = 0;
     private int postHitMovementPauseTicks = 0;
+    // Mining chase owns movement only when no walkable route to the opponent exists.
+    private BlockPos miningChaseTargetBlock = null;
+    private UUID miningChaseOpponentUuid = null;
+    private int miningChaseRepathTicks = 0;
+    private boolean miningChaseActive = false;
     // Experimental W/S tap sequence: release or tap backward for one tick, then resume forward movement.
     private int movementTapStep = 0;
     private int movementTapTicksRemaining = 0;
@@ -510,6 +515,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
         stopAnklesBreaker(client);
         stopRandomWasd(client);
         stopBotMove(client);
+        if (miningChaseActive) sendCommand(client, "player " + botName + " stop");
+        miningChaseActive = false;
+        miningChaseTargetBlock = null;
+        miningChaseOpponentUuid = null;
+        miningChaseRepathTicks = 0;
         clearSpearAttackSpeed(client);
         if (manualSpearHoldActive && client != null && client.player != null) {
             sendCommand(client, "player " + botName + " stop");
@@ -3149,6 +3159,101 @@ public class PvPBotLT4Client implements ClientModInitializer {
         sendCommand(client, "player " + botName + " attack once");
         secondaryThreatHitCooldownTicks = 10;
     }
+    private boolean tickMiningChase(Minecraft client, Player bot, Player opponent) {
+        if (client.level == null || bot == null || !bot.isAlive() || opponent == null
+            || !opponent.isAlive() || bot.distanceTo(opponent) <= 3.6
+            || isEntityTouchingAnyCobweb(client.level, bot)
+            || isEntityTouchingAnyCobweb(client.level, opponent)) {
+            if (miningChaseActive) {
+                sendCommand(client, "player " + botName + " stop");
+                miningChaseActive = false;
+                miningChaseTargetBlock = null;
+                miningChaseOpponentUuid = null;
+            }
+            return false;
+        }
+
+        if (opponent.getUUID() != null && !opponent.getUUID().equals(miningChaseOpponentUuid)) {
+            if (miningChaseActive) sendCommand(client, "player " + botName + " stop");
+            miningChaseActive = false;
+            miningChaseTargetBlock = null;
+            miningChaseOpponentUuid = opponent.getUUID();
+            miningChaseRepathTicks = 0;
+        }
+
+        if (miningChaseTargetBlock != null) {
+            if (client.level.getBlockState(miningChaseTargetBlock).isAir()) {
+                sendCommand(client, "player " + botName + " stop");
+                miningChaseTargetBlock = null;
+                miningChaseRepathTicks = 0;
+            } else {
+                if (--miningChaseRepathTicks <= 0) {
+                    sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(miningChaseTargetBlock)));
+                    sendCommand(client, "player " + botName + " attack continuous");
+                    miningChaseRepathTicks = 8;
+                }
+                miningChaseActive = true;
+                return true;
+            }
+        }
+
+        BlockPos start = bot.blockPosition();
+        BlockPos goal = opponent.blockPosition();
+        List<BlockPos> walkingRoute = MiningChasePathfinder.findRoute(client.level, start, goal, false, 12, 5);
+        if (walkingRoute != null && walkingRoute.size() > 1) {
+            BlockPos next = walkingRoute.get(1);
+            Vec3 aim = new Vec3(next.getX() + 0.5, next.getY() + 0.1, next.getZ() + 0.5);
+            float[] rotation = computeLookYawPitch(bot.getEyePosition(1.0F), aim);
+            sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s "
+                + String.format(Locale.ROOT, "%.1f %.1f", rotation[0], rotation[1]));
+            if (next.getY() > start.getY() && bot.onGround()) sendCommand(client, "player " + botName + " jump once");
+            applyMoveCommand(client, "move forward", false);
+            miningChaseActive = true;
+            return true;
+        }
+
+        // No walkable entrance exists in the local search area. Plan a route that may
+        // pass through breakable blocks, then mine only the first obstruction.
+        List<BlockPos> miningRoute = MiningChasePathfinder.findRoute(client.level, start, goal, true, 12, 5);
+        if (miningRoute == null || miningRoute.size() < 2) {
+            if (miningChaseActive) sendCommand(client, "player " + botName + " stop");
+            miningChaseActive = false;
+            return false;
+        }
+
+        BlockPos mine = null;
+        for (int i = 1; i < miningRoute.size(); i++) {
+            BlockPos feet = miningRoute.get(i);
+            BlockPos[] body = {feet, feet.above()};
+            for (BlockPos cell : body) {
+                BlockState state = client.level.getBlockState(cell);
+                if (!state.isAir() && !state.getCollisionShape(client.level, cell).isEmpty()) {
+                    String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+                    if (id.equals("bedrock") || id.equals("barrier") || id.equals("end_portal")
+                        || id.equals("end_portal_frame") || id.equals("reinforced_deepslate")) continue;
+                    mine = cell.immutable();
+                    break;
+                }
+            }
+            if (mine != null) break;
+        }
+        if (mine == null) {
+            miningChaseActive = false;
+            return false;
+        }
+
+        BlockState mineState = client.level.getBlockState(mine);
+        int toolSlot = findOrMoveHotbarSlot(bot,
+            stack -> !stack.isEmpty() && stack.getDestroySpeed(mineState) > 1.0F, 0);
+        if (toolSlot > 0) sendCommand(client, "player " + botName + " hotbar " + toolSlot);
+        sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(mine)));
+        sendCommand(client, "player " + botName + " attack continuous");
+        miningChaseTargetBlock = mine;
+        miningChaseRepathTicks = 8;
+        miningChaseActive = true;
+        return true;
+    }
+
     private void arbitrateMovementForTick(
         Minecraft client,
         Player bot,
@@ -3209,6 +3314,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             webOpponentJumpCooldownTicks = 0;
             webCombatSideChangeCooldownTicks = 0;
         }
+
+        if (tickMiningChase(client, bot, opponent)) return;
 
         if (shouldUseStraightPursuit(bot, opponent)) {
             clearLateralMovementForPursuit();
