@@ -3992,6 +3992,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void handleDodgeWeb(Minecraft client, Player bot, boolean botTookDamage) {
         Level level = client.level;
         if (level == null) return;
+        Player opponent = findLockedOpponent(client, bot);
 
         Vec3 look = bot.getLookAngle().normalize();
         Vec3 flatLook = new Vec3(look.x, 0, look.z);
