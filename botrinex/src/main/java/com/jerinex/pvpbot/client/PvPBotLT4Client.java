@@ -224,6 +224,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int sneakPreHitTicks = 0;
     private int sneakPostHitTicks = 0;
     private int sneakAttemptCooldownTicks = 0;
+    private int sneakHitWindowTicks = 0;
+    private boolean sneakAttemptArmed = false;
     private boolean sneakComboActive = false;
     private float sneakLastBotHealth = -1.0F;
     private int freshFoodActionCooldownTicks = 0;
@@ -598,6 +600,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         sneakPreHitTicks = 0;
         sneakPostHitTicks = 0;
         sneakAttemptCooldownTicks = 0;
+        sneakHitWindowTicks = 0;
+        sneakAttemptArmed = false;
         sneakComboActive = false;
         sneakLastBotHealth = -1.0F;
         freshFoodActionCooldownTicks = 0;
@@ -747,6 +751,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 if (!val) {
                     sneakPreHitTicks = 0;
                     sneakPostHitTicks = 0;
+                    sneakHitWindowTicks = 0;
+                    sneakAttemptArmed = false;
                     sneakComboActive = false;
                     sendCommand(client, "player " + botName + " unsneak");
                 }
@@ -6015,8 +6021,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         if (sneakHitEnabled && opponent != null && opponent.isAlive()
-            && (sneakPreHitTicks > 0 || sneakComboActive)) {
+            && (sneakAttemptArmed || sneakComboActive)) {
             sneakComboActive = true;
+            sneakAttemptArmed = false;
+            sneakHitWindowTicks = 0;
             sneakPreHitTicks = 0;
             sneakPostHitTicks = 2;
         }
@@ -6548,14 +6556,18 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 sendCommand(client, "player " + botName + " unsneak");
             sneakPreHitTicks = 0;
             sneakPostHitTicks = 0;
+            sneakHitWindowTicks = 0;
+            sneakAttemptArmed = false;
             sneakComboActive = false;
             sneakLastBotHealth = bot.getHealth();
             return;
         }
         if (sneakLastBotHealth >= 0.0F && bot.getHealth() < sneakLastBotHealth - 0.01F) {
             sneakComboActive = false;
+            sneakAttemptArmed = false;
             sneakPreHitTicks = 0;
             sneakPostHitTicks = 0;
+            sneakHitWindowTicks = 0;
             sendCommand(client, "player " + botName + " unsneak");
         }
         sneakLastBotHealth = bot.getHealth();
@@ -6568,19 +6580,35 @@ public class PvPBotLT4Client implements ClientModInitializer {
             || isEntityTouchingAnyCobweb(client.level, opponent) || isHoldingFood(opponent)
             || !bot.onGround() || bot.distanceTo(opponent) > 3.2
             || actionPriorityTagActive || isSpecialActionLocked()) {
-            if (sneakPreHitTicks > 0) {
+            if (sneakPreHitTicks > 0 || sneakAttemptArmed) {
                 sneakPreHitTicks = 0;
+                sneakAttemptArmed = false;
+                sneakHitWindowTicks = 0;
                 sendCommand(client, "player " + botName + " unsneak");
             }
             return;
         }
-        if (sneakPreHitTicks > 0 || sneakComboActive) {
+        if (sneakPreHitTicks > 0) {
             sendCommand(client, "player " + botName + " sneak");
-            if (sneakPreHitTicks > 0) sneakPreHitTicks--;
+            sneakPreHitTicks--;
+            return;
+        }
+        if (sneakComboActive) {
+            sendCommand(client, "player " + botName + " sneak");
+            return;
+        }
+        if (sneakAttemptArmed) {
+            sendCommand(client, "player " + botName + " sneak");
+            if (--sneakHitWindowTicks <= 0) {
+                sneakAttemptArmed = false;
+                sendCommand(client, "player " + botName + " unsneak");
+            }
             return;
         }
         if (sneakAttemptCooldownTicks <= 0 && RANDOM.nextFloat() < 0.45F) {
             sneakPreHitTicks = randomRange(2, 4);
+            sneakHitWindowTicks = 8;
+            sneakAttemptArmed = true;
             sneakAttemptCooldownTicks = randomRange(12, 20);
             sendCommand(client, "player " + botName + " sneak");
         }
