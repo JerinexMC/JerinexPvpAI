@@ -38,7 +38,7 @@ public class BotCombat {
         public java.util.UUID sideStabTargetUuid = null;
         public boolean sideStabAwaitingFirstHit = false;
         public int sideStabDirection = 1;
-        public float flankTargetHealth = -1.0f;
+        public long flankHitTimeAtAttempt = 0L;
         public int firstEncounterDelayTicks = 0;
         public java.util.UUID encounterTargetUuid = null;
         public float encounterTargetLastHealth = -1.0f;
@@ -370,15 +370,15 @@ public class BotCombat {
 
         Entity target = findTarget(bot, state, settings, server);
         state.target = target;
-        if (target instanceof LivingEntity livingTarget) {
-            float targetHealthNow = livingTarget.getHealth();
-            if (state.flankTargetHealth >= 0.0f && targetHealthNow < state.flankTargetHealth - 0.001f) {
+        if (target instanceof PlayerEntity targetPlayer) {
+            boolean ourConfirmedHit = state.lastHitOpponent != null
+                && state.lastHitOpponent.getUuid().equals(targetPlayer.getUuid())
+                && state.lastHitOpponentTime > state.flankHitTimeAtAttempt;
+            if (ourConfirmedHit) {
                 state.backstabAwaitingFirstHit = false;
                 state.sideStabAwaitingFirstHit = false;
             }
-            state.flankTargetHealth = targetHealthNow;
         } else {
-            state.flankTargetHealth = -1.0f;
             state.backstabAwaitingFirstHit = false;
             state.sideStabAwaitingFirstHit = false;
         }
@@ -996,7 +996,7 @@ public class BotCombat {
             state.backstabCooldownTicks = 200 + random.nextInt(101);
             state.backstabAttemptActive = true;
             state.backstabAwaitingFirstHit = true;
-            state.flankTargetHealth = opponent.getHealth();
+            state.flankHitTimeAtAttempt = state.lastHitOpponentTime;
         }
         Vec3d facing = opponent.getRotationVec(1.0f);
         Vec3d flatFacing = new Vec3d(facing.x, 0.0, facing.z);
@@ -1035,7 +1035,7 @@ public class BotCombat {
             state.sideStabDirection = random.nextBoolean() ? 1 : -1;
             state.sideStabAttemptActive = true;
             state.sideStabAwaitingFirstHit = true;
-            state.flankTargetHealth = opponent.getHealth();
+            state.flankHitTimeAtAttempt = state.lastHitOpponentTime;
         }
         Vec3d facing = opponent.getRotationVec(1.0f);
         Vec3d flatFacing = new Vec3d(facing.x, 0.0, facing.z);
