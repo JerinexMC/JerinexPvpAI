@@ -65,6 +65,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static final double DEFAULT_MOVEMENT_SPEED_BASE = 0.10;
 
     private static boolean strafeEnabled = true;
+    private static boolean sneakHitEnabled = false;
     private static boolean movementFixEnabled = false;
     private static boolean critEnabled = false;
     private static boolean spacingEnabled = false;
@@ -217,6 +218,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int movementTapStep = 0;
     private boolean movementTapIsSTap = false;
     private int movementTapCooldownTicks = 0;
+    private int movementTapTicksRemaining = 0;
+    private int movementTapPauseTicksRemaining = 0;
+    private boolean movementTapIsLeft = false;
+    private int sneakPreHitTicks = 0;
+    private int sneakPostHitTicks = 0;
+    private int sneakAttemptCooldownTicks = 0;
+    private boolean sneakComboActive = false;
+    private float sneakLastBotHealth = -1.0F;
     private int freshFoodActionCooldownTicks = 0;
     private int foodTechRepeatTicks = 0;
     private int maceMirrorTechCooldownTicks = 0;
@@ -583,6 +592,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
         movementTapStep = 0;
         movementTapIsSTap = false;
         movementTapCooldownTicks = 0;
+        movementTapTicksRemaining = 0;
+        movementTapPauseTicksRemaining = 0;
+        movementTapIsLeft = false;
+        sneakPreHitTicks = 0;
+        sneakPostHitTicks = 0;
+        sneakAttemptCooldownTicks = 0;
+        sneakComboActive = false;
+        sneakLastBotHealth = -1.0F;
         freshFoodActionCooldownTicks = 0;
         foodTechRepeatTicks = 0;
         customHealMode = CustomHealMode.NONE;
@@ -689,6 +706,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static Map<String, Boolean> getSettingsSnapshot() {
         Map<String, Boolean> map = new LinkedHashMap<>();
         map.put("strafe", strafeEnabled);
+        map.put("sneakhit", sneakHitEnabled);
         map.put("movementfix", movementFixEnabled);
         map.put("spacing", spacingEnabled);
         map.put("stun", stunEnabled);
@@ -720,6 +738,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 strafeEnabled = val;
                 if (!val) {
                     cancelStrafe(client);
+                    closeRangeStrafeTicks = 0;
+                    shieldDisabledStrafeTicks = 0;
+                }
+            }
+            case "sneakhit" -> {
+                sneakHitEnabled = val;
+                if (!val) {
+                    sneakPreHitTicks = 0;
+                    sneakPostHitTicks = 0;
+                    sneakComboActive = false;
+                    sendCommand(client, "player " + botName + " unsneak");
                 }
             }
             case "spacing" -> {
@@ -967,6 +996,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     .then(ClientCommandManager.literal("setting")
                         .then(toggleBranch("movementfix", val -> setSettingByName("movementfix", val, Minecraft.getInstance())))
                         .then(toggleBranch("strafe", val -> setSettingByName("strafe", val, Minecraft.getInstance())))
+                        .then(toggleBranch("sneakhit", val -> setSettingByName("sneakhit", val, Minecraft.getInstance())))
                         .then(toggleBranch("crit", val -> setSettingByName("crit", val, Minecraft.getInstance())))
                         .then(toggleBranch("spacing", val -> setSettingByName("spacing", val, Minecraft.getInstance())))
                         .then(toggleBranch("stun", val -> setSettingByName("stun", val, Minecraft.getInstance())))
@@ -981,6 +1011,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
                         .then(toggleBranch("spear", val -> setSettingByName("spear", val, Minecraft.getInstance())))
                         .then(toggleBranch("pearlaggro", val -> setSettingByName("pearlaggro", val, Minecraft.getInstance())))
                         .then(toggleBranch("macemode", val -> setSettingByName("macemode", val, Minecraft.getInstance())))
+                    )
+                    .then(ClientCommandManager.literal("settings")
+                        .then(toggleBranch("strafe", val -> setSettingByName("strafe", val, Minecraft.getInstance())))
+                        .then(toggleBranch("sneakhit", val -> setSettingByName("sneakhit", val, Minecraft.getInstance())))
                     )
                     .then(ClientCommandManager.literal("list")
                         .executes(ctx -> {
@@ -2662,6 +2696,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
             if (!isSpecialActionLocked()) {
                 // Replacement shielding logic is driven by handleBotShieldingLogic.
+                tickSneakHit(client, bot, opponent);
                 tickShieldBreakStun(client, bot, opponent);
             }
 
@@ -2975,15 +3010,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
     ) {
 
         if (movementTapStep == 1) {
-            if (movementTapIsSTap) sendCommand(client, "player " + botName + " move backward");
-            else sendCommand(client, "player " + botName + " stop");
+            if (movementTapTicksRemaining > 0) {
+                sendCommand(client, "player " + botName + (movementTapIsLeft ? " move left" : " move right"));
+                movementTapTicksRemaining--;
+                return;
+            }
             movementTapStep = 2;
-            return;
         }
         if (movementTapStep == 2) {
-            // HeroBot/PvPBot's move command is the forward input; do not simulate a held W key.
-            sendCommand(client, "player " + botName + " move");
+            if (movementTapPauseTicksRemaining > 0) {
+                sendCommand(client, "player " + botName + " stop");
+                movementTapPauseTicksRemaining--;
+                return;
+            }
             movementTapStep = 0;
+            sendCommand(client, "player " + botName + " move");
             return;
         }
 
@@ -3032,9 +3073,18 @@ public class PvPBotLT4Client implements ClientModInitializer {
             webCombatSideChangeCooldownTicks = 0;
         }
 
-        // Five-second close-range strafe mode. Start once on entry; do not
-        // refresh the timer every tick or randomly flip direction every tick.
-        if (opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 2.0
+        // All strafe modes share these exclusions.
+        if (!canStartStrafeMode(client, opponent)) {
+            closeRangeStrafeTicks = 0;
+            shieldDisabledStrafeTicks = 0;
+            closeRangeStrafeDirectionTicks = 0;
+            shieldDisabledStrafeDirectionTicks = 0;
+            strafeTicksRemaining = 0;
+            strafeSideDir = null;
+        }
+
+        // Five-second close-range strafe mode. Start once on entry.
+        if (canStartStrafeMode(client, opponent) && bot.distanceTo(opponent) <= 2.0
             && bot.getHealth() > 14.0F && closeRangeStrafeTicks <= 0) {
             closeRangeStrafeTicks = 100;
             strafeSideDir = RANDOM.nextBoolean() ? "move left" : "move right";
@@ -3056,7 +3106,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
         // Ten-second shield-disable strafe mode, ending when the opponent reaches six hearts.
         if (shieldDisabledStrafeTicks > 0) {
-            if (opponent == null || !opponent.isAlive() || opponent.getHealth() <= 12.0F) {
+            if (!canStartStrafeMode(client, opponent)) {
                 shieldDisabledStrafeTicks = 0;
                 shieldDisabledStrafeDirectionTicks = 0;
             } else {
@@ -3096,7 +3146,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 strafeTicksRemaining--;
                 applyMoveCommand(client, strafeSideDir, false);
                 if (strafeTicksRemaining <= 0) strafeSideDir = null;
-            } else if (strafeEnabled && aggroDistance >= 2.4 && randomStrafeCooldownTicks <= 0
+            } else if (strafeEnabled && canStartStrafeMode(client, opponent) && aggroDistance >= 2.4 && randomStrafeCooldownTicks <= 0
                 && !isHoldingFood(bot) && !isSpecialActionLocked() && RANDOM.nextFloat() < 0.18F) {
                 strafeSideDir = RANDOM.nextBoolean() ? "move left" : "move right";
                 strafeTicksRemaining = randomRange(6, 10);
@@ -3217,7 +3267,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Occasional independent side-steps keep strafing alive even when the external
         // PvPBot criticals toggle is disabled and no hit callback has fired recently.
-        if (strafeEnabled && opponent != null && opponent.isAlive()
+        if (strafeEnabled && canStartStrafeMode(client, opponent)
             && bot.distanceTo(opponent) >= 2.4 && bot.distanceTo(opponent) <= 5.5
             && randomStrafeCooldownTicks <= 0 && !isHoldingFood(bot)
             && !actionPriorityTagActive && !isSpecialActionLocked()
@@ -5964,16 +6014,20 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        // Experimental W/S tap after a confirmed grounded melee hit. PvPBot already owns forward
-        // pursuit, so use HeroBot's move command rather than trying to hold a physical W key.
-        if (bot.onGround() && opponent != null && opponent.isAlive()
-            && !isEntityTouchingAnyCobweb(client.level, opponent)
-            && !isHoldingFood(bot) && !actionPriorityTagActive && !isSpecialActionLocked()
-            && movementTapCooldownTicks <= 0 && bot.distanceTo(opponent) >= 1.8
-            && bot.distanceTo(opponent) <= 3.4 && RANDOM.nextFloat() < 0.45F) {
-            movementTapIsSTap = RANDOM.nextBoolean();
+        if (sneakHitEnabled && opponent != null && opponent.isAlive()
+            && (sneakPreHitTicks > 0 || sneakComboActive)) {
+            sneakComboActive = true;
+            sneakPreHitTicks = 0;
+            sneakPostHitTicks = 2;
+        }
+
+        // Randomized lateral hit response: move sideways for 1-2 ticks, then stop for 2.
+        if (!actionPriorityTagActive && !isSpecialActionLocked() && opponent != null && opponent.isAlive()
+            && !isEntityTouchingAnyCobweb(client.level, opponent)) {
+            movementTapIsLeft = RANDOM.nextBoolean();
+            movementTapTicksRemaining = randomRange(1, 2);
+            movementTapPauseTicksRemaining = 2;
             movementTapStep = 1;
-            movementTapCooldownTicks = randomRange(10, 16);
         }
 
         // Knockback heal: sprint-hit, then immediately eat when critically low and behind in health.
@@ -6275,9 +6329,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return client.getConnection().getPlayerInfo(player.getUUID()) != null;
     }
 
+    private boolean canStartStrafeMode(Minecraft client, Player opponent) {
+        return strafeEnabled && client != null && client.level != null && opponent != null && opponent.isAlive()
+            && opponent.getHealth() > 10.0F && !isHoldingFood(opponent)
+            && !isEntityTouchingAnyCobweb(client.level, opponent);
+    }
+
     private void triggerStrafe(Player targetPlayer) {
         Minecraft client = Minecraft.getInstance();
         Player controlledBot = findBotEntity(client);
+        if (!canStartStrafeMode(client, targetPlayer)) return;
         if (client.player == null || (controlledBot != null && getRecentAttackers(client, controlledBot).size() >= 2)) return;
         if (postHitBackStep > 0) return;
 
@@ -6480,6 +6541,51 @@ public class PvPBotLT4Client implements ClientModInitializer {
             || opponent.getOffhandItem().is(Items.SHIELD));
     }
 
+    private void tickSneakHit(Minecraft client, Player bot, Player opponent) {
+        if (bot == null) return;
+        if (!sneakHitEnabled) {
+            if (sneakPreHitTicks > 0 || sneakComboActive || sneakPostHitTicks > 0)
+                sendCommand(client, "player " + botName + " unsneak");
+            sneakPreHitTicks = 0;
+            sneakPostHitTicks = 0;
+            sneakComboActive = false;
+            sneakLastBotHealth = bot.getHealth();
+            return;
+        }
+        if (sneakLastBotHealth >= 0.0F && bot.getHealth() < sneakLastBotHealth - 0.01F) {
+            sneakComboActive = false;
+            sneakPreHitTicks = 0;
+            sneakPostHitTicks = 0;
+            sendCommand(client, "player " + botName + " unsneak");
+        }
+        sneakLastBotHealth = bot.getHealth();
+        if (sneakAttemptCooldownTicks > 0) sneakAttemptCooldownTicks--;
+        if (sneakPostHitTicks > 0) {
+            if (--sneakPostHitTicks == 0) sendCommand(client, "player " + botName + " unsneak");
+            return;
+        }
+        if (opponent == null || !opponent.isAlive() || client.level == null
+            || isEntityTouchingAnyCobweb(client.level, opponent) || isHoldingFood(opponent)
+            || !bot.onGround() || bot.distanceTo(opponent) > 3.2
+            || actionPriorityTagActive || isSpecialActionLocked()) {
+            if (sneakPreHitTicks > 0) {
+                sneakPreHitTicks = 0;
+                sendCommand(client, "player " + botName + " unsneak");
+            }
+            return;
+        }
+        if (sneakPreHitTicks > 0 || sneakComboActive) {
+            sendCommand(client, "player " + botName + " sneak");
+            if (sneakPreHitTicks > 0) sneakPreHitTicks--;
+            return;
+        }
+        if (sneakAttemptCooldownTicks <= 0 && RANDOM.nextFloat() < 0.45F) {
+            sneakPreHitTicks = randomRange(2, 4);
+            sneakAttemptCooldownTicks = randomRange(12, 20);
+            sendCommand(client, "player " + botName + " sneak");
+        }
+    }
+
     private void tickShieldBreakStun(Minecraft client, Player bot, Player opponent) {
         if (opponent == null || !opponent.isAlive()) {
             wasOpponentShielding = false;
@@ -6503,7 +6609,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         wasOpponentShielding = shieldingNow;
 
-        if (shieldJustDisabled && opponent.getHealth() <= 20.0F && RANDOM.nextFloat() < 0.65F) {
+        if (shieldJustDisabled && canStartStrafeMode(client, opponent) && RANDOM.nextFloat() < 0.75F) {
             shieldDisabledStrafeTicks = 200;
             strafeSideDir = RANDOM.nextBoolean() ? "move left" : "move right";
             shieldDisabledStrafeDirectionTicks = randomRange(6, 10);
