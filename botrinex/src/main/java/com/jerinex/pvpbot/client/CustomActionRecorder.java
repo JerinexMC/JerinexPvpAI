@@ -8,7 +8,10 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -20,8 +23,9 @@ import java.util.Locale;
 import java.util.stream.Stream;
 
 /**
- * Records and replays named movement/camera sequences.
- * Combat inputs and item-use inputs are intentionally not recorded or replayed.
+ * Records and replays named player input sequences for locally managed bots.
+ * Clicks are replayed as HeroBot player commands; item selection is matched
+ * against the bot's own hotbar rather than copying the player's inventory.
  */
 public final class CustomActionRecorder {
     private static final int MAX_TICKS = 36_000;
@@ -127,7 +131,11 @@ public final class CustomActionRecorder {
         RECORDING.add(new Frame(client.player.getYRot(), client.player.getXRot(),
             client.player.getInventory().getSelectedSlot(),
             keys.keyUp.isDown(), keys.keyDown.isDown(), keys.keyLeft.isDown(), keys.keyRight.isDown(),
-            keys.keyJump.isDown(), keys.keySprint.isDown(), keys.keyShift.isDown()));
+            keys.keyJump.isDown(), keys.keySprint.isDown(), keys.keyShift.isDown(),
+            BuiltInRegistries.ITEM.getKey(client.player.getMainHandItem().getItem()).toString(),
+            client.player.getMainHandItem() instanceof ItemStack stack && !stack.isEmpty()
+                && stack.getItem() instanceof BlockItem,
+            keys.keyAttack.isDown(), keys.keyUse.isDown()));
     }
 
     /** Called at the beginning of a managed bot tick. */
@@ -159,12 +167,13 @@ public final class CustomActionRecorder {
         try {
             Files.createDirectories(directory());
             List<String> lines = new ArrayList<>();
-            lines.add("# Jerinex movement action v1");
+            lines.add("# Jerinex action v2");
             for (Frame f : frames) {
                 lines.add(String.join("\t", Float.toString(f.yaw()), Float.toString(f.pitch()),
                     Integer.toString(f.slot()), Boolean.toString(f.forward()), Boolean.toString(f.back()),
                     Boolean.toString(f.left()), Boolean.toString(f.right()), Boolean.toString(f.jump()),
-                    Boolean.toString(f.sprint()), Boolean.toString(f.sneak())));
+                    Boolean.toString(f.sprint()), Boolean.toString(f.sneak()), f.itemId(),
+                    Boolean.toString(f.blockItem()), Boolean.toString(f.attack()), Boolean.toString(f.use())));
             }
             Files.write(path(name), lines, StandardCharsets.UTF_8);
             return true;
@@ -181,11 +190,14 @@ public final class CustomActionRecorder {
             for (String line : Files.readAllLines(path(name), StandardCharsets.UTF_8)) {
                 if (line.isBlank() || line.startsWith("#")) continue;
                 String[] p = line.split("\\t");
-                if (p.length != 10) return null;
+                if (p.length != 10 && p.length != 14) return null;
                 frames.add(new Frame(Float.parseFloat(p[0]), Float.parseFloat(p[1]), Integer.parseInt(p[2]),
                     Boolean.parseBoolean(p[3]), Boolean.parseBoolean(p[4]), Boolean.parseBoolean(p[5]),
                     Boolean.parseBoolean(p[6]), Boolean.parseBoolean(p[7]), Boolean.parseBoolean(p[8]),
-                    Boolean.parseBoolean(p[9])));
+                    Boolean.parseBoolean(p[9]), p.length == 14 ? p[10] : "",
+                    p.length == 14 && Boolean.parseBoolean(p[11]),
+                    p.length == 14 && Boolean.parseBoolean(p[12]),
+                    p.length == 14 && Boolean.parseBoolean(p[13])));
                 if (frames.size() > MAX_TICKS) return null;
             }
             return frames;
@@ -232,7 +244,8 @@ public final class CustomActionRecorder {
     }
 
     private record Frame(float yaw, float pitch, int slot, boolean forward, boolean back,
-                         boolean left, boolean right, boolean jump, boolean sprint, boolean sneak) {}
+                         boolean left, boolean right, boolean jump, boolean sprint, boolean sneak,
+                         String itemId, boolean blockItem, boolean attack, boolean use) {}
 
     private static final class Playback {
         private static final java.util.Map<String, Playback> ACTIVE = new java.util.HashMap<>();
@@ -241,6 +254,10 @@ public final class CustomActionRecorder {
         private int index;
         private Frame previous;
         private float yawOffset;
+        private boolean attackHeld;
+        private boolean useHeld;
+        private int attackTicks;
+        private int useTicks;
 
         private Playback(String bot, List<Frame> frames, float yawOffset) {
             this.bot = bot;
@@ -263,6 +280,7 @@ public final class CustomActionRecorder {
             send(Minecraft.getInstance(), "player " + bot + " stop");
             send(Minecraft.getInstance(), "player " + bot + " unsprint");
             send(Minecraft.getInstance(), "player " + bot + " unsneak");
+            send(Minecraft.getInstance(), "player " + bot + " unsneak");
             return true;
         }
 
@@ -274,10 +292,13 @@ public final class CustomActionRecorder {
                 return true;
             }
             Frame f = p.frames.get(p.index++);
+            Player botPlayer = findPlayer(client, bot);
             send(client, "player " + bot + " look " + String.format(Locale.ROOT, "%.2f %.2f",
                 wrap(f.yaw() + p.yawOffset), f.pitch()));
-            if (p.previous == null || p.previous.slot() != f.slot())
-                send(client, "player " + bot + " hotbar " + (f.slot() + 1));
+            if (p.previous == null || !p.previous.itemId().equals(f.itemId()) || p.previous.slot() != f.slot()) {
+                int matchedSlot = findMatchingHotbarSlot(botPlayer, f);
+                if (matchedSlot >= 0) send(client, "player " + bot + " hotbar " + (matchedSlot + 1));
+            }
             if (p.previous == null || movementChanged(p.previous, f)) {
                 send(client, "player " + bot + " stop");
                 if (f.forward()) send(client, "player " + bot + " move forward");
@@ -291,8 +312,50 @@ public final class CustomActionRecorder {
                 send(client, "player " + bot + (f.sneak() ? " sneak" : " unsneak"));
             if (f.jump() && (p.previous == null || !p.previous.jump()))
                 send(client, "player " + bot + " jump once");
+
+            // A one-tick press is a click; a hold of two or more ticks becomes continuous.
+            if (f.attack()) {
+                p.attackTicks++;
+                if (p.attackTicks == 1) p.attackHeld = true;
+                if (p.attackTicks == 2) send(client, "player " + bot + " attack continuous");
+            } else if (p.attackHeld) {
+                if (p.attackTicks == 1) send(client, "player " + bot + " attack once");
+                else send(client, "player " + bot + " stop");
+                p.attackHeld = false;
+                p.attackTicks = 0;
+            }
+
+            if (f.use()) {
+                p.useTicks++;
+                if (p.useTicks == 1) p.useHeld = true;
+                if (p.useTicks == 2) send(client, "player " + bot + " use continuous");
+            } else if (p.useHeld) {
+                if (p.useTicks == 1) send(client, "player " + bot + " use once");
+                else send(client, "player " + bot + " stop");
+                p.useHeld = false;
+                p.useTicks = 0;
+            }
             p.previous = f;
             return true;
+        }
+
+        private static int findMatchingHotbarSlot(Player bot, Frame frame) {
+            if (bot == null || frame.itemId().isEmpty()) return -1;
+            for (int slot = 0; slot < 9; slot++) {
+                ItemStack stack = bot.getInventory().getItem(slot);
+                if (!stack.isEmpty()
+                    && BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().equals(frame.itemId())) {
+                    return slot;
+                }
+            }
+            // For recorded block placement, any available block is an acceptable fallback.
+            if (frame.blockItem()) {
+                for (int slot = 0; slot < 9; slot++) {
+                    ItemStack stack = bot.getInventory().getItem(slot);
+                    if (!stack.isEmpty() && stack.getItem() instanceof BlockItem) return slot;
+                }
+            }
+            return -1;
         }
 
         private static boolean movementChanged(Frame a, Frame b) {
