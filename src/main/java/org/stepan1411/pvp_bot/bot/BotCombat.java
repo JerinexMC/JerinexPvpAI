@@ -32,6 +32,13 @@ public class BotCombat {
         public int backstabCooldownTicks = 0;
         public boolean backstabAttemptActive = false;
         public java.util.UUID backstabTargetUuid = null;
+        public boolean backstabAwaitingFirstHit = false;
+        public int sideStabCooldownTicks = 0;
+        public boolean sideStabAttemptActive = false;
+        public java.util.UUID sideStabTargetUuid = null;
+        public boolean sideStabAwaitingFirstHit = false;
+        public int sideStabDirection = 1;
+        public long flankHitTimeAtAttempt = 0L;
         public int firstEncounterDelayTicks = 0;
         public java.util.UUID encounterTargetUuid = null;
         public float encounterTargetLastHealth = -1.0f;
@@ -314,6 +321,14 @@ public class BotCombat {
 
         float currentHealth = bot.getHealth();
         if (currentHealth < state.lastHealth) {
+            if (state.backstabAwaitingFirstHit) {
+                state.backstabAwaitingFirstHit = false;
+                state.backstabAttemptActive = false;
+            }
+            if (state.sideStabAwaitingFirstHit) {
+                state.sideStabAwaitingFirstHit = false;
+                state.sideStabAttemptActive = false;
+            }
             Entity attacker = bot.getAttacker();
             if (attacker != null && attacker != bot && attacker instanceof LivingEntity) {
                 state.lastAttacker = attacker;
@@ -336,6 +351,9 @@ public class BotCombat {
         if (state.backstabCooldownTicks > 0) {
             state.backstabCooldownTicks--;
         }
+        if (state.sideStabCooldownTicks > 0) {
+            state.sideStabCooldownTicks--;
+        }
         if (state.hitSelectDelayTicks > 0) {
             state.hitSelectDelayTicks--;
         }
@@ -352,6 +370,18 @@ public class BotCombat {
 
         Entity target = findTarget(bot, state, settings, server);
         state.target = target;
+        if (target instanceof PlayerEntity targetPlayer) {
+            boolean ourConfirmedHit = state.lastHitOpponent != null
+                && state.lastHitOpponent.getUuid().equals(targetPlayer.getUuid())
+                && state.lastHitOpponentTime > state.flankHitTimeAtAttempt;
+            if (ourConfirmedHit) {
+                state.backstabAwaitingFirstHit = false;
+                state.sideStabAwaitingFirstHit = false;
+            }
+        } else {
+            state.backstabAwaitingFirstHit = false;
+            state.sideStabAwaitingFirstHit = false;
+        }
         long encounterTick = bot.getEntityWorld().getTime();
         if (target == null) {
             state.encounterTargetUuid = null;
@@ -952,44 +982,76 @@ public class BotCombat {
         if (!bot.getCommandTags().contains("botrinex_backstab")
                 || !(target instanceof PlayerEntity opponent) || !opponent.isAlive()) {
             state.backstabAttemptActive = false;
+            state.backstabAwaitingFirstHit = false;
             state.backstabTargetUuid = null;
             return false;
         }
-
         if (!opponent.getUuid().equals(state.backstabTargetUuid)) {
             state.backstabTargetUuid = opponent.getUuid();
             state.backstabAttemptActive = false;
+            state.backstabAwaitingFirstHit = false;
         }
         if (!state.backstabAttemptActive) {
             if (state.backstabCooldownTicks > 0) return false;
-            // Apply the cooldown to failed rolls too, so a low chance stays genuinely occasional.
-            state.backstabCooldownTicks = settings.getBackstabCooldownTicks();
-            if (random.nextInt(100) >= settings.getBackstabChance()) return false;
+            state.backstabCooldownTicks = 200 + random.nextInt(101);
             state.backstabAttemptActive = true;
+            state.backstabAwaitingFirstHit = true;
+            state.flankHitTimeAtAttempt = state.lastHitOpponentTime;
         }
-
         Vec3d facing = opponent.getRotationVec(1.0f);
         Vec3d flatFacing = new Vec3d(facing.x, 0.0, facing.z);
-        if (flatFacing.lengthSquared() < 1.0E-6) return false;
+        if (flatFacing.lengthSquared() < 1.0E-6) return true;
         flatFacing = flatFacing.normalize();
-
-        Vec3d fromTargetToBot = new Vec3d(
-            bot.getX() - opponent.getX(), 0.0, bot.getZ() - opponent.getZ());
+        Vec3d fromTargetToBot = new Vec3d(bot.getX() - opponent.getX(), 0.0, bot.getZ() - opponent.getZ());
         if (fromTargetToBot.lengthSquared() < 1.0E-6) return true;
         double behindDot = flatFacing.dotProduct(fromTargetToBot.normalize());
-
-        // A negative dot means the bot is behind the opponent's facing direction.
         if (behindDot <= -0.62) {
             state.backstabAttemptActive = false;
-            state.backstabCooldownTicks = settings.getBackstabCooldownTicks();
             return false;
         }
-
-        Vec3d backPosition = new Vec3d(
-            opponent.getX() - flatFacing.x * 1.15,
-            bot.getY(),
-            opponent.getZ() - flatFacing.z * 1.15);
+        Vec3d backPosition = new Vec3d(opponent.getX() - flatFacing.x * 1.15,
+            bot.getY(), opponent.getZ() - flatFacing.z * 1.15);
         BotNavigation.moveTowardPosition(bot, backPosition, settings.getMoveSpeed());
+        BotNavigation.lookAt(bot, opponent);
+        return true;
+    }
+
+    private static boolean trySideStabPositioning(ServerPlayerEntity bot, Entity target, CombatState state, BotSettings settings) {
+        if (!bot.getCommandTags().contains("botrinex_sidestab")
+                || !(target instanceof PlayerEntity opponent) || !opponent.isAlive()) {
+            state.sideStabAttemptActive = false;
+            state.sideStabAwaitingFirstHit = false;
+            state.sideStabTargetUuid = null;
+            return false;
+        }
+        if (!opponent.getUuid().equals(state.sideStabTargetUuid)) {
+            state.sideStabTargetUuid = opponent.getUuid();
+            state.sideStabAttemptActive = false;
+            state.sideStabAwaitingFirstHit = false;
+        }
+        if (!state.sideStabAttemptActive) {
+            if (state.sideStabCooldownTicks > 0) return false;
+            state.sideStabCooldownTicks = 160 + random.nextInt(241);
+            state.sideStabDirection = random.nextBoolean() ? 1 : -1;
+            state.sideStabAttemptActive = true;
+            state.sideStabAwaitingFirstHit = true;
+            state.flankHitTimeAtAttempt = state.lastHitOpponentTime;
+        }
+        Vec3d facing = opponent.getRotationVec(1.0f);
+        Vec3d flatFacing = new Vec3d(facing.x, 0.0, facing.z);
+        if (flatFacing.lengthSquared() < 1.0E-6) return true;
+        flatFacing = flatFacing.normalize();
+        Vec3d side = new Vec3d(-flatFacing.z, 0.0, flatFacing.x).multiply(state.sideStabDirection);
+        Vec3d fromTargetToBot = new Vec3d(bot.getX() - opponent.getX(), 0.0, bot.getZ() - opponent.getZ());
+        if (fromTargetToBot.lengthSquared() < 1.0E-6) return true;
+        double sideDot = side.dotProduct(fromTargetToBot.normalize());
+        if (sideDot >= 0.62) {
+            state.sideStabAttemptActive = false;
+            return false;
+        }
+        Vec3d sidePosition = new Vec3d(opponent.getX() + side.x * 1.15,
+            bot.getY(), opponent.getZ() + side.z * 1.15);
+        BotNavigation.moveTowardPosition(bot, sidePosition, settings.getMoveSpeed());
         BotNavigation.lookAt(bot, opponent);
         return true;
     }
@@ -1013,7 +1075,8 @@ public class BotCombat {
             return;
         }
 
-        if (tryBackstabPositioning(bot, target, state, settings)) return;
+        if (tryBackstabPositioning(bot, target, state, settings)
+            || trySideStabPositioning(bot, target, state, settings)) return;
 
         var inventory = bot.getInventory();
 
