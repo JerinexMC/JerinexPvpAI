@@ -39,7 +39,7 @@ public class BotSettings {
     private int firstEncounterDelayMaxTicks = 7;
     private int encounterResetTicks = 120;
     private double moveSpeed = 1.0;
-    private boolean criticalsEnabled = true;
+    private boolean criticalsEnabled = false;
     private boolean prioritizeCritEnabled = true;
     private int prioritizeCritChance = 100;
     private int backstabChance = 20;
@@ -57,7 +57,7 @@ public class BotSettings {
     private boolean autoTotemEnabled = true;
     private boolean totemPriority = true;
     private boolean autoEatEnabled = true;
-    private boolean autoShieldEnabled = true;
+    private boolean autoShieldEnabled = false;
     private boolean autoMendEnabled = true;
     private double mendDurabilityThreshold = 0.25;
     private double shieldHealthThreshold = 0.5;
@@ -71,7 +71,7 @@ public class BotSettings {
     private boolean retreatEnabled = false;
     private double retreatHealthPercent = 0.3;
     private double criticalHealthPercent = 0.15;
-    private boolean bhopEnabled = true;
+    private boolean bhopEnabled = false;
     private boolean idleWanderEnabled = false;
     private double idleWanderRadius = 10.0;
     private boolean factionsEnabled = true;
@@ -130,6 +130,10 @@ public class BotSettings {
         // Aggressive melee is the intended default: old saved configs may have
         // retreatEnabled=true, so migrate that behavior off on every load.
         INSTANCE.retreatEnabled = false;
+        // These legacy PvPBot automation features are intentionally locked OFF.
+        INSTANCE.criticalsEnabled = false;
+        INSTANCE.bhopEnabled = false;
+        INSTANCE.autoShieldEnabled = false;
         if (INSTANCE.criticalFallTicks > 3) {
             INSTANCE.criticalFallTicks = 2;
         }
@@ -172,7 +176,7 @@ public class BotSettings {
     public int getFirstEncounterDelayMaxTicks() { return firstEncounterDelayMaxTicks; }
     public int getEncounterResetTicks() { return encounterResetTicks; }
     public double getMoveSpeed() { return moveSpeed; }
-    public boolean isCriticalsEnabled() { return criticalsEnabled; }
+    public boolean isCriticalsEnabled() { return false; }
     public boolean isPrioritizeCritEnabled() { return prioritizeCritEnabled; }
     public int getPrioritizeCritChance() { return prioritizeCritChance; }
     public int getBackstabChance() { return backstabChance; }
@@ -191,7 +195,7 @@ public class BotSettings {
     public boolean isAutoTotemEnabled() { return autoTotemEnabled; }
     public boolean isTotemPriority() { return totemPriority; }
     public boolean isAutoEatEnabled() { return autoEatEnabled; }
-    public boolean isAutoShieldEnabled() { return autoShieldEnabled; }
+    public boolean isAutoShieldEnabled() { return false; }
     public boolean isAutoMendEnabled() { return autoMendEnabled; }
     public double getMendDurabilityThreshold() { return mendDurabilityThreshold; }
     public double getShieldHealthThreshold() { return shieldHealthThreshold; }
@@ -205,7 +209,7 @@ public class BotSettings {
     public boolean isRetreatEnabled() { return retreatEnabled; }
     public double getRetreatHealthPercent() { return retreatHealthPercent; }
     public double getCriticalHealthPercent() { return criticalHealthPercent; }
-    public boolean isBhopEnabled() { return bhopEnabled; }
+    public boolean isBhopEnabled() { return false; }
     public boolean isIdleWanderEnabled() { return idleWanderEnabled; }
     public double getIdleWanderRadius() { return idleWanderRadius; }
     
@@ -303,7 +307,7 @@ public class BotSettings {
         this.moveSpeed = Math.max(0.1, Math.min(2.0, value)); 
         save(); 
     }
-    public void setCriticalsEnabled(boolean value) { this.criticalsEnabled = value; save(); }
+    public void setCriticalsEnabled(boolean value) { this.criticalsEnabled = false; save(); }
     public void setPCritEnabled(boolean value) { this.pCritEnabled = value; save(); }
     public void setCriticalFallTicks(int value) {
         this.criticalFallTicks = Math.max(1, Math.min(10, value));
@@ -330,7 +334,7 @@ public class BotSettings {
     public void setAutoTotemEnabled(boolean value) { this.autoTotemEnabled = value; save(); }
     public void setTotemPriority(boolean value) { this.totemPriority = value; save(); }
     public void setAutoEatEnabled(boolean value) { this.autoEatEnabled = value; save(); }
-    public void setAutoShieldEnabled(boolean value) { this.autoShieldEnabled = value; save(); }
+    public void setAutoShieldEnabled(boolean value) { this.autoShieldEnabled = false; save(); }
     public void setAutoMendEnabled(boolean value) { this.autoMendEnabled = value; save(); }
     public void setMendDurabilityThreshold(double value) { 
         this.mendDurabilityThreshold = Math.max(0.1, Math.min(0.9, value)); 
@@ -359,7 +363,7 @@ public class BotSettings {
         this.criticalHealthPercent = Math.max(0.05, Math.min(0.5, value)); 
         save(); 
     }
-    public void setBhopEnabled(boolean value) { this.bhopEnabled = value; save(); }
+    public void setBhopEnabled(boolean value) { this.bhopEnabled = false; save(); }
     public void setIdleWanderEnabled(boolean value) { this.idleWanderEnabled = value; save(); }
     public void setIdleWanderRadius(double value) { 
         this.idleWanderRadius = Math.max(3.0, Math.min(50.0, value)); 
