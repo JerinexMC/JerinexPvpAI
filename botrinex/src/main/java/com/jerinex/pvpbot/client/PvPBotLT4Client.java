@@ -1737,7 +1737,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             // Hitselect logic (no sword spam in cobwebs)
     
             // Jumpcopy logic
-            if (jumpCopyEnabled && opponent != null && opponent.isAlive()) {
+            if (jumpCopyEnabled && opponent != null && opponent.isAlive()
+                && shouldCombatJump(opponent, client.level)) {
                 if (!opponent.onGround() && bot.distanceTo(opponent) <= 2.3) {
                     sendCommand(client, "player " + botName + " jump once");
                 }
@@ -1779,7 +1780,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
 
             // Jumpreset
-            if (jumpResetEnabled) {
+            if (jumpResetEnabled && shouldCombatJump(opponent, client.level)) {
                 float chance = bot.getHealth() <= 5.0F ? 0.50F : 0.60F;
                 if (botTookDamage && pendingJumpResetTicks < 0 && RANDOM.nextFloat() < chance) {
                     pendingJumpResetTicks = randomRange(1, 3);
@@ -1941,12 +1942,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
             // Stop orbiting webbed opponents. Keep direct pursuit instead of
             // issuing forward + left/right commands every tick.
             webCombatSideDir = null;
-            if (!botAlsoWebbed && webOpponentJumpCooldownTicks <= 0) {
+            if (!botAlsoWebbed && shouldCombatJump(opponent, client.level)
+                && webOpponentJumpCooldownTicks <= 0) {
                 sendCommand(client, "player " + botName + " jump once");
-                webOpponentJumpCooldownTicks = 7;
+                webOpponentJumpCooldownTicks = 9;
             }
             double distance = bot.distanceTo(opponent);
-            if (distance < 1.5) sendCommand(client, "player " + botName + " move backward");
+            // Keep a real two-block safety gap from a webbed opponent. Do not walk
+            // back into the web after the bot has already reached that distance.
+            if (distance < 2.35) sendCommand(client, "player " + botName + " move backward");
+            else if (distance <= 3.0) sendCommand(client, "player " + botName + " stop");
             else sendCommand(client, "player " + botName + " move forward");
             return;
         } else {
@@ -1978,9 +1983,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             aggroActiveTicks = Math.max(aggroActiveTicks, 2);
             if (aggroDistance > 5.0) {
                 applyMoveCommand(client, "move forward", false);
-                if (bot.onGround() && aggroJumpCooldownTicks <= 0) {
+                if (bot.onGround() && shouldCombatJump(opponent, client.level)
+                    && aggroJumpCooldownTicks <= 0) {
                     sendCommand(client, "player " + botName + " jump once");
-                    aggroJumpCooldownTicks = 6;
+                    aggroJumpCooldownTicks = 10;
                 }
             } else {
                 applyMoveCommand(client, "move forward", false);
@@ -2698,9 +2704,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (shouldAggroOpponent(bot, opponent) && bot.distanceTo(opponent) >= 4.0) {
             aggroActiveTicks = Math.max(aggroActiveTicks, 2);
             aggroSideMoveDir = "move forward";
-            if (bot.distanceTo(opponent) > 5.0 && bot.onGround() && aggroJumpCooldownTicks <= 0) {
+            if (bot.distanceTo(opponent) > 5.0 && bot.onGround()
+                && shouldCombatJump(opponent, client.level) && aggroJumpCooldownTicks <= 0) {
                 sendCommand(client, "player " + botName + " jump once");
-                aggroJumpCooldownTicks = 6;
+                aggroJumpCooldownTicks = 10;
             }
         } else stopAggroMovement(client);
     }
@@ -3856,7 +3863,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             || aggressiveOpponents.contains(opponent.getUUID())
             || dist < 5.0;
 
-        if (dist <= 12.0 && !opponentEngaging && idleJumpCooldownTicks <= 0 && bot.onGround()) {
+        if (dist <= 12.0 && !opponentEngaging && idleJumpCooldownTicks <= 0 && bot.onGround()
+            && shouldCombatJump(opponent, client.level)) {
             idleJumpCooldownTicks = randomRange(18, 30);
             sendCommand(client, "player " + botName + " jump once");
         }
@@ -3872,7 +3880,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        if (anklesCooldownTicks > 0 || opponent == null || !opponent.isAlive()) {
+        if (anklesCooldownTicks > 0 || opponent == null || !opponent.isAlive()
+            || !shouldCombatJump(opponent, client.level)) {
             return;
         }
 
@@ -3882,7 +3891,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             anklesMoveDir = dirs[RANDOM.nextInt(dirs.length)];
             anklesTicksRemaining = randomRange(2, 5);
             anklesCooldownTicks = randomRange(6, 12);
-            if (RANDOM.nextInt(3) == 0) {
+            if (RANDOM.nextInt(3) == 0 && shouldCombatJump(opponent, client.level)) {
                 sendCommand(client, "player " + botName + " jump once");
             }
         }
@@ -4013,7 +4022,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
         }
 
-        if (webLeft && !dodgeMovingRight && dodgeCooldownTicks <= 0) {
+        if (webLeft && !dodgeMovingRight && dodgeCooldownTicks <= 0
+            && shouldCombatJump(opponent, level)) {
             dodgeCooldownTicks = 6;
             dodgeMovingRight = true;
             dodgeMovingLeft = false;
@@ -4021,7 +4031,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             sendCommand(client, "player " + botName + " jump once");
         }
 
-        if (webRight && !dodgeMovingLeft && dodgeCooldownTicks <= 0) {
+        if (webRight && !dodgeMovingLeft && dodgeCooldownTicks <= 0
+            && shouldCombatJump(opponent, level)) {
             dodgeCooldownTicks = 6;
             dodgeMovingLeft = true;
             dodgeMovingRight = false;
@@ -4029,12 +4040,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
             sendCommand(client, "player " + botName + " jump once");
         }
 
-        if (webFront && dodgeCooldownTicks <= 0) {
+        if (webFront && dodgeCooldownTicks <= 0 && shouldCombatJump(opponent, level)) {
             dodgeCooldownTicks = 8;
             sendCommand(client, "player " + botName + " jump once");
         }
 
-        if (webBehind && botTookDamage) {
+        if (webBehind && botTookDamage && shouldCombatJump(opponent, level)) {
             sendCommand(client, "player " + botName + " jump once");
         }
     }
@@ -4624,13 +4635,22 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
         return hitTarget;
     }
+    private boolean shouldCombatJump(Player opponent, Level level) {
+        if (opponent == null || !opponent.isAlive()) return false;
+        // Five hearts is ten health points. Webbed or eating opponents also
+        // permit jump chaining; healthy, unwebbed opponents do not.
+        return opponent.getHealth() <= 10.0F
+            || (level != null && isEntityTouchingAnyCobweb(level, opponent))
+            || isHoldingFood(opponent);
+    }
+
     private void tickQueuedCritJump(Minecraft client, Player bot) {
         if (!pendingCritJumpAfterLanding) {
             pendingCritJumpSawAirborne = false;
             return;
         }
 
-        if (!critEnabled) {
+        if (!critEnabled || !shouldCombatJump(findLockedOpponent(client, bot), client.level)) {
             pendingCritJumpAfterLanding = false;
             pendingCritJumpSawAirborne = false;
             return;
@@ -4696,7 +4716,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Queue the jump for this bot. It fires only after the bot next lands on the ground.
         boolean confirmedCritFall = !bot.onGround() && bot.getDeltaMovement().y < -0.01;
-        if (critEnabled && confirmedCritFall) {
+        if (critEnabled && confirmedCritFall && shouldCombatJump(opponent, client.level)) {
             pendingCritJumpAfterLanding = true;
             pendingCritJumpSawAirborne = true;
         }
@@ -5223,11 +5243,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return false;
         }
 
-        if (bot.hasLineOfSight(opponent)) {
-            if (wallMiningActive) stopWallMining(client);
-            return false;
-        }
-
+        // A clear eye ray does not mean the body path is clear: walls can
+        // block the torso or feet while the eye ray passes over them.
         BlockPos obstruction = findFirstSightObstruction(client.level, bot, opponent);
         if (obstruction == null) {
             // Do not freeze the bot if the obstruction is an entity or cannot be resolved
@@ -5274,25 +5291,41 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private BlockPos findFirstSightObstruction(Level level, Player bot, Player opponent) {
-        Vec3 start = bot.getEyePosition();
-        Vec3 end = opponent.getEyePosition();
-        Vec3 delta = end.subtract(start);
-        double distance = delta.length();
-        if (distance < 0.1) return null;
-
-        // Step at quarter-block intervals so thin blocks are not skipped.
-        int steps = Math.max(1, (int) Math.ceil(distance * 4.0));
-        BlockPos previous = null;
-        for (int i = 1; i < steps; i++) {
-            Vec3 point = start.add(delta.scale((double) i / steps));
-            BlockPos pos = BlockPos.containing(point);
-            if (pos.equals(previous)) continue;
-            previous = pos;
-            BlockState state = level.getBlockState(pos);
-            if (state.isAir() || state.getCollisionShape(level, pos).isEmpty()) continue;
-            return pos;
+        Vec3[] botPoints = {
+            bot.getEyePosition(),
+            bot.position().add(0.0, bot.getBbHeight() * 0.55, 0.0),
+            bot.position().add(0.0, 0.15, 0.0)
+        };
+        Vec3[] opponentPoints = {
+            opponent.getEyePosition(),
+            opponent.position().add(0.0, opponent.getBbHeight() * 0.55, 0.0),
+            opponent.position().add(0.0, 0.15, 0.0)
+        };
+        BlockPos closest = null;
+        double closestDistance = Double.MAX_VALUE;
+        for (int ray = 0; ray < botPoints.length; ray++) {
+            Vec3 start = botPoints[ray];
+            Vec3 delta = opponentPoints[ray].subtract(start);
+            double distance = delta.length();
+            if (distance < 0.1) continue;
+            int steps = Math.max(1, (int) Math.ceil(distance * 8.0));
+            BlockPos previous = null;
+            for (int i = 1; i < steps; i++) {
+                Vec3 point = start.add(delta.scale((double) i / steps));
+                BlockPos pos = BlockPos.containing(point);
+                if (pos.equals(previous)) continue;
+                previous = pos;
+                BlockState state = level.getBlockState(pos);
+                if (state.isAir() || state.getCollisionShape(level, pos).isEmpty()) continue;
+                double fromBot = start.distanceTo(Vec3.atCenterOf(pos));
+                if (fromBot < closestDistance) {
+                    closest = pos.immutable();
+                    closestDistance = fromBot;
+                }
+                break;
+            }
         }
-        return null;
+        return closest;
     }
 
     private void stopWallMining(Minecraft client) {
