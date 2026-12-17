@@ -427,6 +427,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         registerAdvancedCommands();
         registerPearlTestCommands();
         registerActionCommands();
+        CustomActionRecorder.initialize();
         registerManualInventoryFeedbackListener();
         registerDisconnectCleanup();
         registerTickLoop();
@@ -2428,6 +2429,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
 
     private void processBotTick(Minecraft client, Player bot) {
+            if (CustomActionRecorder.tick(client, botName)) return;
             updateMoleEnvironment(client, bot);
             if (moleModeEnabled) {
                 boolean moleActionWasBusy = activeMoleAction != null || pendingMoleInventoryAction != null
