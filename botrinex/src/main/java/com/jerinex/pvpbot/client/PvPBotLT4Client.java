@@ -446,6 +446,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void resetAllState(Minecraft client) {
+        stopWallMining(client);
         cancelStrafe(client);
         stopSpinAround(client);
         stopSurroundEscape(client);
@@ -4614,21 +4615,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
         return hitTarget;
     }
-    /**
-     * Reads Stepan's existing PvP Bot setting without linking this addon against its classes at compile time.
-     * The setting is exposed by /pvpbot settings criticals true|false.
-     */
-    private boolean isStepanCriticalsEnabled() {
-        try {
-            Class<?> settingsClass = Class.forName("org.stepan1411.pvp_bot.bot.BotSettings");
-            Object settings = settingsClass.getMethod("get").invoke(null);
-            Object enabled = settingsClass.getMethod("isCriticalsEnabled").invoke(settings);
-            return Boolean.TRUE.equals(enabled);
-        } catch (ReflectiveOperationException | LinkageError exception) {
-            return false;
-        }
-    }
-
     private void tickQueuedCritJump(Minecraft client, Player bot) {
         if (!pendingCritJumpAfterLanding) {
             pendingCritJumpSawAirborne = false;
@@ -5256,24 +5242,23 @@ public class PvPBotLT4Client implements ClientModInitializer {
         aggroActiveTicks = 0;
 
         boolean targetChanged = !obstruction.equals(wallMiningTarget);
-        boolean needsPickaxe = !bot.getMainHandItem().getItem().equals(bot.getInventory().getItem(pickaxeSlot - 1).getItem());
-        if (!wallMiningActive) {
-            sendCommand(client, "player " + botName + " stop");
-            wallMiningActive = true;
-        } else if (targetChanged) {
-            // Release the old mining target before aiming at the next block in the wall.
-            sendCommand(client, "player " + botName + " stop");
-        }
+        boolean needsPickaxe = !bot.getMainHandItem().getItem()
+            .equals(bot.getInventory().getItem(pickaxeSlot - 1).getItem());
+        boolean startOrRetarget = !wallMiningActive || targetChanged;
 
-        if (needsPickaxe || !bot.getMainHandItem().getItem().equals(bot.getInventory().getItem(pickaxeSlot - 1).getItem())) {
-            sendCommand(client, "player " + botName + " hotbar " + pickaxeSlot);
-        }
-        if (targetChanged || !wallMiningActive) {
-            Vec3 aim = Vec3.atCenterOf(obstruction);
-            sendCommand(client, buildPlayerLookCommand(bot, aim));
-        }
-        if (!wallMiningActive || targetChanged) {
+        if (startOrRetarget) {
+            if (wallMiningActive) {
+                // Release the old mining target before aiming at the next block in the wall.
+                sendCommand(client, "player " + botName + " stop");
+            }
+            if (needsPickaxe) {
+                sendCommand(client, "player " + botName + " hotbar " + pickaxeSlot);
+            }
+            sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(obstruction)));
             sendCommand(client, "player " + botName + " attack continuous");
+            wallMiningActive = true;
+        } else if (needsPickaxe) {
+            sendCommand(client, "player " + botName + " hotbar " + pickaxeSlot);
         }
         wallMiningTarget = obstruction;
         return true;
