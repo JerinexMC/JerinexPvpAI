@@ -66,7 +66,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private static boolean strafeEnabled = true;
     private static boolean movementFixEnabled = false;
-    private static boolean critEnabled = true;
+    private static boolean critEnabled = false;
     private static boolean spacingEnabled = false;
     private static boolean stunEnabled = false;
     private static boolean aggroEnabled = true;
@@ -1196,14 +1196,18 @@ public class PvPBotLT4Client implements ClientModInitializer {
         moleEnvironmentCheckTicks = 0;
         Player opponent = findMoleOpponent(client, bot);
         boolean shouldEnable = opponent != null && isInMoleEnvironment(client, opponent);
-        if (shouldEnable == moleModeEnabled) return;
-        moleModeEnabled = shouldEnable;
-        sendCommand(client, "tag " + botName + " " + (shouldEnable ? "add" : "remove") + " botrinex_mole_mode");
-        if (client.player != null) {
-            client.player.displayClientMessage(Component.literal(
-                shouldEnable
-                    ? "§8[§6Mole§8] §aMole environment detected."
-                    : "§8[§6Mole§8] §7Mole environment no longer detected."), false);
+        if (shouldEnable != moleModeEnabled) {
+            moleModeEnabled = shouldEnable;
+            if (client.player != null) {
+                client.player.displayClientMessage(Component.literal(
+                    shouldEnable
+                        ? "§8[§6Mole§8] §aMole environment detected."
+                        : "§8[§6Mole§8] §7Mole environment no longer detected."), false);
+            }
+        }
+        if (moleTagApplied != shouldEnable) {
+            sendCommand(client, "tag " + botName + " " + (shouldEnable ? "add" : "remove") + " botrinex_mole_mode");
+            moleTagApplied = shouldEnable;
         }
     }
 
@@ -2432,7 +2436,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 if (!moleActionWasBusy) tickMoleMechanics(client, bot);
                 return;
             }
-            sendCommand(client, "tag " + botName + " remove botrinex_mole_mode");
             clientTicks++;
             if (movementDirectionSwitchCooldownTicks > 0) movementDirectionSwitchCooldownTicks--;
             if (movementTapCooldownTicks > 0) movementTapCooldownTicks--;
