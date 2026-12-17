@@ -29,7 +29,6 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.MaceItem;
-import net.minecraft.world.item.PickaxeItem;
 import net.minecraft.world.item.ShieldItem;
 import net.minecraft.world.item.TridentItem;
 import net.minecraft.world.item.enchantment.Enchantment;
@@ -5238,7 +5237,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         int pickaxeSlot = findOrMoveHotbarSlot(bot,
-            stack -> !stack.isEmpty() && stack.getItem() instanceof PickaxeItem, 0);
+            stack -> !stack.isEmpty() && stack.is(ItemTags.PICKAXES), 0);
         if (pickaxeSlot < 1) {
             if (wallMiningActive) stopWallMining(client);
             return false;
