@@ -29,6 +29,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.MaceItem;
+import net.minecraft.world.item.PickaxeItem;
 import net.minecraft.world.item.ShieldItem;
 import net.minecraft.world.item.TridentItem;
 import net.minecraft.world.item.enchantment.Enchantment;
@@ -343,6 +344,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int critJumpCooldownTicks= 0;
     private boolean pendingCritJumpAfterLanding= false;
     private boolean pendingCritJumpSawAirborne= false;
+    private boolean wallMiningActive = false;
+    private BlockPos wallMiningTarget = null;
     private int blockClimbCooldownTicks= 0;
     private int blockClimbStep= 0;
     private int blockClimbDelay= -1;
@@ -1457,11 +1460,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 return;
             }
 
-            // A queued crit jump cannot interrupt a special item/escape sequence.
-            if (!isSpecialActionLocked()) tickQueuedCritJump(client, bot);
-
             boolean botTouchingCobweb = isEntityTouchingAnyCobweb(client.level, bot);
             Player opponent = findLockedOpponent(client, bot);
+
+            // Wall mining owns the bot's inputs until its locked opponent is visible again.
+            // This early return prevents combat movement, jump routines and utility swaps from
+            // interrupting the pickaxe hold while a real block still obstructs the view.
+            if (tickWallMining(client, bot, opponent)) return;
+
+            // A queued crit jump cannot interrupt a special item/escape sequence.
+            if (!isSpecialActionLocked()) tickQueuedCritJump(client, bot);
             if (getRecentAttackers(client, bot).size() >= 2) {
                 // In a 2v1, keep pressure on the weakest-armored attacker instead of strafing around.
                 strafeTicksRemaining = 0; strafeSideDir = null;
@@ -1567,7 +1575,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (!isSpecialActionLocked()) {
                 tickShieldPunish(client, bot, opponent, botTookDamage);
                 tickShieldBreakStun(client, bot, opponent);
-                tickCritOpening(client, bot, opponent);
             }
 
             // Never spam sword while touching cobweb
@@ -4628,7 +4635,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        if (!isStepanCriticalsEnabled()) {
+        if (!critEnabled) {
             pendingCritJumpAfterLanding = false;
             pendingCritJumpSawAirborne = false;
             return;
@@ -4694,7 +4701,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Queue the jump for this bot. It fires only after the bot next lands on the ground.
         boolean confirmedCritFall = !bot.onGround() && bot.getDeltaMovement().y < -0.01;
-        if (isStepanCriticalsEnabled() && confirmedCritFall) {
+        if (critEnabled && confirmedCritFall) {
             pendingCritJumpAfterLanding = true;
             pendingCritJumpSawAirborne = true;
         }
@@ -5208,20 +5215,98 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 
-    private void tickCritOpening(Minecraft client, Player bot, Player opponent) {
-        if (!critEnabled || !isStepanCriticalsEnabled() || opponent == null || !opponent.isAlive()
-            || !bot.onGround() || critJumpCooldownTicks > 0) return;
-        double distance = bot.distanceTo(opponent);
-        boolean outnumbered = getRecentAttackers(client, bot).size() >= 2;
-        if (outnumbered) {
-            if (distance >= 2.0 && distance <= 5.5 && RANDOM.nextFloat() < 0.75F) {
-                sendCommand(client, "player " + botName + " jump once");
-                critJumpCooldownTicks = 5;
-            }
-        } else if (distance >= 5.0 && distance <= 6.0 && RANDOM.nextFloat() < 0.20F) {
-            sendCommand(client, "player " + botName + " jump once");
-            critJumpCooldownTicks = 16;
+    /**
+     * Mines the first solid block between this bot's eyes and its locked opponent.
+     * Sampling the eye-to-eye segment avoids guessing from the opponent's facing direction
+     * and automatically advances to the next obstruction after each block is removed.
+     *
+     * @return true while mining owns the bot's inputs for this tick.
+     */
+    private boolean tickWallMining(Minecraft client, Player bot, Player opponent) {
+        if (client.level == null || opponent == null || !opponent.isAlive()) {
+            stopWallMining(client);
+            return false;
         }
+
+        if (bot.hasLineOfSight(opponent)) {
+            if (wallMiningActive) stopWallMining(client);
+            return false;
+        }
+
+        BlockPos obstruction = findFirstSightObstruction(client.level, bot, opponent);
+        if (obstruction == null) {
+            // Do not freeze the bot if the obstruction is an entity or cannot be resolved
+            // to a mineable block in the local world view.
+            if (wallMiningActive) stopWallMining(client);
+            return false;
+        }
+
+        int pickaxeSlot = findOrMoveHotbarSlot(bot,
+            stack -> !stack.isEmpty() && stack.getItem() instanceof PickaxeItem, 0);
+        if (pickaxeSlot < 1) {
+            if (wallMiningActive) stopWallMining(client);
+            return false;
+        }
+
+        clearLateralMovementForPursuit();
+        strafeTicksRemaining = 0;
+        windChargeStrafeTicks = 0;
+        randomWasdTicksRemaining = 0;
+        anklesTicksRemaining = 0;
+        aggroActiveTicks = 0;
+
+        boolean targetChanged = !obstruction.equals(wallMiningTarget);
+        boolean needsPickaxe = !bot.getMainHandItem().getItem().equals(bot.getInventory().getItem(pickaxeSlot - 1).getItem());
+        if (!wallMiningActive) {
+            sendCommand(client, "player " + botName + " stop");
+            wallMiningActive = true;
+        } else if (targetChanged) {
+            // Release the old mining target before aiming at the next block in the wall.
+            sendCommand(client, "player " + botName + " stop");
+        }
+
+        if (needsPickaxe || !bot.getMainHandItem().getItem().equals(bot.getInventory().getItem(pickaxeSlot - 1).getItem())) {
+            sendCommand(client, "player " + botName + " hotbar " + pickaxeSlot);
+        }
+        if (targetChanged || !wallMiningActive) {
+            Vec3 aim = Vec3.atCenterOf(obstruction);
+            sendCommand(client, buildPlayerLookCommand(bot, aim));
+        }
+        if (!wallMiningActive || targetChanged) {
+            sendCommand(client, "player " + botName + " attack continuous");
+        }
+        wallMiningTarget = obstruction;
+        return true;
+    }
+
+    private BlockPos findFirstSightObstruction(Level level, Player bot, Player opponent) {
+        Vec3 start = bot.getEyePosition();
+        Vec3 end = opponent.getEyePosition();
+        Vec3 delta = end.subtract(start);
+        double distance = delta.length();
+        if (distance < 0.1) return null;
+
+        // Step at quarter-block intervals so thin blocks are not skipped.
+        int steps = Math.max(1, (int) Math.ceil(distance * 4.0));
+        BlockPos previous = null;
+        for (int i = 1; i < steps; i++) {
+            Vec3 point = start.add(delta.scale((double) i / steps));
+            BlockPos pos = BlockPos.containing(point);
+            if (pos.equals(previous)) continue;
+            previous = pos;
+            BlockState state = level.getBlockState(pos);
+            if (state.isAir() || state.getCollisionShape(level, pos).isEmpty()) continue;
+            return pos;
+        }
+        return null;
+    }
+
+    private void stopWallMining(Minecraft client) {
+        if (wallMiningActive) {
+            sendCommand(client, "player " + botName + " stop");
+        }
+        wallMiningActive = false;
+        wallMiningTarget = null;
     }
 
     private BlockPos getFrontOpponentFeet(Player opponent) {
