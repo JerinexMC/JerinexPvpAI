@@ -344,6 +344,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int critJumpCooldownTicks= 0;
     private boolean pendingCritJumpAfterLanding= false;
     private boolean pendingCritJumpSawAirborne= false;
+    private boolean critUnsprintApplied = false;
     private boolean wallMiningActive = false;
     private BlockPos wallMiningTarget = null;
     private int blockClimbCooldownTicks= 0;
@@ -1471,6 +1472,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
             // A queued crit jump cannot interrupt a special item/escape sequence.
             if (!isSpecialActionLocked()) tickQueuedCritJump(client, bot);
+
+            // Critical-only movement releases sprint once the bot is actually descending.
+            // Never issue this from the rising part of the jump.
+            if (!critEnabled || bot.onGround()) {
+                critUnsprintApplied = false;
+            } else if (bot.getDeltaMovement().y < -0.01 && !critUnsprintApplied) {
+                sendCommand(client, "player " + botName + " unsprint");
+                critUnsprintApplied = true;
+            }
             if (getRecentAttackers(client, bot).size() >= 2) {
                 // In a 2v1, keep pressure on the weakest-armored attacker instead of strafing around.
                 strafeTicksRemaining = 0; strafeSideDir = null;
