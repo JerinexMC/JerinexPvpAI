@@ -3,6 +3,7 @@ package com.jerinex.pvpbot.client;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
@@ -226,8 +227,8 @@ public final class CustomActionRecorder {
         }
     }
 
-    private static void feedback(com.mojang.brigadier.context.CommandContext<?> ctx, String message) {
-        ctx.getSource().sendFeedback(Component.literal("§8[§bAction§8] " + message));
+    private static void feedback(FabricClientCommandSource source, String message) {
+        source.sendFeedback(Component.literal("§8[§bAction§8] " + message));
     }
 
     private record Frame(float yaw, float pitch, int slot, boolean forward, boolean back,
