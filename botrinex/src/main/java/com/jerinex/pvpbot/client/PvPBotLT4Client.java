@@ -6773,7 +6773,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void startWindChargeBump(Minecraft client, Player bot, Player opponent, int windSlot) {
-        if (windSlot < 1 || opponent == null || !opponent.isAlive()
+        // Hard safety gate for every WCBUMP entry point: never bump an opponent
+        // who is already at seven hearts or lower.
+        if (windSlot < 1 || opponent == null || !opponent.isAlive() || opponent.getHealth() <= 14.0F
             || bot.distanceTo(opponent) < 4.3 || bot.distanceTo(opponent) > 9.0 || isSpecialActionLocked()
             || (client.level != null && isEntityTouchingAnyCobweb(client.level, bot))) return;
         requestActionPriority(client);
