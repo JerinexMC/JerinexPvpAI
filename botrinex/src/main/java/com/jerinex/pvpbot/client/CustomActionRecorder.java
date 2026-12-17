@@ -133,8 +133,8 @@ public final class CustomActionRecorder {
             keys.keyUp.isDown(), keys.keyDown.isDown(), keys.keyLeft.isDown(), keys.keyRight.isDown(),
             keys.keyJump.isDown(), keys.keySprint.isDown(), keys.keyShift.isDown(),
             BuiltInRegistries.ITEM.getKey(client.player.getMainHandItem().getItem()).toString(),
-            client.player.getMainHandItem() instanceof ItemStack stack && !stack.isEmpty()
-                && stack.getItem() instanceof BlockItem,
+            !client.player.getMainHandItem().isEmpty()
+                && client.player.getMainHandItem().getItem() instanceof BlockItem,
             keys.keyAttack.isDown(), keys.keyUse.isDown()));
     }
 
