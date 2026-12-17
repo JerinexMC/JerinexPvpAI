@@ -2274,6 +2274,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     : opponent.getEyePosition(1.0F);
                 manualActionCommands.add(buildPlayerLookCommand(bot, aimPoint));
                 manualActionCommands.add("player " + botName + " use once");
+                // Explicitly hand control back to the movement arbiter after the bump.
+                manualActionCommands.add("player " + botName + " move forward");
             }
             case "wcrun" -> {
                 // Release any shield/use state before starting the wind-charge run.
@@ -2430,6 +2432,30 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 processBotTick(client, bot);
             } catch (RuntimeException exception) {
                 System.err.println("[JerinexPvPAI] BotRinex tick failed for " + botName + ": " + exception.getMessage());
+                // A failed tick must never strand the fake player in a stopped or
+                // action-priority state. Reset transient sequences and let the next
+                // client tick rebuild normal movement/combat decisions.
+                sendCommand(client, "player " + botName + " stop");
+                sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
+                sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 4");
+                manualActionCommands.clear();
+                manualActionIndex = 0;
+                pendingManualAction = null;
+                manualInventoryLookupTicks = 0;
+                manualSpearHoldActive = false;
+                manualSpearHoldTicks = 0;
+                pendingMoleInventoryAction = null;
+                actionPriorityTagActive = false;
+                actionPriorityIdleTicks = 0;
+                windChargeBumpStep = 0;
+                windChargeBumpDelayTicks = 0;
+                windChargeBumpFoodReturnTicks = 0;
+                windChargeBumpFoodSlot = -1;
+                windChargeBumpAimPoint = null;
+                pendingWindHealTicks = -1;
+                botForcedShieldActive = false;
+                botShieldHoldTicks = 0;
+                botShieldMaxHoldTicks = 0;
             }
         });
     }
