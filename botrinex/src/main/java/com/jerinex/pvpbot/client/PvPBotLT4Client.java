@@ -3039,15 +3039,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        // Aggro mode is opponent-only and suppresses all lateral movement.
+        // Aggro keeps forward pressure at range, but no longer cancels the
+        // lateral strafe triggered by a hit. Crit-jump logic stays independent.
         if (opponent != null && opponent.isAlive() && shouldAggroOpponent(bot, opponent)) {
             double aggroDistance = bot.distanceTo(opponent);
-            strafeTicksRemaining = 0; strafeSideDir = null;
-            windChargeStrafeTicks = 0; windChargeStrafeDir = null;
-            surroundEscapeTicks = 0; surroundEscapeSideDir = null;
-            dodgeMoveTicksRemaining = 0; dodgeMovingLeft = false; dodgeMovingRight = false;
-            spinTicksRemaining = 0; anklesTicksRemaining = 0; anklesMoveDir = null;
-            randomWasdTicksRemaining = 0; randomWasdDir = null;
             aggroActiveTicks = Math.max(aggroActiveTicks, 2);
             if (aggroDistance > 5.0) {
                 applyMoveCommand(client, "move forward", false);
@@ -3056,6 +3051,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     sendCommand(client, "player " + botName + " jump once");
                     aggroJumpCooldownTicks = 10;
                 }
+            } else if (strafeTicksRemaining > 0 && strafeSideDir != null) {
+                strafeTicksRemaining--;
+                applyMoveCommand(client, strafeSideDir, false);
+                if (strafeTicksRemaining <= 0) strafeSideDir = null;
+            } else if (strafeEnabled && aggroDistance >= 2.4 && randomStrafeCooldownTicks <= 0
+                && !isHoldingFood(bot) && !isSpecialActionLocked() && RANDOM.nextFloat() < 0.18F) {
+                strafeSideDir = RANDOM.nextBoolean() ? "move left" : "move right";
+                strafeTicksRemaining = randomRange(6, 10);
+                randomStrafeCooldownTicks = randomRange(12, 20);
+                applyMoveCommand(client, strafeSideDir, false);
             } else {
                 applyMoveCommand(client, "move forward", false);
             }
@@ -6234,15 +6239,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (client.player == null || (controlledBot != null && getRecentAttackers(client, controlledBot).size() >= 2)) return;
         if (postHitBackStep > 0) return;
 
-        boolean oppShieldDisabled = targetPlayer != null && !isEntityShielding(targetPlayer);
-        if (oppShieldDisabled && shouldCombatJump(targetPlayer, client.level)
-            && RANDOM.nextFloat() < 0.35F && RANDOM.nextBoolean()) {
-            sendCommand(client, "player " + botName + " jump once");
-            strafeSideDir = null;
-            strafeTicksRemaining = 0;
-            return;
-        }
-
+        // A hit callback must create lateral movement, not replace the strafe
+        // with another crit-jump. Critical chaining is handled by its own controller.
         strafeSideDir = RANDOM.nextBoolean() ? "move left" : "move right";
         strafeTicksRemaining = randomRange(8, 14);
         applyMoveCommand(client, strafeSideDir, false);
