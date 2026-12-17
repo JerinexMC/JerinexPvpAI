@@ -3384,14 +3384,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void startPostHitStopAndTapBack(Minecraft client, Player bot) {
-        // Keep pressure after a confirmed hit: take a short lateral angle,
-        // never stop or tap backward.
+        // The post-hit movement is now owned by movementTapStep:
+        // 1-2 ticks left/right, then exactly two stopped ticks.
         postHitBackStep = 0;
-        if (bot.onGround()) {
-            strafeSideDir = RANDOM.nextBoolean() ? "move left" : "move right";
-            strafeTicksRemaining = randomRange(2, 4);
-            applyMoveCommand(client, strafeSideDir, false);
-        }
     }
 
     private void handleSpinAroundOpponent(Minecraft client, Player bot, Player opponent) {
