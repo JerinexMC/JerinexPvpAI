@@ -1064,6 +1064,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                         .then(toggleBranch("sneakhit", val -> setSettingByName("sneakhit", val, Minecraft.getInstance())))
                         .then(toggleBranch("backstab", val -> setSettingByName("backstab", val, Minecraft.getInstance())))
                         .then(toggleBranch("sidestab", val -> setSettingByName("sidestab", val, Minecraft.getInstance())))
+                        .then(toggleBranch("crit", val -> setSettingByName("crit", val, Minecraft.getInstance())))
                     )
                     .then(ClientCommandManager.literal("list")
                         .executes(ctx -> {
