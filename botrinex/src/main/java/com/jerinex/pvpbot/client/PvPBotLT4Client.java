@@ -72,6 +72,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean criticalModeActive = false;
     private boolean criticalModeAwaitingHit = false;
     private boolean criticalModeJumpAfterLanding = false;
+    private float criticalModeOpponentHealthBeforeAttack = -1.0F;
+    private int criticalModeOpponentHurtTimeBeforeAttack = 0;
     private int criticalModeJumpCooldownTicks = 0;
     private int criticalModeAggroCooldownTicks = 0;
     private int criticalModeAttackTimeoutTicks = 0;
@@ -6510,6 +6512,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         criticalModeActive = false;
         criticalModeAwaitingHit = false;
         criticalModeJumpAfterLanding = false;
+        criticalModeOpponentHealthBeforeAttack = -1.0F;
+        criticalModeOpponentHurtTimeBeforeAttack = 0;
         criticalModeOpponentUuid = null;
         criticalModeJumpCooldownTicks = 0;
         criticalModeAttackTimeoutTicks = 0;
@@ -6523,6 +6527,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         criticalModeActive = true;
         criticalModeAwaitingHit = false;
         criticalModeJumpAfterLanding = false;
+        criticalModeOpponentHealthBeforeAttack = -1.0F;
+        criticalModeOpponentHurtTimeBeforeAttack = 0;
         criticalModeOpponentUuid = opponent.getUUID();
         criticalModeWebStopHealth = randomRange(4, 10);
         criticalModeJumpCooldownTicks = 0;
@@ -6546,29 +6552,25 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (criticalModeActive) stopCriticalMode(client);
             return;
         }
-        if (criticalModeOpponentUuid != null && !criticalModeOpponentUuid.equals(opponent.getUUID())) {
+        if (criticalModeActive && criticalModeOpponentUuid != null
+            && !criticalModeOpponentUuid.equals(opponent.getUUID())) {
             stopCriticalMode(client);
         }
+
+        // /criticals is an always-on combat mode, not a conditional reaction to
+        // eating, low health, or a random timer. Start as soon as a valid target exists.
+        if (!criticalModeActive) startCriticalMode(client, opponent);
 
         double distance = bot.distanceTo(opponent);
-        boolean opponentHoldingFood = isHoldingFood(opponent);
-        boolean opponentEatingFood = opponent.isUsingItem() && opponentHoldingFood;
-        boolean lowHealthTrade = opponent.getHealth() <= 8.0F && opponent.getHealth() >= bot.getHealth();
 
-        boolean foodTrigger = distance <= 7.0 && (opponentHoldingFood || opponentEatingFood);
-        if (!criticalModeActive && (foodTrigger || lowHealthTrade || opponentWebbed)) {
-            startCriticalMode(client, opponent);
-        }
-
-        // Every 90 seconds, occasionally trigger a surprise critical-mode aggro burst.
-        if (!criticalModeActive && criticalModeAggroCooldownTicks <= 0) {
-            if (distance <= 9.0 && RANDOM.nextFloat() < 0.50F) startCriticalMode(client, opponent);
-            criticalModeAggroCooldownTicks = 1800;
-        }
-        if (!criticalModeActive) return;
-
+        // Avoid repeatedly stopping/restarting the whole controller while the target
+        // is safely trapped at low health. Resume the same crit loop when that changes.
         if (opponentWebbed && opponent.getHealth() <= criticalModeWebStopHealth) {
-            stopCriticalMode(client);
+            criticalModeAwaitingHit = false;
+            criticalModeJumpAfterLanding = false;
+            criticalModeAttackTimeoutTicks = 0;
+            criticalModeOpponentHealthBeforeAttack = -1.0F;
+            criticalModeJumpCooldownTicks = Math.max(criticalModeJumpCooldownTicks, 2);
             return;
         }
 
@@ -6580,7 +6582,19 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
             return;
         }
-        if (criticalModeAwaitingHit) return;
+        if (criticalModeAwaitingHit) {
+            boolean opponentTookDamage = opponent.getHealth() < criticalModeOpponentHealthBeforeAttack - 0.01F
+                || (opponent.hurtTime > 0
+                    && opponent.hurtTime > criticalModeOpponentHurtTimeBeforeAttack);
+            if (opponentTookDamage) {
+                criticalModeAwaitingHit = false;
+                criticalModeAttackTimeoutTicks = 0;
+                criticalModeOpponentHealthBeforeAttack = -1.0F;
+                if (!opponentWebbed) criticalModeJumpAfterLanding = true;
+            } else {
+                return;
+            }
+        }
 
         if (bot.onGround() && criticalModeJumpCooldownTicks <= 0) {
             stopBotForcedShield(client);
@@ -6600,6 +6614,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 + String.format(Locale.ROOT, "%.1f %.1f", rotation[0], rotation[1]));
             sendCommand(client, "player " + botName + " attack once");
             criticalModeAwaitingHit = true;
+            criticalModeOpponentHealthBeforeAttack = opponent.getHealth();
+            criticalModeOpponentHurtTimeBeforeAttack = opponent.hurtTime;
             criticalModeAttackTimeoutTicks = 16;
             criticalModeJumpCooldownTicks = 5;
         }
