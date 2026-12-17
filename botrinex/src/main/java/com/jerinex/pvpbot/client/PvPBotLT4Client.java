@@ -6627,8 +6627,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         boolean hasShield = opponentHasShield(opponent);
         boolean shieldingNow = hasShield && isEntityShielding(opponent);
-        boolean shieldJustDisabled = wasOpponentShielding && !shieldingNow
-            && bot.distanceTo(opponent) <= 4.0;
+        boolean shieldJustDisabled = wasOpponentShielding && !shieldingNow;
 
         wasOpponentShielding = shieldingNow;
 
