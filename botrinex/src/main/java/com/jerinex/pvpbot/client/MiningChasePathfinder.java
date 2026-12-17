@@ -59,7 +59,7 @@ final class MiningChasePathfinder {
                 if (Double.isInfinite(stepCost)) continue;
 
                 // Avoid climbing or dropping through arbitrary vertical shafts.
-                if (direction.getAxis().isVertical() && !verticalTransitionAllowed(level, current.pos(), next, allowMining)) {
+                if ((direction == Direction.UP || direction == Direction.DOWN) && !verticalTransitionAllowed(level, current.pos(), next, allowMining)) {
                     continue;
                 }
 
