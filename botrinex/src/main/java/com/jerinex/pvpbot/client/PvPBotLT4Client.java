@@ -69,14 +69,20 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static boolean spacingEnabled = false;
     private static boolean stunEnabled = false;
     private boolean criticalsEnabled = false;
+    private boolean criticalHasteApplied = false;
     private boolean criticalModeActive = false;
     private boolean criticalModeAwaitingHit = false;
     private boolean criticalModeJumpAfterLanding = false;
+    private float criticalModeOpponentHealthBeforeAttack = -1.0F;
+    private int criticalModeOpponentHurtTimeBeforeAttack = 0;
     private int criticalModeJumpCooldownTicks = 0;
     private int criticalModeAggroCooldownTicks = 0;
     private int criticalModeAttackTimeoutTicks = 0;
     private int criticalModeWebStopHealth = 6;
     private UUID criticalModeOpponentUuid = null;
+    private UUID criticalModeEncounterUuid = null;
+    private boolean criticalModeEncounterRollMade = false;
+    private boolean criticalModeRandomEncounterSelected = false;
     private static boolean cobwebEnabled = true;
     private static boolean jumpResetEnabled = true;
     private static boolean dodgeWebEnabled = true;
@@ -92,6 +98,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static int cobwebExtraAllowance = 4;
     private static int actionDelayMinTicks = 1;
     private static int actionDelayMaxTicks = 1;
+    // Recorded-input test mode temporarily owns this bot's entire tick.
+    private boolean testModeActive = false;
+    private int testModeProfile = 0;
+    private int testModeTick = 0;
+    private int testModePreviousMask = -1;
+    private int testModePreviousSprint = -1;
+    private int testModeLookRefreshTicks = 0;
+    private boolean testModePendingCritAttack = false;
+    private int testModeAttackRetryTicks = 0;
+
     private boolean moleModeEnabled = false;
     private int moleEnvironmentCheckTicks = 0;
 
@@ -220,6 +236,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int lowHealthEscapeDelayTicks = 0;
     private int lowHealthEscapeCooldownTicks = 0;
     private int postHitMovementPauseTicks = 0;
+    // Mining chase owns movement only when no walkable route to the opponent exists.
+    private BlockPos miningChaseTargetBlock = null;
+    private UUID miningChaseOpponentUuid = null;
+    private int miningChaseRepathTicks = 0;
+    private boolean miningChaseActive = false;
     // Experimental W/S tap sequence: release or tap backward for one tick, then resume forward movement.
     private int movementTapStep = 0;
     private int movementTapTicksRemaining = 0;
@@ -433,6 +454,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (!CONTROLLERS.contains(this)) CONTROLLERS.add(this);
         if (selectedController == null) selectedController = this;
         CombatRecorder.register();
+        registerTestModeCommands();
         registerCommands();
         registerAdvancedCommands();
         registerPearlTestCommands();
@@ -463,6 +485,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void registerDisconnectCleanup() {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             for (PvPBotLT4Client controller : new ArrayList<>(CONTROLLERS)) {
+                controller.testModeActive = false;
                 controller.moleModeEnabled = false;
                 controller.moleEnvironmentCheckTicks = 0;
                 controller.moleTagApplied = false;
@@ -493,6 +516,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
         stopAnklesBreaker(client);
         stopRandomWasd(client);
         stopBotMove(client);
+        if (miningChaseActive) sendCommand(client, "player " + botName + " stop");
+        miningChaseActive = false;
+        miningChaseTargetBlock = null;
+        miningChaseOpponentUuid = null;
+        miningChaseRepathTicks = 0;
         clearSpearAttackSpeed(client);
         if (manualSpearHoldActive && client != null && client.player != null) {
             sendCommand(client, "player " + botName + " stop");
@@ -1084,6 +1112,193 @@ public class PvPBotLT4Client implements ClientModInitializer {
         });
     }
 
+
+    private void registerTestModeCommands() {
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
+            dispatcher.register(ClientCommandManager.literal("testmode")
+                .then(ClientCommandManager.literal("bot")
+                    .then(ClientCommandManager.argument("botname", StringArgumentType.word())
+                        .executes(ctx -> {
+                            Minecraft mc = Minecraft.getInstance();
+                            String requestedName = StringArgumentType.getString(ctx, "botname");
+                            PvPBotLT4Client target = findController(requestedName);
+                            if (target == null) {
+                                if (CONTROLLERS.size() >= MAX_CONTROLLED_BOTS) {
+                                    ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cMaximum of 3 managed bots."));
+                                    return 0;
+                                }
+                                target = new PvPBotLT4Client(requestedName);
+                                CONTROLLERS.add(target);
+                                target.registerTickLoop();
+                            }
+                            Player bot = target.findBotEntity(mc);
+                            if (bot == null || !bot.isAlive()) {
+                                ctx.getSource().sendFeedback(Component.literal("§8[§bTestMode§8] §cBot " + requestedName + " is not loaded."));
+                                return 0;
+                            }
+                            target.startRecordedTestMode(mc);
+                            selectedController = target;
+                            ctx.getSource().sendFeedback(Component.literal("§8[§bTestMode§8] §aRecording playback started for §f"
+                                + target.botName + "§7. Profile " + (target.testModeProfile + 1) + ". Use /testmode stop "
+                                + target.botName + " to return to normal BotRinex."));
+                            return 1;
+                        })
+                    )
+                )
+                .then(ClientCommandManager.literal("stop")
+                    .then(ClientCommandManager.argument("botname", StringArgumentType.word())
+                        .executes(ctx -> {
+                            String requestedName = StringArgumentType.getString(ctx, "botname");
+                            PvPBotLT4Client target = findController(requestedName);
+                            if (target == null || !target.testModeActive) {
+                                ctx.getSource().sendFeedback(Component.literal("§8[§bTestMode§8] §cNo active test mode for " + requestedName + "."));
+                                return 0;
+                            }
+                            target.stopRecordedTestMode(Minecraft.getInstance());
+                            ctx.getSource().sendFeedback(Component.literal("§8[§bTestMode§8] §aStopped for §f" + target.botName
+                                + "§7. Normal BotRinex control resumed."));
+                            return 1;
+                        })
+                    )
+                )
+                .then(ClientCommandManager.literal("status")
+                    .then(ClientCommandManager.argument("botname", StringArgumentType.word())
+                        .executes(ctx -> {
+                            String requestedName = StringArgumentType.getString(ctx, "botname");
+                            PvPBotLT4Client target = findController(requestedName);
+                            if (target == null || !target.testModeActive) {
+                                ctx.getSource().sendFeedback(Component.literal("§8[§bTestMode§8] §7" + requestedName + ": OFF"));
+                                return 1;
+                            }
+                            ctx.getSource().sendFeedback(Component.literal("§8[§bTestMode§8] §a" + target.botName
+                                + "§7: ON | recording " + (target.testModeProfile + 1) + " | tick "
+                                + (target.testModeTick + 1) + "/" + TestModeProfiles.length(target.testModeProfile)));
+                            return 1;
+                        })
+                    )
+                )
+            )
+        );
+    }
+
+    private void startRecordedTestMode(Minecraft client) {
+        resetAllState(client);
+        sendCommand(client, "player " + botName + " stop");
+        testModeActive = true;
+        testModeProfile = RANDOM.nextInt(TestModeProfiles.profileCount());
+        testModeTick = 0;
+        testModePreviousMask = -1;
+        testModePreviousSprint = -1;
+        testModeLookRefreshTicks = 0;
+        testModePendingCritAttack = false;
+        testModeAttackRetryTicks = 0;
+        activeMoveCommand = null;
+    }
+
+    private void stopRecordedTestMode(Minecraft client) {
+        testModeActive = false;
+        testModeTick = 0;
+        testModePreviousMask = -1;
+        testModePreviousSprint = -1;
+        testModeLookRefreshTicks = 0;
+        testModePendingCritAttack = false;
+        testModeAttackRetryTicks = 0;
+        stopBotMove(client);
+        sendCommand(client, "player " + botName + " stop");
+        sendCommand(client, "player " + botName + " unsprint");
+        resetAllState(client);
+    }
+
+    private void tickRecordedTestMode(Minecraft client, Player bot) {
+        if (client == null || client.level == null || bot == null || !bot.isAlive()) {
+            stopRecordedTestMode(client);
+            return;
+        }
+
+        if (testModeTick >= TestModeProfiles.length(testModeProfile)) {
+            testModeProfile = (testModeProfile + 1) % TestModeProfiles.profileCount();
+            testModeTick = 0;
+            testModePreviousMask = -1;
+            testModePreviousSprint = -1;
+        }
+
+        int mask = TestModeProfiles.maskAt(testModeProfile, testModeTick++);
+        boolean forward = (mask & 1) != 0;
+        boolean back = (mask & 2) != 0;
+        boolean left = (mask & 4) != 0;
+        boolean right = (mask & 8) != 0;
+        boolean jump = (mask & 16) != 0;
+        boolean sprintKey = (mask & 32) != 0;
+        boolean attack = (mask & 64) != 0;
+        boolean actualSprint = (mask & 128) != 0;
+
+        // Keep the recording's camera-relative movement oriented around the current opponent.
+        if (testModeLookRefreshTicks-- <= 0) {
+            Player target = findTestModeTarget(client, bot);
+            if (target != null) sendCommand(client, buildPlayerLookCommand(bot, target.getEyePosition()));
+            testModeLookRefreshTicks = 2;
+        }
+
+        // HeroBot exposes one directional move command at a time. Preserve lateral strafes
+        // whenever a side key is present; otherwise replay forward/backward movement.
+        String move = null;
+        if (left != right && (left || right)) {
+            move = left ? "move left" : "move right";
+        } else if (forward != back) {
+            move = forward ? "move forward" : "move backward";
+        }
+        applyMoveCommand(client, move, false);
+
+        if (testModePreviousSprint != (actualSprint ? 1 : 0)) {
+            sendCommand(client, "player " + botName + (actualSprint ? " sprint" : " unsprint"));
+            testModePreviousSprint = actualSprint ? 1 : 0;
+        }
+
+        boolean wasJumping = testModePreviousMask >= 0 && (testModePreviousMask & 16) != 0;
+        if (jump && !wasJumping) sendCommand(client, "player " + botName + " jump once");
+
+        boolean wasAttacking = testModePreviousMask >= 0 && (testModePreviousMask & 64) != 0;
+        if (attack && !wasAttacking) testModePendingCritAttack = true;
+
+        // The recording's attack press is a request, not permission to swing during ascent
+        // or while grounded. Wait for the bot's real descending state before sending it.
+        if (testModeAttackRetryTicks > 0) testModeAttackRetryTicks--;
+        boolean actuallyFalling = !bot.onGround() && bot.getDeltaMovement().y < -0.01D
+            && bot.fallDistance > 0.0F;
+        if (testModePendingCritAttack && actuallyFalling && testModeAttackRetryTicks <= 0) {
+            Player target = findTestModeTarget(client, bot);
+            if (target != null && bot.distanceTo(target) <= 4.25D) {
+                sendCommand(client, "player " + botName + " attack once");
+                testModePendingCritAttack = false;
+                testModeAttackRetryTicks = 2;
+            }
+        }
+
+        // sprintKey is retained in the source profile as part of the recorded input data;
+        // actualSprint is used for the command so the bot follows the observed sprint state.
+        if (sprintKey && !actualSprint && bot.onGround()) {
+            // A key hold alone does not force sprint if the recording shows sprint was not active.
+        }
+
+        testModePreviousMask = mask;
+    }
+
+    private Player findTestModeTarget(Minecraft client, Player bot) {
+        if (client == null || client.level == null) return null;
+        Player local = client.player;
+        if (local != null && local != bot && local.isAlive() && !local.isSpectator()) return local;
+        Player nearest = null;
+        double nearestDistance = 16.0;
+        for (Player candidate : client.level.players()) {
+            if (candidate == bot || !candidate.isAlive() || candidate.isSpectator()) continue;
+            double distance = bot.distanceTo(candidate);
+            if (distance < nearestDistance) {
+                nearest = candidate;
+                nearestDistance = distance;
+            }
+        }
+        return nearest;
+    }
 
     private void registerAdvancedCommands() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
@@ -2457,6 +2672,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
 
     private void processBotTick(Minecraft client, Player bot) {
+            if (testModeActive) {
+                tickRecordedTestMode(client, bot);
+                return;
+            }
             updateMoleEnvironment(client, bot);
             clientTicks++;
             if (movementDirectionSwitchCooldownTicks > 0) movementDirectionSwitchCooldownTicks--;
@@ -2521,7 +2740,23 @@ public class PvPBotLT4Client implements ClientModInitializer {
             tickTimedCobwebs(client);
 
             if (bot == null || !bot.isAlive()) {
+                if (criticalHasteApplied) {
+                    sendCommand(client, "effect clear " + botName + " minecraft:haste");
+                    criticalHasteApplied = false;
+                }
                 return;
+            }
+
+            // Haste X is applied only during the actual falling phase and removed as soon
+            // as the bot lands, starts rising, or enters water. It is not a permanent buff.
+            boolean fallingForCritical = !bot.onGround() && bot.getDeltaMovement().y < -0.01
+                && bot.fallDistance > 0.0F && !bot.isInWater() && !bot.isPassenger();
+            if (fallingForCritical && !criticalHasteApplied) {
+                sendCommand(client, "effect give " + botName + " minecraft:haste 30 9 true");
+                criticalHasteApplied = true;
+            } else if (!fallingForCritical && criticalHasteApplied) {
+                sendCommand(client, "effect clear " + botName + " minecraft:haste");
+                criticalHasteApplied = false;
             }
 
             // Enforce sprint state from the bot's actual movement phase: grounded = sprint,
@@ -2941,6 +3176,122 @@ public class PvPBotLT4Client implements ClientModInitializer {
         sendCommand(client, "player " + botName + " attack once");
         secondaryThreatHitCooldownTicks = 10;
     }
+    private boolean tickMiningChase(Minecraft client, Player bot, Player opponent) {
+        if (client.level == null || bot == null || !bot.isAlive() || opponent == null
+            || !opponent.isAlive() || bot.distanceTo(opponent) <= 3.6
+            || isEntityTouchingAnyCobweb(client.level, bot)
+            || isEntityTouchingAnyCobweb(client.level, opponent)) {
+            if (miningChaseActive) {
+                sendCommand(client, "player " + botName + " stop");
+                miningChaseActive = false;
+                miningChaseTargetBlock = null;
+                miningChaseOpponentUuid = null;
+            }
+            return false;
+        }
+
+        if (opponent.getUUID() != null && !opponent.getUUID().equals(miningChaseOpponentUuid)) {
+            if (miningChaseActive) sendCommand(client, "player " + botName + " stop");
+            miningChaseActive = false;
+            miningChaseTargetBlock = null;
+            miningChaseOpponentUuid = opponent.getUUID();
+            miningChaseRepathTicks = 0;
+        }
+
+        // If the opponent is directly visible, ordinary BotRinex pursuit should own
+        // movement. Do not rotate toward arbitrary path nodes on open ground.
+        if (bot.hasLineOfSight(opponent)) {
+            if (miningChaseActive) sendCommand(client, "player " + botName + " stop");
+            miningChaseActive = false;
+            miningChaseTargetBlock = null;
+            miningChaseRepathTicks = 0;
+            return false;
+        }
+
+        if (miningChaseTargetBlock != null) {
+            // Recheck for a newly opened entrance before continuing to break this block.
+            List<BlockPos> newlyOpenRoute = MiningChasePathfinder.findRoute(
+                client.level, bot.blockPosition(), opponent.blockPosition(), false, 12, 5);
+            if (newlyOpenRoute != null && newlyOpenRoute.size() > 1) {
+                sendCommand(client, "player " + botName + " stop");
+                miningChaseTargetBlock = null;
+                miningChaseActive = false;
+                miningChaseRepathTicks = 0;
+            } else if (client.level.getBlockState(miningChaseTargetBlock).isAir()) {
+                sendCommand(client, "player " + botName + " stop");
+                miningChaseTargetBlock = null;
+                miningChaseRepathTicks = 0;
+            } else {
+                if (--miningChaseRepathTicks <= 0) {
+                    sendCommand(client, "player " + botName + " stop");
+                    sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(miningChaseTargetBlock)));
+                    sendCommand(client, "player " + botName + " attack continuous");
+                    miningChaseRepathTicks = 8;
+                }
+                miningChaseActive = true;
+                return true;
+            }
+        }
+
+        BlockPos start = bot.blockPosition();
+        BlockPos goal = opponent.blockPosition();
+        List<BlockPos> walkingRoute = MiningChasePathfinder.findRoute(client.level, start, goal, false, 12, 5);
+        if (walkingRoute != null && walkingRoute.size() > 1) {
+            BlockPos next = walkingRoute.get(1);
+            Vec3 aim = new Vec3(next.getX() + 0.5, next.getY() + 0.1, next.getZ() + 0.5);
+            float[] rotation = computeLookYawPitch(bot.getEyePosition(1.0F), aim);
+            sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s "
+                + String.format(Locale.ROOT, "%.1f %.1f", rotation[0], rotation[1]));
+            if (next.getY() > start.getY() && bot.onGround()) sendCommand(client, "player " + botName + " jump once");
+            applyMoveCommand(client, "move forward", false);
+            miningChaseActive = true;
+            return true;
+        }
+
+        // No walkable entrance exists in the local search area. Plan a route that may
+        // pass through breakable blocks, then mine only the first obstruction.
+        List<BlockPos> miningRoute = MiningChasePathfinder.findRoute(client.level, start, goal, true, 12, 5);
+        if (miningRoute == null || miningRoute.size() < 2) {
+            if (miningChaseActive) sendCommand(client, "player " + botName + " stop");
+            miningChaseActive = false;
+            return false;
+        }
+
+        BlockPos mine = null;
+        for (int i = 1; i < miningRoute.size(); i++) {
+            BlockPos feet = miningRoute.get(i);
+            BlockPos[] body = {feet, feet.above()};
+            for (BlockPos cell : body) {
+                BlockState state = client.level.getBlockState(cell);
+                if (!state.isAir() && !state.getCollisionShape(client.level, cell).isEmpty()) {
+                    String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).getPath();
+                    if (id.equals("bedrock") || id.equals("barrier") || id.equals("end_portal")
+                        || id.equals("end_portal_frame") || id.equals("reinforced_deepslate")) continue;
+                    mine = cell.immutable();
+                    break;
+                }
+            }
+            if (mine != null) break;
+        }
+        if (mine == null) {
+            miningChaseActive = false;
+            return false;
+        }
+
+        BlockState mineState = client.level.getBlockState(mine);
+        int toolSlot = findOrMoveHotbarSlot(bot,
+            stack -> !stack.isEmpty() && stack.getDestroySpeed(mineState) > 1.0F, 0);
+        if (toolSlot > 0) sendCommand(client, "player " + botName + " hotbar " + toolSlot);
+        // Mining is stationary: explicitly release movement/jump inputs before breaking.
+        sendCommand(client, "player " + botName + " stop");
+        sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(mine)));
+        sendCommand(client, "player " + botName + " attack continuous");
+        miningChaseTargetBlock = mine;
+        miningChaseRepathTicks = 8;
+        miningChaseActive = true;
+        return true;
+    }
+
     private void arbitrateMovementForTick(
         Minecraft client,
         Player bot,
@@ -3001,6 +3352,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             webOpponentJumpCooldownTicks = 0;
             webCombatSideChangeCooldownTicks = 0;
         }
+
+        if (tickMiningChase(client, bot, opponent)) return;
 
         if (shouldUseStraightPursuit(bot, opponent)) {
             clearLateralMovementForPursuit();
@@ -6307,6 +6660,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         criticalModeActive = false;
         criticalModeAwaitingHit = false;
         criticalModeJumpAfterLanding = false;
+        criticalModeOpponentHealthBeforeAttack = -1.0F;
+        criticalModeOpponentHurtTimeBeforeAttack = 0;
         criticalModeOpponentUuid = null;
         criticalModeJumpCooldownTicks = 0;
         criticalModeAttackTimeoutTicks = 0;
@@ -6320,6 +6675,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         criticalModeActive = true;
         criticalModeAwaitingHit = false;
         criticalModeJumpAfterLanding = false;
+        criticalModeOpponentHealthBeforeAttack = -1.0F;
+        criticalModeOpponentHurtTimeBeforeAttack = 0;
         criticalModeOpponentUuid = opponent.getUUID();
         criticalModeWebStopHealth = randomRange(4, 10);
         criticalModeJumpCooldownTicks = 0;
@@ -6330,44 +6687,62 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void tickCriticalMode(Minecraft client, Player bot, Player opponent) {
         if (!criticalsEnabled) {
             if (criticalModeActive) stopCriticalMode(client);
+            criticalModeEncounterUuid = null;
+            criticalModeEncounterRollMade = false;
+            criticalModeRandomEncounterSelected = false;
             return;
         }
         if (opponent == null || !opponent.isAlive()) {
             if (criticalModeActive) stopCriticalMode(client);
+            criticalModeEncounterUuid = null;
+            criticalModeEncounterRollMade = false;
+            criticalModeRandomEncounterSelected = false;
             return;
+        }
+
+        // Make exactly one random activation roll for each newly encountered opponent.
+        // A later low-health or cobweb trigger can still activate the mode if this roll fails.
+        if (!opponent.getUUID().equals(criticalModeEncounterUuid)) {
+            if (criticalModeActive) stopCriticalMode(client);
+            criticalModeEncounterUuid = opponent.getUUID();
+            criticalModeEncounterRollMade = true;
+            criticalModeRandomEncounterSelected = RANDOM.nextFloat() < 0.30F;
         }
 
         boolean botWebbed = isEntityTouchingAnyCobweb(client.level, bot);
         boolean opponentWebbed = isEntityTouchingAnyCobweb(client.level, opponent);
+
+        // No critical mode while both players are trapped in cobwebs.
+        if (botWebbed && opponentWebbed) {
+            if (criticalModeActive) stopCriticalMode(client);
+            return;
+        }
+
+        // The bot cannot perform a crit chain while it is trapped in a web.
         if (botWebbed) {
             if (criticalModeActive) stopCriticalMode(client);
             return;
         }
-        if (criticalModeOpponentUuid != null && !criticalModeOpponentUuid.equals(opponent.getUUID())) {
+
+        boolean opponentLowHealth = opponent.getHealth() <= 12.0F;
+        boolean activateForEncounter = criticalModeEncounterRollMade
+            && criticalModeRandomEncounterSelected;
+        boolean activateForSituation = opponentLowHealth || opponentWebbed;
+
+        if (criticalModeActive && criticalModeOpponentUuid != null
+            && !criticalModeOpponentUuid.equals(opponent.getUUID())) {
             stopCriticalMode(client);
         }
 
-        double distance = bot.distanceTo(opponent);
-        boolean opponentHoldingFood = isHoldingFood(opponent);
-        boolean opponentEatingFood = opponent.isUsingItem() && opponentHoldingFood;
-        boolean lowHealthTrade = opponent.getHealth() <= 8.0F && opponent.getHealth() >= bot.getHealth();
-
-        boolean foodTrigger = distance <= 7.0 && (opponentHoldingFood || opponentEatingFood);
-        if (!criticalModeActive && (foodTrigger || lowHealthTrade || opponentWebbed)) {
+        // Randomly activate once at first encounter, or activate immediately for
+        // a low-health/webbed opponent even if the encounter roll did not pass.
+        if (!criticalModeActive && (activateForEncounter || activateForSituation)) {
             startCriticalMode(client, opponent);
         }
 
-        // Every 90 seconds, occasionally trigger a surprise critical-mode aggro burst.
-        if (!criticalModeActive && criticalModeAggroCooldownTicks <= 0) {
-            if (distance <= 9.0 && RANDOM.nextFloat() < 0.50F) startCriticalMode(client, opponent);
-            criticalModeAggroCooldownTicks = 1800;
-        }
         if (!criticalModeActive) return;
 
-        if (opponentWebbed && opponent.getHealth() <= criticalModeWebStopHealth) {
-            stopCriticalMode(client);
-            return;
-        }
+        double distance = bot.distanceTo(opponent);
 
         if (criticalModeJumpAfterLanding) {
             if (bot.onGround()) {
@@ -6377,7 +6752,19 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
             return;
         }
-        if (criticalModeAwaitingHit) return;
+        if (criticalModeAwaitingHit) {
+            boolean opponentTookDamage = opponent.getHealth() < criticalModeOpponentHealthBeforeAttack - 0.01F
+                || (opponent.hurtTime > 0
+                    && opponent.hurtTime > criticalModeOpponentHurtTimeBeforeAttack);
+            if (opponentTookDamage) {
+                criticalModeAwaitingHit = false;
+                criticalModeAttackTimeoutTicks = 0;
+                criticalModeOpponentHealthBeforeAttack = -1.0F;
+                if (!opponentWebbed) criticalModeJumpAfterLanding = true;
+            } else {
+                return;
+            }
+        }
 
         if (bot.onGround() && criticalModeJumpCooldownTicks <= 0) {
             stopBotForcedShield(client);
@@ -6389,14 +6776,16 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // Attack only during descent, never while rising or merely airborne.
         if (!bot.onGround() && bot.getDeltaMovement().y < -0.01 && bot.fallDistance > 0.0F
             && !bot.isInWater() && !bot.isPassenger()
+            && bot.getAttackStrengthScale(0.0F) >= 0.85F
             && distance <= 3.6 && bot.hasLineOfSight(opponent)) {
-            // Re-assert unsprint immediately before the swing as well as in the tick-level sync.
             sendCommand(client, "player " + botName + " unsprint");
             float[] rotation = computeLookYawPitch(bot.getEyePosition(1.0F), opponent.getEyePosition(0.65F));
             sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s "
                 + String.format(Locale.ROOT, "%.1f %.1f", rotation[0], rotation[1]));
             sendCommand(client, "player " + botName + " attack once");
             criticalModeAwaitingHit = true;
+            criticalModeOpponentHealthBeforeAttack = opponent.getHealth();
+            criticalModeOpponentHurtTimeBeforeAttack = opponent.hurtTime;
             criticalModeAttackTimeoutTicks = 16;
             criticalModeJumpCooldownTicks = 5;
         }
