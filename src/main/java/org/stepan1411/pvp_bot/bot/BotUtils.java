@@ -212,8 +212,9 @@ public class BotUtils {
         // At critical health, WCRUN is the preferred real heal (not a bait).
         // Run this on the server first so the older normal-eat trigger cannot
         // steal priority before BotRinex's client tick sees the low-health state.
-        if (bot.getHealth() <= bot.getMaxHealth() * 0.35F
-                && state.windChargeCooldown <= 0 && hasFood(bot)
+        boolean normalHealEligible = bot.getHungerManager().getFoodLevel() <= 6
+            || bot.getHealth() <= bot.getMaxHealth() * 0.25F;
+        if (normalHealEligible && state.windChargeCooldown <= 0 && hasFood(bot)
                 && isSafeForWindChargeRunInWater(bot)) {
             if (startWindChargeHealing(bot, server)) return;
         }
