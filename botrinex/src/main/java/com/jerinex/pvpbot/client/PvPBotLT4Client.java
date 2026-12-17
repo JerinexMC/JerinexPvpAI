@@ -338,6 +338,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int critJumpCooldownTicks= 0;
     private boolean pendingCritJumpAfterLanding= false;
     private boolean pendingCritJumpSawAirborne= false;
+    // Wall mining temporarily owns all bot inputs until the locked opponent is visible again.
+    private boolean wallMiningActive = false;
+    private BlockPos wallMiningTarget = null;
     private int blockClimbCooldownTicks= 0;
     private int blockClimbStep= 0;
     private int blockClimbDelay= -1;
@@ -446,6 +449,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         stopAnklesBreaker(client);
         stopRandomWasd(client);
         stopBotMove(client);
+        stopWallMining(client);
         clearSpearAttackSpeed(client);
         if (manualSpearHoldActive && client != null && client.player != null) {
             sendCommand(client, "player " + botName + " stop");
@@ -1449,11 +1453,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 return;
             }
 
-            // A queued crit jump cannot interrupt a special item/escape sequence.
-            if (!isSpecialActionLocked()) tickQueuedCritJump(client, bot);
-
             boolean botTouchingCobweb = isEntityTouchingAnyCobweb(client.level, bot);
             Player opponent = findLockedOpponent(client, bot);
+
+            // Mining owns the tick before any jump, combat, or utility controller can issue inputs.
+            if (tickWallMining(client, bot, opponent)) return;
+
+            // A queued crit jump cannot interrupt a special item/escape sequence.
+            if (!isSpecialActionLocked()) tickQueuedCritJump(client, bot);
             if (getRecentAttackers(client, bot).size() >= 2) {
                 // In a 2v1, keep pressure on the weakest-armored attacker instead of strafing around.
                 strafeTicksRemaining = 0; strafeSideDir = null;
@@ -1894,8 +1901,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        // When only the opponent is webbed, keep jumping and make small safe
-        // lateral adjustments. Never choose a side whose next step enters another web.
+        // Do not orbit a webbed opponent or let forward pursuit walk the bot into the web.
+        // Keep a stable 2.35-3.0 block gap and limit jump attempts to one every 9 ticks.
         if (oppTouchingCobweb && opponent != null && opponent.isAlive()) {
             boolean botAlsoWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, bot);
             strafeTicksRemaining = 0; strafeSideDir = null;
@@ -1904,36 +1911,20 @@ public class PvPBotLT4Client implements ClientModInitializer {
             dodgeMoveTicksRemaining = 0; dodgeMovingLeft = false; dodgeMovingRight = false;
             spinTicksRemaining = 0; anklesTicksRemaining = 0; anklesMoveDir = null;
             randomWasdTicksRemaining = 0; randomWasdDir = null;
+            webCombatSideDir = null;
+            webCombatSideChangeCooldownTicks = 0;
 
-            if (!botAlsoWebbed) {
-                if (webOpponentJumpCooldownTicks <= 0) {
-                    sendCommand(client, "player " + botName + " jump once");
-                    webOpponentJumpCooldownTicks = 3;
-                }
-                boolean currentSideSafe = webCombatSideDir != null
-                    && isWebCombatSideClear(client.level, bot, "move left".equals(webCombatSideDir));
-                if (webCombatSideChangeCooldownTicks <= 0 || !currentSideSafe) {
-                    String nextSide = chooseSafeWebCombatSide(client.level, bot);
-                    if (nextSide != null) {
-                        webCombatSideDir = nextSide;
-                        webCombatSideChangeCooldownTicks = randomRange(8, 14);
-                    } else {
-                        webCombatSideDir = null;
-                    }
-                }
-                double distance = bot.distanceTo(opponent);
-                if (distance < 1.5) sendCommand(client, "player " + botName + " move backward");
-                else sendCommand(client, "player " + botName + " move");
-                if (webCombatSideDir != null) sendCommand(client, "player " + botName + " " + webCombatSideDir);
+            if (!botAlsoWebbed && webOpponentJumpCooldownTicks <= 0) {
+                sendCommand(client, "player " + botName + " jump once");
+                webOpponentJumpCooldownTicks = 9;
+            }
+            if (botAlsoWebbed) {
+                sendCommand(client, "player " + botName + " stop");
             } else {
-                webOpponentJumpCooldownTicks = 0;
-                boolean currentSideSafe = webCombatSideDir != null
-                    && isWebCombatSideClear(client.level, bot, "move left".equals(webCombatSideDir));
-                if (webCombatSideDir == null || !currentSideSafe) {
-                    webCombatSideDir = chooseSafeWebCombatSide(client.level, bot);
-                }
-                sendCommand(client, "player " + botName + " move forward");
-                if (webCombatSideDir != null) sendCommand(client, "player " + botName + " " + webCombatSideDir);
+                double distance = bot.distanceTo(opponent);
+                if (distance < 2.35) sendCommand(client, "player " + botName + " move backward");
+                else if (distance <= 3.0) sendCommand(client, "player " + botName + " stop");
+                else sendCommand(client, "player " + botName + " move forward");
             }
             return;
         } else {
@@ -5205,6 +5196,100 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 
+    /**
+     * Mine the first solid block obstructing any body-to-body sight ray to the locked opponent.
+     * Mining owns the tick until the obstruction is gone, so movement, jumps, and utilities
+     * cannot cancel the continuous attack.
+     */
+    private boolean tickWallMining(Minecraft client, Player bot, Player opponent) {
+        if (client == null || client.level == null || bot == null || opponent == null || !opponent.isAlive()) {
+            stopWallMining(client);
+            return false;
+        }
+        BlockPos obstruction = findFirstSightObstruction(client.level, bot, opponent);
+        if (obstruction == null) {
+            stopWallMining(client);
+            return false;
+        }
+        int pickaxeSlot = findOrMoveHotbarSlot(bot,
+            stack -> !stack.isEmpty() && stack.is(ItemTags.PICKAXES), 0);
+        if (pickaxeSlot < 1) {
+            stopWallMining(client);
+            return false;
+        }
+
+        clearLateralMovementForPursuit();
+        strafeTicksRemaining = 0;
+        windChargeStrafeTicks = 0;
+        randomWasdTicksRemaining = 0;
+        anklesTicksRemaining = 0;
+        aggroActiveTicks = 0;
+        dodgeMoveTicksRemaining = 0;
+        spinTicksRemaining = 0;
+        surroundEscapeTicks = 0;
+
+        boolean targetChanged = !obstruction.equals(wallMiningTarget);
+        boolean needsPickaxe = !bot.getMainHandItem().getItem()
+            .equals(bot.getInventory().getItem(pickaxeSlot - 1).getItem());
+        if (!wallMiningActive || targetChanged) {
+            // Cancel stale movement first; then select, aim at, and continuously mine this block.
+            sendCommand(client, "player " + botName + " stop");
+            if (needsPickaxe) sendCommand(client, "player " + botName + " hotbar " + pickaxeSlot);
+            sendCommand(client, buildPlayerLookCommand(bot, Vec3.atCenterOf(obstruction)));
+            sendCommand(client, "player " + botName + " attack continuous");
+            wallMiningActive = true;
+        } else if (needsPickaxe) {
+            sendCommand(client, "player " + botName + " hotbar " + pickaxeSlot);
+        }
+        wallMiningTarget = obstruction.immutable();
+        return true;
+    }
+
+    private BlockPos findFirstSightObstruction(Level level, Player bot, Player opponent) {
+        Vec3[] botPoints = {
+            bot.getEyePosition(),
+            bot.position().add(0.0, bot.getBbHeight() * 0.55, 0.0),
+            bot.position().add(0.0, 0.15, 0.0)
+        };
+        Vec3[] opponentPoints = {
+            opponent.getEyePosition(),
+            opponent.position().add(0.0, opponent.getBbHeight() * 0.55, 0.0),
+            opponent.position().add(0.0, 0.15, 0.0)
+        };
+        BlockPos closest = null;
+        double closestDistance = Double.MAX_VALUE;
+        // Test all nine height combinations so low walls and overhangs are not missed.
+        for (Vec3 start : botPoints) {
+            for (Vec3 end : opponentPoints) {
+                Vec3 delta = end.subtract(start);
+                double distance = delta.length();
+                if (distance < 0.1) continue;
+                int steps = Math.max(1, (int) Math.ceil(distance * 10.0));
+                BlockPos previous = null;
+                for (int i = 1; i < steps; i++) {
+                    BlockPos pos = BlockPos.containing(start.add(delta.scale((double) i / steps)));
+                    if (pos.equals(previous)) continue;
+                    previous = pos;
+                    BlockState state = level.getBlockState(pos);
+                    if (state.isAir() || state.getCollisionShape(level, pos).isEmpty()) continue;
+                    double fromBot = start.distanceTo(Vec3.atCenterOf(pos));
+                    if (fromBot < closestDistance) {
+                        closest = pos.immutable();
+                        closestDistance = fromBot;
+                    }
+                    break;
+                }
+            }
+        }
+        return closest;
+    }
+
+    private void stopWallMining(Minecraft client) {
+        if (wallMiningActive && client != null) sendCommand(client, "player " + botName + " stop");
+        wallMiningActive = false;
+        wallMiningTarget = null;
+    }
+
     private void tickCritOpening(Minecraft client, Player bot, Player opponent) {
         if (!critEnabled || !isStepanCriticalsEnabled() || opponent == null || !opponent.isAlive()
             || !bot.onGround() || critJumpCooldownTicks > 0) return;
@@ -5554,8 +5639,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
                         || bot.getFoodData().getFoodLevel() < 18);
                 if (canTakeSecondBite) {
                     customHealSecondEatUsed = true;
-                    customHealTicks = 32;
-                    sendCommand(client, "pvpbot-heal " + botName + " start food");
+                    if (windChargesEnabled && client.level != null
+                        && !isEntityTouchingAnyCobweb(client.level, bot) && isWcrunWaterSafe(bot)) {
+                        sendCommand(client, "pvpbot-heal " + botName + " windrun");
+                        customHealTicks = 41;
+                        windHealCooldownTicks = 100;
+                    } else {
+                        sendCommand(client, "pvpbot-heal " + botName + " start food");
+                        customHealTicks = 32;
+                    }
                     return true;
                 }
                 stopCustomHeal(client);
@@ -5652,8 +5744,22 @@ public class PvPBotLT4Client implements ClientModInitializer {
             clearGoldenAppleBaitEffects(client);
             sendCommand(client, "player " + botName + " move backward");
         }
-        sendCommand(client, "pvpbot-heal " + botName + " start " + (baiting ? "golden" : "food"));
-        if (baiting) clearGoldenAppleBaitEffects(client);
+        if (baiting) {
+            // Bait is a fake food hold, not a real eat; it must not trigger WCRUN.
+            sendCommand(client, "pvpbot-heal " + botName + " start golden");
+            clearGoldenAppleBaitEffects(client);
+        } else if (windChargesEnabled && client.level != null
+            && !isEntityTouchingAnyCobweb(client.level, bot) && isWcrunWaterSafe(bot)) {
+            // Route every real BotRinex heal through the server-authoritative WCRUN sequence.
+            // The server checks real inventory, launches the wind charge, waits 9 ticks,
+            // and then begins eating; retain action priority for the full sequence.
+            sendCommand(client, "pvpbot-heal " + botName + " windrun");
+            customHealTicks = 41;
+            windHealCooldownTicks = 100;
+        } else {
+            // Preserve emergency eating when WCRUN is disabled or physically unsafe.
+            sendCommand(client, "pvpbot-heal " + botName + " start food");
+        }
         customHealStartedUse = true;
         if (moveBackward && !baiting) sendCommand(client, "player " + botName + " move backward");
         return true;
