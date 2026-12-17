@@ -4975,7 +4975,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (postHitBackStep > 0) return;
 
         boolean oppShieldDisabled = targetPlayer != null && !isEntityShielding(targetPlayer);
-        if (oppShieldDisabled && RANDOM.nextFloat() < 0.35F && RANDOM.nextBoolean()) {
+        if (oppShieldDisabled && shouldCombatJump(targetPlayer, client.level)
+            && RANDOM.nextFloat() < 0.35F && RANDOM.nextBoolean()) {
             sendCommand(client, "player " + botName + " jump once");
             strafeSideDir = null;
             strafeTicksRemaining = 0;
