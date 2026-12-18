@@ -66,7 +66,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static final double DEFAULT_MOVEMENT_SPEED_BASE = 0.10;
 
     private static boolean strafeEnabled = true;
-    private static boolean critEnabled = true;
+    private boolean critEnabled = false;
     private static boolean spacingEnabled = false;
     private static boolean stunEnabled = false;
     private static boolean aggroEnabled = true;
@@ -302,6 +302,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int critJumpCooldownTicks= 0;
     private boolean pendingCritJumpAfterLanding= false;
     private boolean pendingCritJumpSawAirborne= false;
+    private boolean criticalModeActive= false;
+    private UUID criticalModeTargetUuid= null;
+    private boolean criticalModeWasWebTrigger= false;
+    private int criticalWebStopHealth= 0;
+    private int criticalLandingWindowTicks= 0;
+    private int criticalSurpriseAggroCooldownTicks= 0;
     private int blockClimbCooldownTicks= 0;
     private int blockClimbStep= 0;
     private int blockClimbDelay= -1;
@@ -573,7 +579,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         lastShieldJumpTick = -100;
     }
 
-    private static Map<String, Boolean> getSettingsSnapshot() {
+    private Map<String, Boolean> getSettingsSnapshot() {
         Map<String, Boolean> map = new LinkedHashMap<>();
         map.put("strafe", strafeEnabled);
         map.put("crit", critEnabled);
@@ -852,6 +858,51 @@ public class PvPBotLT4Client implements ClientModInitializer {
                             }
                             return 1;
                         })
+                    )
+            );
+            dispatcher.register(
+                ClientCommandManager.literal("criticals")
+                    .then(ClientCommandManager.literal("player")
+                        .then(ClientCommandManager.argument("botname", StringArgumentType.word())
+                            .suggests((ctx, builder) -> {
+                                java.util.Set<String> names = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+                                for (PvPBotLT4Client controller : CONTROLLERS) names.add(controller.botName);
+                                Minecraft mc = Minecraft.getInstance();
+                                if (mc.level != null) {
+                                    for (Player player : mc.level.players()) names.add(player.getName().getString());
+                                }
+                                for (String name : names) builder.suggest(name);
+                                return builder.buildFuture();
+                            })
+                            .then(ClientCommandManager.literal("true").executes(ctx -> {
+                                String name = StringArgumentType.getString(ctx, "botname");
+                                PvPBotLT4Client target = findController(name);
+                                if (target == null) {
+                                    if (CONTROLLERS.size() >= MAX_CONTROLLED_BOTS) {
+                                        ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cMaximum of 3 managed bots."));
+                                        return 0;
+                                    }
+                                    target = new PvPBotLT4Client(name);
+                                    CONTROLLERS.add(target);
+                                    target.registerTickLoop();
+                                }
+                                target.critEnabled = true;
+                                ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §aCritical Mode enabled for §f" + name));
+                                return 1;
+                            }))
+                            .then(ClientCommandManager.literal("false").executes(ctx -> {
+                                String name = StringArgumentType.getString(ctx, "botname");
+                                PvPBotLT4Client target = findController(name);
+                                if (target == null) {
+                                    ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cThat bot is not managed. Use /botrinex name " + name + " first."));
+                                    return 0;
+                                }
+                                target.critEnabled = false;
+                                target.exitCriticalMode(Minecraft.getInstance());
+                                ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cCritical Mode disabled for §f" + name));
+                                return 1;
+                            }))
+                        )
                     )
             );
         });
@@ -1154,7 +1205,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 || isBotEntity(targetPlayer) || !isRealPlayer(targetPlayer)) return InteractionResult.PASS;
             for (PvPBotLT4Client controller : CONTROLLERS) {
                 controller.lockedOpponentUuid = targetPlayer.getUUID();
-                if (strafeEnabled && controller.strafeTicksRemaining <= 0) {
+                if (strafeEnabled && !controller.criticalModeActive && controller.strafeTicksRemaining <= 0) {
                     Player bot = controller.findBotEntity(Minecraft.getInstance());
                     if (bot != null && bot.distanceTo(targetPlayer) <= 12.0) controller.triggerStrafe(targetPlayer);
                 }
@@ -1221,6 +1272,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (shieldFullChargeTapCooldownTicks > 0) shieldFullChargeTapCooldownTicks--;
             if (axeShieldReleaseCooldownTicks > 0) axeShieldReleaseCooldownTicks--;
             if (critJumpCooldownTicks > 0) critJumpCooldownTicks--;
+            if (criticalSurpriseAggroCooldownTicks > 0) criticalSurpriseAggroCooldownTicks--;
             if (blockClimbCooldownTicks > 0) blockClimbCooldownTicks--;
 
             tickTimedCobwebs(client);
@@ -1229,11 +1281,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 return;
             }
 
-            // A queued crit jump cannot interrupt a special item/escape sequence.
-            if (!isSpecialActionLocked()) tickQueuedCritJump(client, bot);
-
             boolean botTouchingCobweb = isEntityTouchingAnyCobweb(client.level, bot);
             Player opponent = findLockedOpponent(client, bot);
+            if (botTouchingCobweb) exitCriticalMode(client);
+            if (!isSpecialActionLocked()) tickQueuedCritJump(client, bot);
             boolean mainHandFoodNow = isMainHandFood(bot);
             if (mainHandFoodNow) {
                 mainHandFoodHoldTicks = Math.min(2, mainHandFoodHoldTicks + 1);
@@ -1261,6 +1312,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             // A running special sequence owns the bot for this entire tick. Only advance
             // that sequence; do not run any automatic combat utility/equipment behavior.
             if (actionPriorityTagActive || isSpecialActionLocked()) {
+                exitCriticalMode(client);
                 tickLowHealthEscape(client, bot);
                 tickWindChargeBump(client, bot);
                 tickPreGap(client, bot);
@@ -1570,6 +1622,20 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Player opponent,
         boolean oppTouchingCobweb
     ) {
+
+        if (criticalModeActive) {
+            strafeTicksRemaining = 0;
+            strafeSideDir = null;
+            postHitBackStep = 0;
+            windChargeStrafeTicks = 0;
+            windChargeStrafeDir = null;
+            if (opponent != null && opponent.isAlive() && bot.distanceTo(opponent) > 1.6) {
+                applyMoveCommand(client, "move forward", false);
+            } else {
+                stopBotMove(client);
+            }
+            return;
+        }
 
         if (postHitMovementPauseTicks > 0) {
             stopBotMove(client);
@@ -4068,43 +4134,48 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return null;
     }
 
-    /**
-     * Reads Stepan's existing PvP Bot setting without linking this addon against its classes at compile time.
-     * The setting is exposed by /pvpbot settings criticals true|false.
-     */
-    private boolean isStepanCriticalsEnabled() {
-        try {
-            Class<?> settingsClass = Class.forName("org.stepan1411.pvp_bot.bot.BotSettings");
-            Object settings = settingsClass.getMethod("get").invoke(null);
-            Object enabled = settingsClass.getMethod("isCriticalsEnabled").invoke(settings);
-            return Boolean.TRUE.equals(enabled);
-        } catch (ReflectiveOperationException | LinkageError exception) {
-            return false;
+    private void tickQueuedCritJump(Minecraft client, Player bot) {
+        if (!pendingCritJumpAfterLanding || !criticalModeActive || !critEnabled) {
+            pendingCritJumpAfterLanding = false;
+            pendingCritJumpSawAirborne = false;
+            criticalLandingWindowTicks = 0;
+            return;
+        }
+
+        if (criticalLandingWindowTicks > 0) criticalLandingWindowTicks--;
+        if (!bot.onGround()) {
+            pendingCritJumpSawAirborne = true;
+            if (criticalLandingWindowTicks <= 0) {
+                pendingCritJumpAfterLanding = false;
+                pendingCritJumpSawAirborne = false;
+            }
+            return;
+        }
+
+        if (pendingCritJumpSawAirborne && criticalLandingWindowTicks > 0) {
+            pendingCritJumpAfterLanding = false;
+            pendingCritJumpSawAirborne = false;
+            criticalLandingWindowTicks = 0;
+            sendCommand(client, "player " + botName + " jump once");
         }
     }
 
-    private void tickQueuedCritJump(Minecraft client, Player bot) {
-        if (!pendingCritJumpAfterLanding) {
-            pendingCritJumpSawAirborne = false;
-            return;
-        }
+    private boolean isComboStrafeModeActive() {
+        // Combo strafe consists of the active lateral hit-strafe and its post-hit tap-back phase.
+        return strafeTicksRemaining > 0 || postHitBackStep > 0;
+    }
 
-        if (!isStepanCriticalsEnabled()) {
-            pendingCritJumpAfterLanding = false;
-            pendingCritJumpSawAirborne = false;
-            return;
+    private void exitCriticalMode(Minecraft client) {
+        if (criticalModeActive && client != null) {
+            sendCommand(client, "tag " + botName + " remove botrinex_critical_mode");
         }
-
-        if (!bot.onGround()) {
-            pendingCritJumpSawAirborne = true;
-            return;
-        }
-
-        if (pendingCritJumpSawAirborne) {
-            pendingCritJumpAfterLanding = false;
-            pendingCritJumpSawAirborne = false;
-            sendCommand(client, "player " + botName + " jump once");
-        }
+        criticalModeActive = false;
+        criticalModeTargetUuid = null;
+        criticalModeWasWebTrigger = false;
+        criticalWebStopHealth = 0;
+        pendingCritJumpAfterLanding = false;
+        pendingCritJumpSawAirborne = false;
+        criticalLandingWindowTicks = 0;
     }
 
     private void onBotHitOpponent(
@@ -4119,7 +4190,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Briefly break strafing rhythm after a grounded hit against a healthy opponent
         // who is eating or trying to disengage. This is rolled independently per hit.
-        if (bot.onGround() && opponent != null && opponent.isAlive()
+        if (!criticalModeActive && bot.onGround() && opponent != null && opponent.isAlive()
             && opponent.getHealth() >= 14.0F
             && (isHoldingFood(opponent) || isOpponentRunningAway(opponent, bot))
             && RANDOM.nextFloat() < 0.85F) {
@@ -4128,11 +4199,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
             sendCommand(client, "player " + botName + " move");
         }
 
-        // Queue the jump for this bot. It fires only after the bot next lands on the ground.
-        boolean confirmedCritFall = !bot.onGround() && bot.getDeltaMovement().y < -0.01;
-        if (isStepanCriticalsEnabled() && confirmedCritFall) {
+        // Only a successful falling hit during this bot's own Critical Mode starts the chain.
+        boolean confirmedCritFall = criticalModeActive && !bot.onGround()
+            && bot.getDeltaMovement().y < -0.01;
+        if (confirmedCritFall) {
             pendingCritJumpAfterLanding = true;
             pendingCritJumpSawAirborne = true;
+            criticalLandingWindowTicks = 5;
         }
 
         boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
@@ -4180,9 +4253,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
         }
 
-        startPostHitStopAndTapBack(client, bot);
+        if (!criticalModeActive) startPostHitStopAndTapBack(client, bot);
 
-        if (!strafeEnabled) {
+        if (criticalModeActive || !strafeEnabled) {
             return;
         }
 
@@ -4349,7 +4422,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void triggerStrafe(Player targetPlayer) {
         Minecraft client = Minecraft.getInstance();
-        if (client.player == null) return;
+        if (client.player == null || criticalModeActive) return;
         if (postHitBackStep > 0) return;
 
         boolean oppShieldDisabled = targetPlayer != null && !isEntityShielding(targetPlayer);
@@ -4609,13 +4682,64 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void tickCritOpening(Minecraft client, Player bot, Player opponent) {
-        if (!critEnabled || !isStepanCriticalsEnabled() || opponent == null || !opponent.isAlive()
-            || !bot.onGround() || critJumpCooldownTicks > 0) return;
-        double distance = bot.distanceTo(opponent);
-        if (distance >= 5.0 && distance <= 6.0 && RANDOM.nextFloat() < 0.20F) {
-            sendCommand(client, "player " + botName + " jump once");
-            critJumpCooldownTicks = 16;
+        if (!critEnabled) {
+            exitCriticalMode(client);
+            return;
         }
+
+        boolean botWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, bot);
+        if (botWebbed) {
+            exitCriticalMode(client);
+            return;
+        }
+
+        if (criticalModeActive) {
+            if (opponent == null || !opponent.isAlive()
+                || (criticalModeTargetUuid != null && !criticalModeTargetUuid.equals(opponent.getUUID()))) {
+                exitCriticalMode(client);
+                return;
+            }
+            boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
+            if (criticalModeWasWebTrigger && opponentWebbed && opponent.getHealth() <= criticalWebStopHealth) {
+                exitCriticalMode(client);
+            }
+            return;
+        }
+
+        if (opponent == null || !opponent.isAlive() || isSpecialActionLocked()
+            || isComboStrafeModeActive()) return;
+
+        double distance = bot.distanceTo(opponent);
+        boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
+        boolean foodTrigger = distance <= 7.0
+            && (isHoldingFood(opponent) || (opponent.isUsingItem() && isHoldingFood(opponent)));
+        boolean lowHealthTrigger = opponent.getHealth() <= 4.0F
+            && opponent.getHealth() >= bot.getHealth();
+        boolean webTrigger = opponentWebbed && !botWebbed;
+
+        boolean surpriseAggro = false;
+        if (distance <= 9.0 && criticalSurpriseAggroCooldownTicks <= 0) {
+            criticalSurpriseAggroCooldownTicks = 1800;
+            surpriseAggro = RANDOM.nextFloat() < 0.50F;
+        }
+
+        if (!foodTrigger && !lowHealthTrigger && !webTrigger && !surpriseAggro) return;
+
+        criticalModeActive = true;
+        criticalModeTargetUuid = opponent.getUUID();
+        criticalModeWasWebTrigger = webTrigger;
+        criticalWebStopHealth = webTrigger ? randomRange(4, 10) : 0;
+        pendingCritJumpAfterLanding = false;
+        pendingCritJumpSawAirborne = false;
+        criticalLandingWindowTicks = 0;
+
+        // Critical Mode owns this bot's movement; no combo strafe can overlap it.
+        strafeTicksRemaining = 0;
+        strafeSideDir = null;
+        postHitBackStep = 0;
+        sendCommand(client, "player " + botName + " stop");
+        sendCommand(client, "tag " + botName + " add botrinex_critical_mode");
+        sendCommand(client, "player " + botName + " jump once");
     }
 
     private BlockPos getFrontOpponentFeet(Player opponent) {
