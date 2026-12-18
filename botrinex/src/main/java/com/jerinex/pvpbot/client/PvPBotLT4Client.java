@@ -4339,6 +4339,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private Player findLockedOpponent(Minecraft client, Player bot) {
         if (client.level == null) return null;
 
+        // Critical Mode keeps its original opponent locked for the full per-bot sequence.
+        if (criticalModeActive && criticalModeTargetUuid != null) {
+            for (Player player : client.level.players()) {
+                if (player.getUUID().equals(criticalModeTargetUuid) && player != bot
+                    && !isBotEntity(player) && player.isAlive()) {
+                    return player;
+                }
+            }
+            return null;
+        }
+
         // Prioritize a player who has attacked this bot or is actively sprinting/swinging nearby.
         Player aggressiveTarget = null;
         double aggressiveDistance = Double.MAX_VALUE;
