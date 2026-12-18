@@ -365,6 +365,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean actionPriorityTagActive = false;
     private int actionPriorityTicks = 0;
     private boolean foodRetreatActive = false;
+    private boolean headWebEscapeActive = false;
+    private boolean headWebEscapeFailed = false;
+    private int headWebEscapeTicks = 0;
+    private int headWebEscapeReturnSlot = -1;
     private boolean manualSpearHoldActive = false;
     private int manualSpearHoldTicks = 0;
     private float manualSpearTargetHealth = -1.0F;
@@ -440,6 +444,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
         actionPriorityTagActive = false;
         actionPriorityTicks = 0;
         foodRetreatActive = false;
+        headWebEscapeActive = false;
+        headWebEscapeFailed = false;
+        headWebEscapeTicks = 0;
+        headWebEscapeReturnSlot = -1;
         pendingCobwebPlacementTicks = -1;
         pendingCobwebPlacementPos = null;
         pendingCobwebOpponentUuid = null;
@@ -1349,6 +1357,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             boolean botTouchingCobweb = isEntityTouchingAnyCobweb(client.level, bot);
             Player opponent = findLockedOpponent(client, bot);
             if (botTouchingCobweb) exitCriticalMode(client);
+            if (tickBotHeadWebEscape(client, bot)) return;
             if (!isSpecialActionLocked()) tickQueuedCritJump(client, bot);
             tickCritOpening(client, bot, opponent);
             boolean mainHandFoodNow = isMainHandFood(bot);
@@ -3772,6 +3781,95 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (webBehind && botTookDamage) {
             sendCommand(client, "player " + botName + " jump once");
         }
+    }
+
+    private boolean tickBotHeadWebEscape(Minecraft client, Player bot) {
+        if (client == null || client.level == null || bot == null) return false;
+        boolean headWebbed = isBotHeadWebbed(client.level, bot);
+        if (!headWebbed) {
+            if (headWebEscapeActive) {
+                sendCommand(client, "player " + botName + " stop");
+                if (headWebEscapeReturnSlot > 0) {
+                    sendCommand(client, "player " + botName + " hotbar " + headWebEscapeReturnSlot);
+                }
+                headWebEscapeActive = false;
+                headWebEscapeFailed = false;
+                headWebEscapeTicks = 0;
+                headWebEscapeReturnSlot = -1;
+            } else {
+                headWebEscapeFailed = false;
+            }
+            return false;
+        }
+        if (headWebEscapeFailed) return false;
+
+        if (!headWebEscapeActive) {
+            headWebEscapeActive = true;
+            headWebEscapeTicks = 0;
+            headWebEscapeReturnSlot = Math.max(1, getSelectedHotbarIndex(bot) + 1);
+
+            // A head-web must take precedence over a queued combat action; otherwise
+            // the bot can remain locked on a wind-charge or golden-apple sequence.
+            sendCommand(client, "player " + botName + " stop");
+            sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 4");
+            sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.10");
+            sendCommand(client, "effect clear " + botName + " minecraft:slowness");
+            sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
+            sendCommand(client, "tag " + botName + " remove botrinex_movement_override");
+            actionPriorityTagActive = false;
+            actionPriorityTicks = 0;
+            movementOverrideTagActive = false;
+            activeMoveCommand = null;
+            foodRetreatActive = false;
+            manualActionCommands.clear();
+            manualActionIndex = 0;
+            pendingManualAction = null;
+            manualInventoryLookupTicks = 0;
+            manualSpearHoldActive = false;
+            manualSpearHoldTicks = 0;
+            windChargeTechStep = 0;
+            spearTechStep = 0;
+            pendingWindChargeStep = 0;
+            elytraRetreatStep = 0;
+            pearlReactionTicks = -1;
+            pearlSequenceStep = 0;
+            botPearlInFlight = false;
+            helmetAxeAttackDelayTicks = 0;
+            pendingPostWindChargeSpearTicks = -1;
+            clearLowHealthEscape();
+            clearWindChargeBumpState();
+            windHealDelayTicks = -1;
+            windHealEatTicks = 0;
+            windHealFoodSlot = -1;
+            windHealReturnSlot = -1;
+            preGapActiveTicks = 0;
+            webGappleRetreatTicks = 0;
+            baitRetreatActive = false;
+            sendCommand(client, "tag " + botName + " remove botrinex_critical_mode");
+
+            int swordSlot = findOrMoveHotbarSlot(bot, stack -> {
+                if (stack.isEmpty()) return false;
+                Identifier itemKey = BuiltInRegistries.ITEM.getKey(stack.getItem());
+                return itemKey != null && itemKey.getPath().endsWith("_sword");
+            }, 0);
+            if (swordSlot > 0) sendCommand(client, "player " + botName + " hotbar " + swordSlot);
+            sendCommand(client, "player " + botName + " look up");
+            sendCommand(client, "player " + botName + " attack continuous");
+        }
+
+        headWebEscapeTicks++;
+        if (headWebEscapeTicks >= 40) {
+            sendCommand(client, "player " + botName + " stop");
+            if (headWebEscapeReturnSlot > 0) {
+                sendCommand(client, "player " + botName + " hotbar " + headWebEscapeReturnSlot);
+            }
+            headWebEscapeActive = false;
+            headWebEscapeFailed = true;
+            headWebEscapeTicks = 0;
+            headWebEscapeReturnSlot = -1;
+            return false;
+        }
+        return true;
     }
 
     private boolean isBotHeadWebbed(Level level, Player bot) {
