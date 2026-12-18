@@ -996,7 +996,7 @@ public class BotCombat {
         if (distance > meleeRange) {
             // BotRinex owns Carpet movement input for managed bots. Running the
             // server-side pursuit controller at the same time overrides its strafes.
-            if (!botRinexManaged) {
+            if (!botRinexManaged || !bot.getCommandTags().contains("botrinex_movement_override")) {
                 BotNavigation.moveTowardCombat(
                     bot,
                     new Vec3d(target.getX(), target.getY(), target.getZ()),
@@ -1004,7 +1004,7 @@ public class BotCombat {
                     0.0f
                 );
             }
-        } else if (distance < 1.5 && !botRinexManaged) {
+        } else if (distance < 1.5 && (!botRinexManaged || !bot.getCommandTags().contains("botrinex_movement_override"))) {
             // Legacy PvPBot-only bots retain their original point-blank correction.
             bot.sidewaysSpeed = 0.35f * state.strafeDir;
         }
