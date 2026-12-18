@@ -44,7 +44,7 @@ public class BotSettings {
     private int prioritizeCritChance = 100;
     private int backstabChance = 20;
     private int backstabCooldownTicks = 160;
-    private boolean pCritEnabled = true;
+    private boolean pCritEnabled = false;
     private int criticalFallTicks = 2;
     private int bowMinDrawTime = 40;
     private boolean rangedEnabled = true;
@@ -132,6 +132,7 @@ public class BotSettings {
         INSTANCE.retreatEnabled = false;
         // These legacy PvPBot automation features are intentionally locked OFF.
         INSTANCE.criticalsEnabled = false;
+        INSTANCE.pCritEnabled = false;
         INSTANCE.bhopEnabled = false;
         INSTANCE.autoShieldEnabled = false;
         if (INSTANCE.criticalFallTicks > 3) {
@@ -181,7 +182,7 @@ public class BotSettings {
     public int getPrioritizeCritChance() { return prioritizeCritChance; }
     public int getBackstabChance() { return backstabChance; }
     public int getBackstabCooldownTicks() { return backstabCooldownTicks; }
-    public boolean isPCritEnabled() { return pCritEnabled; }
+    public boolean isPCritEnabled() { return false; }
     public int getCriticalFallTicks() { return criticalFallTicks; }
     public int getBowMinDrawTime() { return bowMinDrawTime; }
     public boolean isRangedEnabled() { return rangedEnabled; }
@@ -308,7 +309,7 @@ public class BotSettings {
         save(); 
     }
     public void setCriticalsEnabled(boolean value) { this.criticalsEnabled = false; save(); }
-    public void setPCritEnabled(boolean value) { this.pCritEnabled = value; save(); }
+    public void setPCritEnabled(boolean value) { this.pCritEnabled = false; save(); }
     public void setCriticalFallTicks(int value) {
         this.criticalFallTicks = Math.max(1, Math.min(10, value));
         save();
