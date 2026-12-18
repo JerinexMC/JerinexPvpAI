@@ -3561,6 +3561,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 && isEntityTouchingAnyCobweb(client.level, opponent);
             // Both-webbed combat keeps attacking while counter cooldowns run.
             if (opponentAlsoWebbed && bothWebbedAttackCooldownTicks <= 0) {
+                sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(1.0F)));
                 sendCommand(client, "player " + botName + " attack once");
                 bothWebbedAttackCooldownTicks = 10;
             }
@@ -3576,6 +3577,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
                 if (chooseWater) {
                     // Only replace a cobweb block intersecting the bot's hitbox; never create water elsewhere.
+                    sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(1.0F)));
                     sendCommand(client, "player " + botName + " attack once");
                     startCobwebWaterEscape(client, botWebPos);
                     webCounterCooldownRemaining = WEB_COUNTER_COOLDOWN_TICKS;
