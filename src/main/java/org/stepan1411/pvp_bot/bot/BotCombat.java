@@ -1209,61 +1209,33 @@ public class BotCombat {
             }
             
 
-            if (!state.critPriorityChosen) {
-                state.critPriorityForAttack = true;
-                state.critPriorityChosen = true;
-            }
-            if (state.critPriorityForAttack) {
-                boolean validCritEnvironment = !bot.isClimbing()
-                    && !bot.isTouchingWater()
-                    && !bot.isSubmergedInWater()
-                    && !bot.isInLava()
-                    && !bot.hasStatusEffect(net.minecraft.entity.effect.StatusEffects.BLINDNESS)
-                    && !bot.hasVehicle();
-                if (!validCritEnvironment) return;
-
-                if (bot.isOnGround()) {
-                    if (bot.isSprinting()) bot.setSprinting(false);
-                    bot.jump();
-                    state.critFallTicks = 0;
-                    return;
-                }
-
-                if (bot.getVelocity().y < -0.05 && bot.fallDistance > 0.0f) {
-                    if (bot.isSprinting()) bot.setSprinting(false);
-                    if (!bot.isSprinting() && bot.getAttackCooldownProgress(0.5f) > 0.9f) {
+            boolean botRinexCriticalMode = bot.getCommandTags().contains("botrinex_critical_mode");
+            if (botRinexCriticalMode && !bot.isTouchingWater() && !bot.isSubmergedInWater()) {
+                // BotRinex owns the jump/landing chain. PvPBot only permits the attack while descending.
+                if (bot.getVelocity().y < 0) {
+                    bot.setSprinting(false);
+                    state.critFallTicks++;
+                    if (state.critFallTicks >= 1) {
+                        bot.fallDistance = Math.max(1.0f, bot.fallDistance);
                         attack(bot, target);
                         state.critFallTicks = 0;
-                        state.critPriorityChosen = false;
-                        state.critPriorityForAttack = false;
                         int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
                         state.attackCooldown = cooldown;
                     }
+                } else {
+                    state.critFallTicks = 0;
                 }
-            }
-        } else {
-            state.critFallTicks = 0;
-            state.critPriorityChosen = false;
-            state.critPriorityForAttack = false;
-
-            int currentSlot = org.stepan1411.pvp_bot.utils.InventoryHelper.getSelectedSlot(inventory);
-            ItemStack currentItem = inventory.getStack(currentSlot);
-            double currentScore = getMeleeScore(currentItem.getItem(), settings.isPreferSword());
-            
-            int weaponSlot = findMeleeWeapon(inventory);
-            if (weaponSlot >= 0 && weaponSlot < 9) {
-
-                ItemStack newWeapon = inventory.getStack(weaponSlot);
-                double newScore = getMeleeScore(newWeapon.getItem(), settings.isPreferSword());
-                
-                if (newScore > currentScore || currentScore == 0) {
-                    org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, weaponSlot);
-                }
+            } else {
+                // No BotRinex Critical Mode tag: use ordinary attacks, never auto-jump for crits.
+                state.critFallTicks = 0;
+                attackWithCarpet(bot, target, server);
+                int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
+                state.attackCooldown = cooldown;
             }
         }
     }
-    
-    
+
+
     private static void handleRangedCombat(ServerPlayerEntity bot, Entity target, CombatState state, double distance, BotSettings settings, net.minecraft.server.MinecraftServer server) {
 
 
