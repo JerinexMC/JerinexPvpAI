@@ -2814,8 +2814,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // One attempt per second while food remains in the main hand.
         foodTechRepeatTicks = 20;
-        boolean chooseWind = hasWind && (!hasSpear || RANDOM.nextFloat() < 0.85F);
-        if (chooseWind) {
+        // When food is selected and a wind charge is available, always run WCRUN first.
+        // SLUNGE is only the fallback when no wind charge is available.
+        if (hasWind) {
             if (queueManualAction(client, bot, null, "wcrun", windSlot)) {
                 int foodSlot = getSelectedHotbarIndex(bot) + 1;
                 windHealFoodSlot = foodSlot;
@@ -2824,7 +2825,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 windHealEatTicks = 0;
                 requestActionPriority(client);
             }
-        } else if (queueManualAction(client, bot, null, "slunge", spearSlot)) {
+        } else if (hasSpear && queueManualAction(client, bot, null, "slunge", spearSlot)) {
             requestActionPriority(client);
         }
         return actionPriorityTagActive;
