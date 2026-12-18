@@ -351,6 +351,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int actionPriorityLastHotbarSlot = -1;
     private int actionPriorityLastProgressSignature = Integer.MIN_VALUE;
     private int bothWebbedAttackCooldownTicks = 0;
+    private BlockPos pendingCobwebWaterClearPos = null;
+    private int pendingCobwebWaterClearTicks = -1;
+    private int cobwebWaterEscapeCooldownTicks = 0;
     private boolean manualSpearHoldActive = false;
     private int manualSpearHoldTicks = 0;
     private float manualSpearTargetHealth = -1.0F;
@@ -1248,6 +1251,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (closeCobwebCooldownTicks > 0) closeCobwebCooldownTicks--;
             if (webCounterCooldownRemaining > 0) webCounterCooldownRemaining--;
             if (bothWebbedAttackCooldownTicks > 0) bothWebbedAttackCooldownTicks--;
+            if (cobwebWaterEscapeCooldownTicks > 0) cobwebWaterEscapeCooldownTicks--;
             if (headWebbingCooldownRemaining > 0) headWebbingCooldownRemaining--;
             if (pressurePlateTrapCooldown > 0) pressurePlateTrapCooldown--;
             if (windChargeTechCooldownRemaining > 0) windChargeTechCooldownRemaining--;
@@ -1295,6 +1299,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             boolean botTouchingCobweb = isEntityTouchingAnyCobweb(client.level, bot);
             Player opponent = findLockedOpponent(client, bot);
             tickActionPriorityWatchdog(client, bot);
+            tickPendingCobwebWaterClear(client);
             if (botTouchingCobweb) {
                 // Counter actions must run before the ordinary action-priority early return.
                 if (actionPriorityTagActive && pendingCounterCobTicks < 0 && pendingWindChargeStep <= 0) {
@@ -3561,11 +3566,20 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
             if (webCounterCooldownRemaining <= 0 && pendingCounterCobTicks < 0 && pendingWindChargeStep == 0
                 && opponent != null && opponent.isAlive() && isInCobwebRange(bot, opponent)) {
+                BlockPos botWebPos = findCobwebIntersectingEntity(client.level, bot);
                 int wcSlot = findHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE));
                 boolean hasWindCharge = wcSlot != -1 || hasAnyInInventory(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE));
                 boolean canCob = cobwebEnabled && getEffectiveCobwebCount(bot) > 0 && canUseCobwebByConservation(bot, CobwebType.HITWEB);
+                boolean canWaterEscape = botWebPos != null && pendingCobwebWaterClearTicks < 0
+                    && cobwebWaterEscapeCooldownTicks <= 0;
+                boolean chooseWater = canWaterEscape && (!canCob && !hasWindCharge || RANDOM.nextInt(3) == 0);
 
-                if (canCob && (!hasWindCharge || RANDOM.nextBoolean())) {
+                if (chooseWater) {
+                    // Only replace a cobweb block intersecting the bot's hitbox; never create water elsewhere.
+                    sendCommand(client, "player " + botName + " attack once");
+                    startCobwebWaterEscape(client, botWebPos);
+                    webCounterCooldownRemaining = WEB_COUNTER_COOLDOWN_TICKS;
+                } else if (canCob && (!hasWindCharge || RANDOM.nextBoolean())) {
                     webCounterCooldownRemaining = WEB_COUNTER_COOLDOWN_TICKS;
                     pendingCounterCobTicks = randomRange(2, 5);
                 } else if (hasWindCharge) {
@@ -3592,6 +3606,45 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 
+    private void tickPendingCobwebWaterClear(Minecraft client) {
+        if (pendingCobwebWaterClearTicks <= 0 || pendingCobwebWaterClearPos == null) return;
+        pendingCobwebWaterClearTicks--;
+        if (pendingCobwebWaterClearTicks == 0) {
+            BlockPos pos = pendingCobwebWaterClearPos;
+            sendCommand(client, "setblock " + pos.getX() + " " + pos.getY() + " " + pos.getZ() + " minecraft:air replace");
+            pendingCobwebWaterClearPos = null;
+            pendingCobwebWaterClearTicks = -1;
+        }
+    }
+
+    private void startCobwebWaterEscape(Minecraft client, BlockPos webPos) {
+        if (client == null || webPos == null || cobwebWaterEscapeCooldownTicks > 0
+            || pendingCobwebWaterClearTicks >= 0) return;
+        if (client.level == null || !client.level.getBlockState(webPos).is(Blocks.COBWEB)) return;
+        sendCommand(client, "setblock " + webPos.getX() + " " + webPos.getY() + " " + webPos.getZ() + " minecraft:water replace");
+        sendCommand(client, "player " + botName + " jump once");
+        pendingCobwebWaterClearPos = webPos;
+        pendingCobwebWaterClearTicks = 1;
+        cobwebWaterEscapeCooldownTicks = 30;
+    }
+
+    private BlockPos findCobwebIntersectingEntity(Level level, Player entity) {
+        if (level == null || entity == null) return null;
+        AABB box = entity.getBoundingBox().inflate(0.15);
+        int minX = (int) Math.floor(box.minX), maxX = (int) Math.floor(box.maxX);
+        int minY = (int) Math.floor(box.minY), maxY = (int) Math.floor(box.maxY);
+        int minZ = (int) Math.floor(box.minZ), maxZ = (int) Math.floor(box.maxZ);
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    BlockPos pos = new BlockPos(x, y, z);
+                    if (level.getBlockState(pos).is(Blocks.COBWEB)) return pos;
+                }
+            }
+        }
+        return null;
+    }
+
     private void tickPendingWindCharge(Minecraft client, Player bot, boolean botTouchingCobweb) {
         if (pendingWindChargeStep == 2) {
             int slot = pendingWindChargeSlot != -1
@@ -3608,6 +3661,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             sendCommand(client, "player " + botName + " use once");
             pendingWindChargeStep = 0;
             pendingWindChargeSlot = -1;
+            if (botTouchingCobweb) {
+                BlockPos webPos = findCobwebIntersectingEntity(client.level, bot);
+                if (webPos != null) startCobwebWaterEscape(client, webPos);
+            }
         }
     }
 
