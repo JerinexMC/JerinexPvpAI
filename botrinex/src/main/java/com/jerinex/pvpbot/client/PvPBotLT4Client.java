@@ -1666,9 +1666,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && (isWeaponItem(opponent.getMainHandItem()) || isWeaponItem(opponent.getOffhandItem()));
         if (bot.isUsingItem() && isHoldingFood(bot) && closeWeaponPressure
             && (client.level == null || !isEntityTouchingAnyCobweb(client.level, bot))) {
-            criticalModeActive = false;
-            criticalModeTargetUuid = null;
-            pendingCritJumpAfterLanding = false;
+            exitCriticalMode(client);
             strafeTicksRemaining = 0;
             strafeSideDir = null;
             applyMoveCommand(client, "move backward", false);
