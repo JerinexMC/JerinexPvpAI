@@ -618,6 +618,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Map<String, Boolean> map = new LinkedHashMap<>();
         map.put("strafe", strafeEnabled);
         map.put("crit", critEnabled);
+        map.put("sneakhit", sneakHitEnabled);
         map.put("spacing", spacingEnabled);
         map.put("stun", stunEnabled);
         map.put("aggro", aggroEnabled);
@@ -643,6 +644,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 }
             }
             case "crit" -> critEnabled = val;
+            case "sneakhit" -> {
+                sneakHitEnabled = val;
+                if (!val && sneakHitActive) {
+                    sendCommand(client, "player " + botName + " unsneak");
+                    sneakHitActive = false;
+                    sneakHitConfirmed = false;
+                    sneakHitPreTicks = 0;
+                }
+            }
             case "spacing" -> {
                 spacingEnabled = val;
                 if (!val && spacingRetreatingWithGapple) {
@@ -814,14 +824,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     .then(ClientCommandManager.literal("setting")
                         .then(toggleBranch("strafe", val -> setSettingByName("strafe", val, Minecraft.getInstance())))
                         .then(toggleBranch("crit", val -> setSettingByName("crit", val, Minecraft.getInstance())))
-                        .then(toggleBranch("sneakhit", val -> {
-                            sneakHitEnabled = val;
-                            if (!val && sneakHitActive) {
-                                sendCommand(Minecraft.getInstance(), "player " + botName + " unsneak");
-                                sneakHitActive = false;
-                                sneakHitConfirmed = false;
-                            }
-                        }))
+                        .then(toggleBranch("sneakhit", val -> setSettingByName("sneakhit", val, Minecraft.getInstance())))
                         .then(toggleBranch("spacing", val -> setSettingByName("spacing", val, Minecraft.getInstance())))
                         .then(toggleBranch("stun", val -> setSettingByName("stun", val, Minecraft.getInstance())))
                         .then(toggleBranch("aggro", val -> setSettingByName("aggro", val, Minecraft.getInstance())))
@@ -836,14 +839,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                         .then(toggleBranch("pearlaggro", val -> setSettingByName("pearlaggro", val, Minecraft.getInstance())))
                     )
                     .then(ClientCommandManager.literal("settings")
-                        .then(toggleBranch("sneakhit", val -> {
-                            sneakHitEnabled = val;
-                            if (!val && sneakHitActive) {
-                                sendCommand(Minecraft.getInstance(), "player " + botName + " unsneak");
-                                sneakHitActive = false;
-                                sneakHitConfirmed = false;
-                            }
-                        }))
+                        .then(toggleBranch("sneakhit", val -> setSettingByName("sneakhit", val, Minecraft.getInstance())))
                     )
                     .then(ClientCommandManager.literal("list")
                         .executes(ctx -> {
@@ -1727,7 +1723,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (postHitSideStepTicks > 0) {
             postHitSideStepTicks--;
             applyMoveCommand(client, postHitSideStepDir, false);
-            if (postHitSideStepTicks == 0) postHitSideStepDir = null;
+            if (postHitSideStepTicks == 0) {
+                postHitSideStepDir = null;
+                // Three here gives two complete stopped ticks after the side-step,
+                // because the shared pause counter is decremented at tick start.
+                postHitMovementPauseTicks = Math.max(postHitMovementPauseTicks, 3);
+            }
             return;
         }
 
@@ -2173,7 +2174,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (bot.onGround()) {
             postHitSideStepDir = RANDOM.nextBoolean() ? "move left" : "move right";
             postHitSideStepTicks = randomRange(1, 2);
-            postHitMovementPauseTicks = 2;
+            postHitMovementPauseTicks = 0;
             applyMoveCommand(client, postHitSideStepDir, false);
         }
     }
@@ -5506,14 +5507,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
         private int panelTop;
         private final String[] settingKeys = {
             "strafe", "crit", "spacing", "stun", "aggro", "cobweb", "headwebbing", "dodgeweb",
-            "jumpreset", "ankles", "jumpcopy", "windcharges", "spear", "pearlaggro"
+            "jumpreset", "ankles", "jumpcopy", "windcharges", "spear", "pearlaggro", "sneakhit"
         };
         private final ItemStack[] icons = {
             new ItemStack(Items.IRON_SWORD), new ItemStack(Items.DIAMOND_AXE), new ItemStack(Items.SHIELD),
             new ItemStack(Items.COBWEB), new ItemStack(Items.ENDER_PEARL), new ItemStack(Items.COBWEB),
             new ItemStack(Items.STRING), new ItemStack(Items.COBWEB), new ItemStack(Items.SLIME_BALL),
             new ItemStack(Items.FEATHER), new ItemStack(Items.IRON_BOOTS), new ItemStack(Items.RABBIT_FOOT),
-            new ItemStack(Items.WIND_CHARGE), new ItemStack(Items.TRIDENT), new ItemStack(Items.ENDER_EYE)
+            new ItemStack(Items.WIND_CHARGE), new ItemStack(Items.TRIDENT), new ItemStack(Items.ENDER_EYE),
+            new ItemStack(Items.SHIELD)
         };
 
         protected BotSettingsScreen() {
