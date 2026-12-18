@@ -2084,8 +2084,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void tickSneakHit(Minecraft client, Player bot, Player opponent, boolean botTookDamage) {
         if (!sneakHitEnabled || bot == null) {
-            if (sneakHitActive) sendCommand(client, "player " + botName + " unsneak");
-            sendCommand(client, "tag " + botName + " remove botrinex_sneakhit_warmup");
+            if (sneakHitActive) {
+                sendCommand(client, "player " + botName + " unsneak");
+                sendCommand(client, "tag " + botName + " remove botrinex_sneakhit_warmup");
+            }
             sneakHitActive = false;
             sneakHitConfirmed = false;
             sneakHitPreTicks = 0;
