@@ -243,7 +243,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int dodgeCooldownTicks= 0;
 
     // Counter-web / windcharge state (no water escape)
-    private static final int WEB_COUNTER_COOLDOWN_TICKS = 100;
+    private static final int WEB_COUNTER_COOLDOWN_TICKS = 30;
     private int webCounterCooldownRemaining= 0;
     private int pendingCounterCobTicks= -1;
     private int pendingWindChargeStep= 0;
@@ -345,6 +345,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private String pendingManualAction = null;
     private int manualInventoryLookupTicks = 0;
     private boolean actionPriorityTagActive = false;
+    private int actionPriorityWatchdogTicks = 0;
+    private int actionPriorityNoProgressTicks = 0;
+    private Vec3 actionPriorityLastPosition = null;
+    private int actionPriorityLastHotbarSlot = -1;
+    private int actionPriorityLastProgressSignature = Integer.MIN_VALUE;
+    private int bothWebbedAttackCooldownTicks = 0;
     private boolean manualSpearHoldActive = false;
     private int manualSpearHoldTicks = 0;
     private float manualSpearTargetHealth = -1.0F;
@@ -1241,6 +1247,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (cobwebCooldownTicks > 0) cobwebCooldownTicks--;
             if (closeCobwebCooldownTicks > 0) closeCobwebCooldownTicks--;
             if (webCounterCooldownRemaining > 0) webCounterCooldownRemaining--;
+            if (bothWebbedAttackCooldownTicks > 0) bothWebbedAttackCooldownTicks--;
             if (headWebbingCooldownRemaining > 0) headWebbingCooldownRemaining--;
             if (pressurePlateTrapCooldown > 0) pressurePlateTrapCooldown--;
             if (windChargeTechCooldownRemaining > 0) windChargeTechCooldownRemaining--;
@@ -1287,6 +1294,20 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
             boolean botTouchingCobweb = isEntityTouchingAnyCobweb(client.level, bot);
             Player opponent = findLockedOpponent(client, bot);
+            tickActionPriorityWatchdog(client, bot);
+            if (botTouchingCobweb) {
+                // Counter actions must run before the ordinary action-priority early return.
+                if (actionPriorityTagActive && pendingCounterCobTicks < 0 && pendingWindChargeStep <= 0) {
+                    abortActionPriority(client);
+                }
+                tickCobwebCounterWithoutWater(client, bot, opponent, true);
+                tickPendingCounterCob(client, bot, opponent);
+                tickPendingWindCharge(client, bot, true);
+                if (pendingCounterCobTicks > 0 || pendingWindChargeStep > 0) return;
+            } else {
+                tickPendingCounterCob(client, bot, opponent);
+                tickPendingWindCharge(client, bot, false);
+            }
             if (botTouchingCobweb) exitCriticalMode(client);
             if (!isSpecialActionLocked()) tickQueuedCritJump(client, bot);
             tickCritOpening(client, bot, opponent);
@@ -1411,14 +1432,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 headwebAimTagInitialized = true;
             }
             tickSpecialCobwebs(client, bot, opponent, botTouchingCobweb);
-
-            // Counter-web / windcharge in cobweb (no water-bucket head-water escape)
-            tickCobwebCounterWithoutWater(client, bot, opponent, botTouchingCobweb);
-            if (actionPriorityTagActive) return;
-            tickPendingCounterCob(client, bot, opponent);
-            if (actionPriorityTagActive) return;
-            tickPendingWindCharge(client, bot, botTouchingCobweb);
-            if (actionPriorityTagActive) return;
 
             // PearlAggro tick & thrown pearl tracking
             if (pearlAggroEnabled) {
@@ -3539,6 +3552,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private void tickCobwebCounterWithoutWater(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
         if (botTouchingCobweb) {
+            boolean opponentAlsoWebbed = opponent != null && opponent.isAlive()
+                && isEntityTouchingAnyCobweb(client.level, opponent);
+            // Both-webbed combat keeps attacking while counter cooldowns run.
+            if (opponentAlsoWebbed && bothWebbedAttackCooldownTicks <= 0) {
+                sendCommand(client, "player " + botName + " attack once");
+                bothWebbedAttackCooldownTicks = 10;
+            }
             if (webCounterCooldownRemaining <= 0 && pendingCounterCobTicks < 0 && pendingWindChargeStep == 0
                 && opponent != null && opponent.isAlive() && isInCobwebRange(bot, opponent)) {
                 int wcSlot = findHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE));
@@ -3547,7 +3567,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
                 if (canCob && (!hasWindCharge || RANDOM.nextBoolean())) {
                     webCounterCooldownRemaining = WEB_COUNTER_COOLDOWN_TICKS;
-                    pendingCounterCobTicks = randomRange(10, 20);
+                    pendingCounterCobTicks = randomRange(2, 5);
                 } else if (hasWindCharge) {
                     webCounterCooldownRemaining = WEB_COUNTER_COOLDOWN_TICKS;
                     pendingWindChargeSlot = wcSlot != -1 ? wcSlot : 2;
@@ -5111,7 +5131,100 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (!actionPriorityTagActive) {
             sendCommand(client, "tag " + botName + " add botrinex_action_priority");
             actionPriorityTagActive = true;
+            actionPriorityWatchdogTicks = 0;
+            actionPriorityNoProgressTicks = 0;
+            actionPriorityLastPosition = null;
+            actionPriorityLastHotbarSlot = -1;
+            actionPriorityLastProgressSignature = Integer.MIN_VALUE;
         }
+    }
+
+    private void tickActionPriorityWatchdog(Minecraft client, Player bot) {
+        if (!actionPriorityTagActive || bot == null) {
+            actionPriorityWatchdogTicks = 0;
+            actionPriorityNoProgressTicks = 0;
+            actionPriorityLastPosition = null;
+            actionPriorityLastHotbarSlot = -1;
+            actionPriorityLastProgressSignature = Integer.MIN_VALUE;
+            return;
+        }
+
+        actionPriorityWatchdogTicks++;
+        boolean progressed = false;
+        Vec3 currentPosition = bot.position();
+        if (actionPriorityLastPosition == null) {
+            actionPriorityLastPosition = currentPosition;
+        } else {
+            if (bot.hurtTime <= 0 && currentPosition.distanceToSqr(actionPriorityLastPosition) >= 0.0025) {
+                progressed = true;
+            }
+            actionPriorityLastPosition = currentPosition;
+        }
+
+        int selectedSlot = getSelectedHotbarIndex(bot);
+        if (actionPriorityLastHotbarSlot >= 0 && selectedSlot != actionPriorityLastHotbarSlot) progressed = true;
+        actionPriorityLastHotbarSlot = selectedSlot;
+
+        int progressSignature = manualActionIndex * 31 + (pendingManualAction == null ? 0 : pendingManualAction.hashCode())
+            + windChargeTechStep * 37 + spearTechStep * 41 + pendingWindChargeStep * 43
+            + elytraRetreatStep * 47 + pearlSequenceStep * 53 + lowHealthEscapeStep * 59
+            + windChargeBumpStep * 61 + (manualSpearHoldActive ? 67 : 0)
+            + actionDelayTicksRemaining * 71 + lowHealthEscapeDelayTicks * 73
+            + windChargeBumpDelayTicks * 79 + manualSpearHoldTicks * 83;
+        if (actionPriorityLastProgressSignature != Integer.MIN_VALUE
+            && progressSignature != actionPriorityLastProgressSignature) progressed = true;
+        actionPriorityLastProgressSignature = progressSignature;
+
+        if (bot.hurtTime > 0) {
+            actionPriorityNoProgressTicks = 0;
+        } else if (progressed || bot.getDeltaMovement().horizontalDistanceSqr() >= 0.0025) {
+            actionPriorityNoProgressTicks = 0;
+        } else {
+            actionPriorityNoProgressTicks++;
+        }
+
+        if (actionPriorityWatchdogTicks >= 100) {
+            actionPriorityWatchdogTicks = 0;
+            if (actionPriorityNoProgressTicks >= 60) abortActionPriority(client);
+        }
+    }
+
+    private void abortActionPriority(Minecraft client) {
+        if (client == null) return;
+        sendCommand(client, "player " + botName + " stop");
+        sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 4");
+        if (actionPriorityTagActive) sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
+        actionPriorityTagActive = false;
+        manualActionCommands.clear();
+        manualActionIndex = 0;
+        pendingManualAction = null;
+        manualInventoryLookupTicks = 0;
+        manualSpearHoldActive = false;
+        manualSpearHoldTicks = 0;
+        manualSpearTargetHealth = -1.0F;
+        manualSpearTargetUuid = null;
+        automaticWcrunFollowupPending = false;
+        windChargeTechStep = 0;
+        spearTechStep = 0;
+        pendingWindChargeStep = 0;
+        pendingWindChargeSlot = -1;
+        elytraRetreatStep = 0;
+        pearlReactionTicks = -1;
+        pearlSequenceStep = 0;
+        botPearlInFlight = false;
+        botPearlFlightTicks = 0;
+        helmetAxeAttackDelayTicks = 0;
+        pendingPostWindChargeSpearTicks = -1;
+        lowHealthEscapeStep = 0;
+        clearLowHealthEscape();
+        windChargeBumpStep = 0;
+        windChargeBumpFoodReturnTicks = 0;
+        preGapActiveTicks = 0;
+        actionPriorityWatchdogTicks = 0;
+        actionPriorityNoProgressTicks = 0;
+        actionPriorityLastPosition = null;
+        actionPriorityLastHotbarSlot = -1;
+        actionPriorityLastProgressSignature = Integer.MIN_VALUE;
     }
 
     private void syncActionPriorityTag(Minecraft client) {
@@ -5123,6 +5236,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (!actionStillRunning) {
             sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
             actionPriorityTagActive = false;
+            actionPriorityWatchdogTicks = 0;
+            actionPriorityNoProgressTicks = 0;
+            actionPriorityLastPosition = null;
+            actionPriorityLastHotbarSlot = -1;
+            actionPriorityLastProgressSignature = Integer.MIN_VALUE;
         }
     }
 
