@@ -573,6 +573,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         critJumpCooldownTicks = 0;
         pendingCritJumpAfterLanding = false;
         pendingCritJumpSawAirborne = false;
+        criticalModeWasFoodTrigger = false;
         botGroundSprintActive = false;
         postHitSideStepTicks = 0;
         postHitSideStepDir = null;
@@ -5057,7 +5058,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
             boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
             boolean opponentStillFoodTriggered = opponent.distanceTo(bot) <= 7.0 && isHoldingFood(opponent);
-            if (criticalModeWasFoodTrigger && !opponentStillFoodTriggered) {
+            if (criticalModeWasFoodTrigger && !opponentStillFoodTriggered && !criticalModeHasCrit) {
                 exitCriticalMode(client);
                 return;
             }
