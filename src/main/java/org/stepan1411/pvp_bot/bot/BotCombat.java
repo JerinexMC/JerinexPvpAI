@@ -2098,20 +2098,23 @@ public class BotCombat {
 
     private static int getCobwebWaterRemoveTicks(ServerPlayerEntity bot) {
         BlockPos center = bot.getBlockPos();
+        int cobwebsWithinTwo = 0;
         int cobwebsWithinThree = 0;
         for (int x = -3; x <= 3; x++) {
             for (int y = -3; y <= 3; y++) {
                 for (int z = -3; z <= 3; z++) {
-                    if (x * x + y * y + z * z > 9) continue;
+                    int distanceSquared = x * x + y * y + z * z;
+                    if (distanceSquared > 9) continue;
                     BlockPos pos = center.add(x, y, z);
-                    if (bot.getEntityWorld().getBlockState(pos).isOf(Blocks.COBWEB)) {
-                        cobwebsWithinThree++;
-                        if (cobwebsWithinThree >= 2) return 20;
-                    }
+                    if (!bot.getEntityWorld().getBlockState(pos).isOf(Blocks.COBWEB)) continue;
+                    cobwebsWithinThree++;
+                    if (distanceSquared <= 4) cobwebsWithinTwo++;
+                    if (cobwebsWithinThree >= 2) return 26; // 1.3 seconds at 20 TPS
                 }
             }
         }
-        return 10;
+        // One nearby cobweb: remove the water after 10 ticks (0.5 seconds).
+        return cobwebsWithinTwo == 1 ? 10 : 10;
     }
 
     private static int getCobwebWaterDelay(ServerPlayerEntity bot, CombatState state) {
