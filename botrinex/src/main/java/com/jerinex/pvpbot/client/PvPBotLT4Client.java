@@ -1932,7 +1932,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         sendCommand(client, buildPlayerLookCommand(
             bot, desiredPosition.add(0.0, bot.getEyeHeight() * 0.5, 0.0)));
-        sendCommand(client, "player " + botName + " move");
+        applyMoveCommand(client, "move forward", false);
         cobwebKnockPositionTicksRemaining--;
         if (cobwebKnockPositionTicksRemaining <= 0) {
             cobwebKnockPositionWeb = null;
