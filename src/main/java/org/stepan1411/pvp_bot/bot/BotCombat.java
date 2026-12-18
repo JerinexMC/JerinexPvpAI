@@ -1085,12 +1085,21 @@ public class BotCombat {
             if (state.hitSelectDelayTicks > 0) {
                 return;
             }
-            if (bot.isBlocking() && (state.shieldPredictTicks > 0 || state.shieldHoldTicks > 0 || utilsState.blockHoldTicks > 0)) {
+            if (bot.getAttackCooldownProgress(0.5f) < 1.0f) {
                 return;
             }
 
-            if (bot.getAttackCooldownProgress(0.5f) < 1.0f) {
-                return;
+            // A charged attack always gets a real attack window: release the shield first.
+            // Do not issue an attack while the fake player is still holding block.
+            if (bot.isBlocking()) {
+                stopUsingShield(bot, server);
+                bot.clearActiveItem();
+                state.isUsingShield = false;
+                state.shieldPredictTicks = 0;
+                state.shieldHoldTicks = 0;
+                state.shieldFlickerTicks = 0;
+                utilsState.blockHoldTicks = 0;
+                state.shieldToggleCooldown = Math.max(state.shieldToggleCooldown, 4);
             }
             
 
@@ -1121,7 +1130,7 @@ public class BotCombat {
                     state.critFallTicks++;
                     if (state.critFallTicks >= 1) {
                         bot.fallDistance = Math.max(1.0f, bot.fallDistance);
-                        attack(bot, target);
+                        attack(bot, target, server);
                         state.critFallTicks = 0;
                         int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
                         state.attackCooldown = cooldown;
@@ -1479,8 +1488,12 @@ public class BotCombat {
     private static final java.util.Random random = new java.util.Random();
     
     
-    private static void attack(ServerPlayerEntity bot, Entity target) {
+    private static void attack(ServerPlayerEntity bot, Entity target, net.minecraft.server.MinecraftServer server) {
         BotSettings settings = BotSettings.get();
+        if (bot.isBlocking()) {
+            stopUsingShield(bot, server);
+            bot.clearActiveItem();
+        }
         
 
         if (random.nextInt(100) < settings.getMissChance()) {
@@ -1497,7 +1510,11 @@ public class BotCombat {
     
     private static void attackWithCarpet(ServerPlayerEntity bot, Entity target, net.minecraft.server.MinecraftServer server) {
         BotSettings settings = BotSettings.get();
-        
+        if (bot.isBlocking()) {
+            stopUsingShield(bot, server);
+            bot.clearActiveItem();
+        }
+
         var utilsState = BotUtils.getState(bot.getName().getString());
         if (!BotUtils.canAttack(bot, utilsState)) {
             System.out.println("[COMBAT] " + bot.getName().getString() + " cannot attack - cobweb escape active");
