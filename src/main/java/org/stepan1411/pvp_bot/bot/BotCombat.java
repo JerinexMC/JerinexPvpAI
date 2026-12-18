@@ -1081,6 +1081,10 @@ public class BotCombat {
             org.stepan1411.pvp_bot.bot.BotUtils.unequipShieldFromMainHand(bot);
         }
 
+        if (bot.getCommandTags().contains("botrinex_sneakhit_warmup")) {
+            return;
+        }
+
         if (distance <= meleeRange && state.attackCooldown <= 0) {
             if (state.hitSelectDelayTicks > 0) {
                 return;
