@@ -175,6 +175,24 @@ public class BotUtils {
         return true;
     }
 
+    private static boolean isTouchingCobweb(ServerPlayerEntity player) {
+        if (player == null) return false;
+        net.minecraft.util.math.Box box = player.getBoundingBox();
+        int minX = net.minecraft.util.math.MathHelper.floor(box.minX);
+        int minY = net.minecraft.util.math.MathHelper.floor(box.minY);
+        int minZ = net.minecraft.util.math.MathHelper.floor(box.minZ);
+        int maxX = net.minecraft.util.math.MathHelper.floor(box.maxX);
+        int maxY = net.minecraft.util.math.MathHelper.floor(box.maxY);
+        int maxZ = net.minecraft.util.math.MathHelper.floor(box.maxZ);
+        for (int x = minX; x <= maxX; x++)
+            for (int y = minY; y <= maxY; y++)
+                for (int z = minZ; z <= maxZ; z++)
+                    if (player.getEntityWorld().getBlockState(
+                            new net.minecraft.util.math.BlockPos(x, y, z))
+                            .isOf(net.minecraft.block.Blocks.COBWEB)) return true;
+        return false;
+    }
+
     /** Server-authoritative normal-heal trigger; remote client hunger is not used. */
     public static void tryStartAutomaticHealing(ServerPlayerEntity bot, MinecraftServer server) {
         if (bot == null || !bot.isAlive()) return;
@@ -185,11 +203,18 @@ public class BotUtils {
         var target = BotCombat.getTarget(bot.getName().getString());
         if (!(target instanceof ServerPlayerEntity opponent) || !opponent.isAlive()) return;
 
+        // Only heal when behind on health. A webbed opponent within 8 blocks
+        // is still an active close-range threat, not a safe universal-heal window.
+        double opponentDistance = bot.distanceTo(opponent);
+        if (opponent.getHealth() <= bot.getHealth()) return;
+        if (opponentDistance <= 8.0 && isTouchingCobweb(opponent)) return;
+
         // At critical health, WCRUN is the preferred real heal (not a bait).
         // Run this on the server first so the older normal-eat trigger cannot
         // steal priority before BotRinex's client tick sees the low-health state.
-        if (bot.getHealth() <= bot.getMaxHealth() * 0.35F
-                && state.windChargeCooldown <= 0 && hasFood(bot)
+        boolean normalHealEligible = bot.getHungerManager().getFoodLevel() <= 6
+            || bot.getHealth() <= bot.getMaxHealth() * 0.25F;
+        if (normalHealEligible && state.windChargeCooldown <= 0 && hasFood(bot)
                 && isSafeForWindChargeRunInWater(bot)) {
             if (startWindChargeHealing(bot, server)) return;
         }
@@ -200,10 +225,11 @@ public class BotUtils {
         boolean opponentEatingFood = opponent.isUsingItem()
             && ((!opponentMain.isEmpty() && opponentMain.getItem().getComponents().get(DataComponentTypes.FOOD) != null)
                 || (!opponentOff.isEmpty() && opponentOff.getItem().getComponents().get(DataComponentTypes.FOOD) != null));
-        double distance = bot.distanceTo(opponent);
+        double distance = opponentDistance;
+        float baitChance = isTouchingCobweb(bot) ? 1.0F : 0.86F;
         if (bot.getHealth() <= 9.0F && distance >= 5.0 && distance <= 15.0
                 && opponentEatingFood && hasGoldenApple(bot.getInventory())
-                && java.util.concurrent.ThreadLocalRandom.current().nextFloat() < 0.85F) {
+                && java.util.concurrent.ThreadLocalRandom.current().nextFloat() < baitChance) {
             startCustomHealing(bot, server, true);
             return;
         }

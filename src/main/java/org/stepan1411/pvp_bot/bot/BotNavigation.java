@@ -426,7 +426,9 @@ public class BotNavigation {
     }
 
     private static float smoothAngle(float current, float desired) {
-        float maxRot = (float) BotSettings.get().getAimSpeed();
+        // Keep the default tracking human-like; configuration may slow it further,
+        // but a stale high legacy value must not cause instant 90-degree snaps.
+        float maxRot = Math.min(18.0f, (float) BotSettings.get().getAimSpeed());
         float delta = wrapDegrees(desired - current);
         if (delta > maxRot) delta = maxRot;
         if (delta < -maxRot) delta = -maxRot;
@@ -434,7 +436,12 @@ public class BotNavigation {
     }
 
     public static void lookAt(ServerPlayerEntity bot, Entity target) {
-        Vec3d targetPos = target.getEyePos();
+        // Aim at the upper chest by default. If BotRinex has identified a head-web,
+        // deliberately lower the aim point to the opponent's feet.
+        boolean headWebbed = bot.getCommandTags().contains("botrinex_target_headwebbed");
+        Vec3d targetPos = headWebbed
+            ? new Vec3d(target.getX(), target.getY() + 0.12, target.getZ())
+            : new Vec3d(target.getX(), target.getY() + Math.max(0.2, target.getHeight() * 0.70), target.getZ());
         Vec3d botPos = bot.getEyePos();
         double dx = targetPos.x - botPos.x;
         double dy = targetPos.y - botPos.y;

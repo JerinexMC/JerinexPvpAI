@@ -29,11 +29,22 @@ public class BotCombat {
         public Entity target = null;
         public String forcedTargetName = null;
         public int attackCooldown = 0;
+        public int backstabCooldownTicks = 0;
+        public boolean backstabAttemptActive = false;
+        public java.util.UUID backstabTargetUuid = null;
+        public boolean backstabAwaitingFirstHit = false;
+        public int sideStabCooldownTicks = 0;
+        public boolean sideStabAttemptActive = false;
+        public java.util.UUID sideStabTargetUuid = null;
+        public boolean sideStabAwaitingFirstHit = false;
+        public int sideStabDirection = 1;
+        public long flankHitTimeAtAttempt = 0L;
         public int firstEncounterDelayTicks = 0;
         public java.util.UUID encounterTargetUuid = null;
         public float encounterTargetLastHealth = -1.0f;
         public float encounterBotLastHealth = -1.0f;
         public boolean encounterHadHit = false;
+        public long lastCombatActivityTick = 0L;
         public boolean critPriorityChosen = false;
         public boolean critPriorityForAttack = false;
         public int bowDrawTicks = 0;
@@ -310,6 +321,14 @@ public class BotCombat {
 
         float currentHealth = bot.getHealth();
         if (currentHealth < state.lastHealth) {
+            if (state.backstabAwaitingFirstHit) {
+                state.backstabAwaitingFirstHit = false;
+                state.backstabAttemptActive = false;
+            }
+            if (state.sideStabAwaitingFirstHit) {
+                state.sideStabAwaitingFirstHit = false;
+                state.sideStabAttemptActive = false;
+            }
             Entity attacker = bot.getAttacker();
             if (attacker != null && attacker != bot && attacker instanceof LivingEntity) {
                 state.lastAttacker = attacker;
@@ -329,6 +348,12 @@ public class BotCombat {
         if (state.attackCooldown > 0) {
             state.attackCooldown--;
         }
+        if (state.backstabCooldownTicks > 0) {
+            state.backstabCooldownTicks--;
+        }
+        if (state.sideStabCooldownTicks > 0) {
+            state.sideStabCooldownTicks--;
+        }
         if (state.hitSelectDelayTicks > 0) {
             state.hitSelectDelayTicks--;
         }
@@ -345,7 +370,19 @@ public class BotCombat {
 
         Entity target = findTarget(bot, state, settings, server);
         state.target = target;
-        long encounterTick = bot.getWorld().getTime();
+        if (target instanceof PlayerEntity targetPlayer) {
+            boolean ourConfirmedHit = state.lastHitOpponent != null
+                && state.lastHitOpponent.getUuid().equals(targetPlayer.getUuid())
+                && state.lastHitOpponentTime > state.flankHitTimeAtAttempt;
+            if (ourConfirmedHit) {
+                state.backstabAwaitingFirstHit = false;
+                state.sideStabAwaitingFirstHit = false;
+            }
+        } else {
+            state.backstabAwaitingFirstHit = false;
+            state.sideStabAwaitingFirstHit = false;
+        }
+        long encounterTick = bot.getEntityWorld().getTime();
         if (target == null) {
             state.encounterTargetUuid = null;
             state.encounterTargetLastHealth = -1.0f;
@@ -548,7 +585,7 @@ public class BotCombat {
 
         boolean shouldLookAt = !utilsState.isThrowingPotion;
         
-        if (shouldLookAt) {
+        if (shouldLookAt && bot.canSee(target)) {
             BotNavigation.lookAt(bot, target);
         }
         
@@ -941,6 +978,84 @@ public class BotCombat {
     }
     
     
+    private static boolean tryBackstabPositioning(ServerPlayerEntity bot, Entity target, CombatState state, BotSettings settings) {
+        if (!bot.getCommandTags().contains("botrinex_backstab")
+                || !(target instanceof PlayerEntity opponent) || !opponent.isAlive()) {
+            state.backstabAttemptActive = false;
+            state.backstabAwaitingFirstHit = false;
+            state.backstabTargetUuid = null;
+            return false;
+        }
+        if (!opponent.getUuid().equals(state.backstabTargetUuid)) {
+            state.backstabTargetUuid = opponent.getUuid();
+            state.backstabAttemptActive = false;
+            state.backstabAwaitingFirstHit = false;
+        }
+        if (!state.backstabAttemptActive) {
+            if (state.backstabCooldownTicks > 0) return false;
+            state.backstabCooldownTicks = 200 + random.nextInt(101);
+            state.backstabAttemptActive = true;
+            state.backstabAwaitingFirstHit = true;
+            state.flankHitTimeAtAttempt = state.lastHitOpponentTime;
+        }
+        Vec3d facing = opponent.getRotationVec(1.0f);
+        Vec3d flatFacing = new Vec3d(facing.x, 0.0, facing.z);
+        if (flatFacing.lengthSquared() < 1.0E-6) return true;
+        flatFacing = flatFacing.normalize();
+        Vec3d fromTargetToBot = new Vec3d(bot.getX() - opponent.getX(), 0.0, bot.getZ() - opponent.getZ());
+        if (fromTargetToBot.lengthSquared() < 1.0E-6) return true;
+        double behindDot = flatFacing.dotProduct(fromTargetToBot.normalize());
+        if (behindDot <= -0.62) {
+            state.backstabAttemptActive = false;
+            return false;
+        }
+        Vec3d backPosition = new Vec3d(opponent.getX() - flatFacing.x * 1.15,
+            bot.getY(), opponent.getZ() - flatFacing.z * 1.15);
+        BotNavigation.moveTowardPosition(bot, backPosition, settings.getMoveSpeed());
+        BotNavigation.lookAt(bot, opponent);
+        return true;
+    }
+
+    private static boolean trySideStabPositioning(ServerPlayerEntity bot, Entity target, CombatState state, BotSettings settings) {
+        if (!bot.getCommandTags().contains("botrinex_sidestab")
+                || !(target instanceof PlayerEntity opponent) || !opponent.isAlive()) {
+            state.sideStabAttemptActive = false;
+            state.sideStabAwaitingFirstHit = false;
+            state.sideStabTargetUuid = null;
+            return false;
+        }
+        if (!opponent.getUuid().equals(state.sideStabTargetUuid)) {
+            state.sideStabTargetUuid = opponent.getUuid();
+            state.sideStabAttemptActive = false;
+            state.sideStabAwaitingFirstHit = false;
+        }
+        if (!state.sideStabAttemptActive) {
+            if (state.sideStabCooldownTicks > 0) return false;
+            state.sideStabCooldownTicks = 160 + random.nextInt(241);
+            state.sideStabDirection = random.nextBoolean() ? 1 : -1;
+            state.sideStabAttemptActive = true;
+            state.sideStabAwaitingFirstHit = true;
+            state.flankHitTimeAtAttempt = state.lastHitOpponentTime;
+        }
+        Vec3d facing = opponent.getRotationVec(1.0f);
+        Vec3d flatFacing = new Vec3d(facing.x, 0.0, facing.z);
+        if (flatFacing.lengthSquared() < 1.0E-6) return true;
+        flatFacing = flatFacing.normalize();
+        Vec3d side = new Vec3d(-flatFacing.z, 0.0, flatFacing.x).multiply(state.sideStabDirection);
+        Vec3d fromTargetToBot = new Vec3d(bot.getX() - opponent.getX(), 0.0, bot.getZ() - opponent.getZ());
+        if (fromTargetToBot.lengthSquared() < 1.0E-6) return true;
+        double sideDot = side.dotProduct(fromTargetToBot.normalize());
+        if (sideDot >= 0.62) {
+            state.sideStabAttemptActive = false;
+            return false;
+        }
+        Vec3d sidePosition = new Vec3d(opponent.getX() + side.x * 1.15,
+            bot.getY(), opponent.getZ() + side.z * 1.15);
+        BotNavigation.moveTowardPosition(bot, sidePosition, settings.getMoveSpeed());
+        BotNavigation.lookAt(bot, opponent);
+        return true;
+    }
+
     private static void handleMeleeCombat(ServerPlayerEntity bot, Entity target, CombatState state, double distance, BotSettings settings, net.minecraft.server.MinecraftServer server) {
         var utilsState = BotUtils.getState(bot.getName().getString());
         
@@ -959,7 +1074,10 @@ public class BotCombat {
             System.out.println("[COMBAT] " + bot.getName().getString() + " is eating, skipping combat");
             return;
         }
-        
+
+        if (tryBackstabPositioning(bot, target, state, settings)
+            || trySideStabPositioning(bot, target, state, settings)) return;
+
         var inventory = bot.getInventory();
 
         // Start a quick 1-3 tick reaction as soon as a player raises their shield.
@@ -1020,9 +1138,18 @@ public class BotCombat {
 
         // Automatic cobweb placement is disabled; the separate /bot cobweb command is untouched.
 
-        if (distance > meleeRange) {
-            // Use the combat steering path so the bot closes distance while
-            // actively circling instead of running in a predictable straight line.
+        if (touchingCobweb(target)) {
+            // Keep a deliberate gap from a trapped opponent instead of walking
+            // into the web. Still close the gap if the target gets too far away.
+            if (distance < 2.35) {
+                BotNavigation.moveAway(bot, target, settings.getMoveSpeed());
+            } else if (distance > 3.0) {
+                BotNavigation.moveToward(bot, target, settings.getMoveSpeed());
+            } else {
+                bot.forwardSpeed = 0.0f;
+                bot.sidewaysSpeed = 0.0f;
+            }
+        } else if (distance > meleeRange) {
             BotNavigation.moveTowardCombat(
                 bot,
                 new Vec3d(target.getX(), target.getY(), target.getZ()),
@@ -1036,80 +1163,20 @@ public class BotCombat {
         }
         
 
-        // === ENEMY ATTACK PREDICTION ===
-        if (target instanceof ServerPlayerEntity enemy) {
-            state.enemyCooldown--;
-            if (state.enemyCooldown < 0) state.enemyCooldown = 0;
-            double enemyDist = bot.distanceTo(enemy);
-            boolean enemyClosing = enemyDist < state.lastEnemyDist;
-            state.lastEnemyDist = enemyDist;
-            boolean enemySprinting = enemy.isSprinting();
-            boolean inMelee = distance <= meleeRange + 1;
-
-            // Enemy sprinting toward + in range + distance decreasing = about to attack
-            if (inMelee && enemySprinting && enemyClosing && state.enemyCooldown <= 0) {
-                state.shieldPredictTicks = settings.getShieldRaiseTicks();
-                state.shieldHoldTicks = Math.max(6, settings.getShieldRaiseTicks() / 2);
-                state.enemyCooldown = 15 + random.nextInt(10);
-            }
-        }
-        if (state.shieldPredictTicks > 0) state.shieldPredictTicks--;
-        if (state.shieldFlickerTicks > 0) state.shieldFlickerTicks--;
-        if (state.shieldHoldTicks > 0) state.shieldHoldTicks--;
-
+        // PvPBot auto-shield is intentionally disabled. Clear any stale blocking state.
         float healthPercent = bot.getHealth() / bot.getMaxHealth();
         boolean lowHealth = healthPercent < settings.getShieldHealthThreshold();
-        boolean willAttack = distance <= meleeRange && state.attackCooldown == 1;
-
-        // Combat shield management (predicts attacks, equips shield)
-        boolean isEating = utilsState.isEating;
-        boolean holdShield = false;
-        if (state.shieldPredictTicks > 0 || state.shieldHoldTicks > 0) {
-            holdShield = true;
-        } else if (!willAttack && lowHealth) {
-            holdShield = true;
-        } else if (!willAttack && healthPercent < 0.8f && random.nextFloat() < 0.004f && state.shieldToggleCooldown <= 0) {
-            holdShield = true;
-            state.shieldFlickerTicks = 3 + random.nextInt(3);
-        }
-        if (state.shieldFlickerTicks > 0) holdShield = true;
-
-        // Equip shield: main hand (slot 1) when totemPriority, else offhand
-        boolean hasShieldInOffhand = bot.getOffHandStack().getItem() == Items.SHIELD;
-        if (holdShield && !hasShieldInOffhand && !isEating) {
-            if (org.stepan1411.pvp_bot.bot.BotUtils.shouldUseMainHandShield(bot)) {
-                org.stepan1411.pvp_bot.bot.BotUtils.equipShieldToMainHand(bot);
-            } else {
-                int shieldSlot = findShield(inventory);
-                if (shieldSlot >= 0) {
-                    ItemStack shield = inventory.getStack(shieldSlot);
-                    inventory.setStack(40, shield);
-                    inventory.setStack(shieldSlot, ItemStack.EMPTY);
-                }
-            }
+        state.shieldPredictTicks = 0;
+        state.shieldFlickerTicks = 0;
+        state.shieldHoldTicks = 0;
+        if (state.isUsingShield) {
+            stopUsingShield(bot, server);
+            state.isUsingShield = false;
+            state.shieldToggleCooldown = 5;
         }
 
-        // Toggle shield (only when autoShield is NOT active to avoid double-toggling)
-        boolean autoShieldActive = settings.isAutoShieldEnabled() && utilsState.isBlocking;
-        if (!autoShieldActive) {
-            if (holdShield && !state.isUsingShield && state.shieldToggleCooldown <= 0) {
-                if (!isEating) {
-                    startUsingShield(bot, server);
-                    state.isUsingShield = true;
-                }
-            } else if (!holdShield && state.isUsingShield && state.shieldToggleCooldown <= 0) {
-                stopUsingShield(bot, server);
-                state.isUsingShield = false;
-                state.shieldToggleCooldown = 5;
-            }
-        }
-
-        // Restore main hand when not holding shield and totemPriority
-        if (!holdShield && org.stepan1411.pvp_bot.bot.BotUtils.shouldUseMainHandShield(bot) && !isEating && !autoShieldActive) {
-            org.stepan1411.pvp_bot.bot.BotUtils.unequipShieldFromMainHand(bot);
-        }
-
-        if (distance <= meleeRange && state.attackCooldown <= 0) {
+        if (distance <= Math.min(meleeRange, 3.0) && state.attackCooldown <= 0) {
+            if (!bot.canSee(target)) return;
             if (state.firstEncounterDelayTicks > 0) return;
             if (state.hitSelectDelayTicks > 0) {
                 return;
@@ -1118,7 +1185,7 @@ public class BotCombat {
                 return;
             }
 
-            if (bot.getAttackCooldownProgress(0.5f) < 1.0f) {
+            if (bot.getAttackCooldownProgress(0.5f) <= 0.9f) {
                 return;
             }
             
@@ -1142,66 +1209,33 @@ public class BotCombat {
             }
             
 
-            if (!state.critPriorityChosen) {
-                state.critPriorityForAttack = settings.isCriticalsEnabled()
-                    && settings.isPrioritizeCritEnabled()
-                    && random.nextInt(100) < settings.getPrioritizeCritChance();
-                state.critPriorityChosen = true;
-            }
-            if (state.critPriorityForAttack && !bot.isTouchingWater() && !bot.isSubmergedInWater()) {
-                if (bot.isOnGround()) {
-                    bot.jump();
-                    state.critFallTicks = 0;
-                    return;
-                } else if (bot.getVelocity().y < 0) {
-                    // Keep sprint until the final critical window. Release it only
-                    // on the descending tick immediately before the configured hit.
-                    int requiredFallTicks = settings.getCriticalFallTicks();
-                    if (settings.isPCritEnabled()
-                        && distance <= 3.3
-                        && state.critFallTicks + 2 >= requiredFallTicks) {
-                        bot.setSprinting(false);
-                    }
+            boolean botRinexCriticalMode = bot.getCommandTags().contains("botrinex_critical_mode");
+            if (botRinexCriticalMode && !bot.isTouchingWater() && !bot.isSubmergedInWater()) {
+                // BotRinex owns the jump/landing chain. PvPBot only permits the attack while descending.
+                if (bot.getVelocity().y < 0) {
+                    bot.setSprinting(false);
                     state.critFallTicks++;
-                    if (state.critFallTicks >= requiredFallTicks) {
-                        if (settings.isPCritEnabled() && distance <= 3.3) bot.setSprinting(false);
-                        bot.fallDistance = 1.0f;
+                    if (state.critFallTicks >= 1) {
+                        bot.fallDistance = Math.max(1.0f, bot.fallDistance);
                         attack(bot, target);
                         state.critFallTicks = 0;
-                        state.critPriorityChosen = false;
-                        state.critPriorityForAttack = false;
                         int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
                         state.attackCooldown = cooldown;
                     }
+                } else {
+                    state.critFallTicks = 0;
                 }
             } else {
+                // No BotRinex Critical Mode tag: use ordinary attacks, never auto-jump for crits.
+                state.critFallTicks = 0;
                 attackWithCarpet(bot, target, server);
-                state.critPriorityChosen = false;
-                state.critPriorityForAttack = false;
-                
                 int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
                 state.attackCooldown = cooldown;
             }
-        } else {
-
-            int currentSlot = org.stepan1411.pvp_bot.utils.InventoryHelper.getSelectedSlot(inventory);
-            ItemStack currentItem = inventory.getStack(currentSlot);
-            double currentScore = getMeleeScore(currentItem.getItem(), settings.isPreferSword());
-            
-            int weaponSlot = findMeleeWeapon(inventory);
-            if (weaponSlot >= 0 && weaponSlot < 9) {
-
-                ItemStack newWeapon = inventory.getStack(weaponSlot);
-                double newScore = getMeleeScore(newWeapon.getItem(), settings.isPreferSword());
-                
-                if (newScore > currentScore || currentScore == 0) {
-                    org.stepan1411.pvp_bot.utils.InventoryHelper.setSelectedSlot(inventory, weaponSlot);
-                }
-            }
         }
     }
-    
-    
+
+
     private static void handleRangedCombat(ServerPlayerEntity bot, Entity target, CombatState state, double distance, BotSettings settings, net.minecraft.server.MinecraftServer server) {
 
 
@@ -1621,21 +1655,8 @@ public class BotCombat {
     
     
     private static void lookAtTarget(ServerPlayerEntity bot, Entity target) {
-        Vec3d targetPos = target.getEyePos();
-        Vec3d botPos = bot.getEyePos();
-        
-        double dx = targetPos.x - botPos.x;
-        double dy = targetPos.y - botPos.y;
-        double dz = targetPos.z - botPos.z;
-        
-        double horizontalDist = Math.sqrt(dx * dx + dz * dz);
-        
-        float yaw = (float) (MathHelper.atan2(dz, dx) * (180.0 / Math.PI)) - 90.0f;
-        float pitch = (float) -(MathHelper.atan2(dy, horizontalDist) * (180.0 / Math.PI));
-        
-        bot.setYaw(yaw);
-        bot.setPitch(pitch);
-        bot.setHeadYaw(yaw);
+        // Shared smooth upper-chest aim; BotNavigation lowers the aim point for head-webs.
+        BotNavigation.lookAt(bot, target);
     }
     
     
@@ -1959,7 +1980,7 @@ public class BotCombat {
         state.lastHitOpponentTime = System.currentTimeMillis();
     }
 
-    private static boolean touchingCobweb(ServerPlayerEntity bot) {
+    private static boolean touchingCobweb(Entity bot) {
         Box box = bot.getBoundingBox();
         int minX = MathHelper.floor(box.minX);
         int minY = MathHelper.floor(box.minY);
