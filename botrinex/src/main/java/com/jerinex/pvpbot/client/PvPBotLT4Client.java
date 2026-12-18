@@ -1729,28 +1729,31 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean oppTouchingCobweb
     ) {
 
+        // Food movement owns this tick so combat strafes cannot cancel eating.
+        if (foodRetreatJumpCooldownTicks > 0) foodRetreatJumpCooldownTicks--;
         if (isHoldingFood(bot) || isBotEatingOrHealing(bot)) {
             if (opponent != null && opponent.isAlive()) {
                 sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(1.0F)));
-                if ((clientTicks % 3) == 0) applyMoveCommand(client, "move backward", false);
-                else stopBotMove(client);
+                boolean closeWeaponPressure = bot.distanceTo(opponent) <= 5.0
+                    && (isWeaponItem(opponent.getMainHandItem()) || isWeaponItem(opponent.getOffhandItem()));
+                boolean jumpRetreat = bot.isUsingItem() && isHoldingFood(bot) && closeWeaponPressure
+                    && (client.level == null || !isEntityTouchingAnyCobweb(client.level, bot));
+                if (jumpRetreat) {
+                    exitCriticalMode(client);
+                    strafeTicksRemaining = 0;
+                    strafeSideDir = null;
+                    applyMoveCommand(client, "move backward", false);
+                    if (bot.onGround() && foodRetreatJumpCooldownTicks <= 0) {
+                        sendCommand(client, "player " + botName + " jump once");
+                        foodRetreatJumpCooldownTicks = 3;
+                    }
+                } else if ((clientTicks % 3) == 0) {
+                    applyMoveCommand(client, "move backward", false);
+                } else {
+                    stopBotMove(client);
+                }
             } else {
                 stopBotMove(client);
-        // While actually consuming food under close weapon pressure, retreat slowly and
-        // keep jumping on grounded ticks. This branch owns movement until eating ends.
-        if (foodRetreatJumpCooldownTicks > 0) foodRetreatJumpCooldownTicks--;
-        boolean closeWeaponPressure = opponent != null && opponent.isAlive()
-            && bot.distanceTo(opponent) <= 5.0
-            && (isWeaponItem(opponent.getMainHandItem()) || isWeaponItem(opponent.getOffhandItem()));
-        if (bot.isUsingItem() && isHoldingFood(bot) && closeWeaponPressure
-            && (client.level == null || !isEntityTouchingAnyCobweb(client.level, bot))) {
-            exitCriticalMode(client);
-            strafeTicksRemaining = 0;
-            strafeSideDir = null;
-            applyMoveCommand(client, "move backward", false);
-            if (bot.onGround() && foodRetreatJumpCooldownTicks <= 0) {
-                sendCommand(client, "player " + botName + " jump once");
-                foodRetreatJumpCooldownTicks = 3;
             }
             return;
         }
