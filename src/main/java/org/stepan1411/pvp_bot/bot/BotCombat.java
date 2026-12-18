@@ -1583,7 +1583,7 @@ public class BotCombat {
     private static void stopUsingShield(ServerPlayerEntity bot, net.minecraft.server.MinecraftServer server) {
         try {
             server.getCommandManager().getDispatcher().execute(
-                "player " + bot.getName().getString() + " stop", 
+                "player " + bot.getName().getString() + " use",
                 server.getCommandSource()
             );
         } catch (Exception e) {
