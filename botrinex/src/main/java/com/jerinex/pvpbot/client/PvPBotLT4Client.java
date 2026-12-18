@@ -1290,17 +1290,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (botTouchingCobweb) exitCriticalMode(client);
             if (!isSpecialActionLocked()) tickQueuedCritJump(client, bot);
             tickCritOpening(client, bot, opponent);
-            if (criticalModeActive) {
-                Player critHitOpponent = detectBotHitOpponent(client, bot, opponent, botTouchingCobweb);
-                if (critHitOpponent != null) {
-                    lockedOpponentUuid = critHitOpponent.getUUID();
-                    onBotHitOpponent(client, bot, critHitOpponent, botTouchingCobweb);
-                }
-                boolean critOpponentWebbed = opponent != null && opponent.isAlive()
-                    && isEntityTouchingAnyCobweb(client.level, opponent);
-                arbitrateMovementForTick(client, bot, opponent, critOpponentWebbed);
-                return;
-            }
             boolean mainHandFoodNow = isMainHandFood(bot);
             if (mainHandFoodNow) {
                 mainHandFoodHoldTicks = Math.min(2, mainHandFoodHoldTicks + 1);
@@ -1644,11 +1633,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             postHitBackStep = 0;
             windChargeStrafeTicks = 0;
             windChargeStrafeDir = null;
-            if (opponent != null && opponent.isAlive() && bot.distanceTo(opponent) > 1.6) {
-                applyMoveCommand(client, "move forward", false);
-            } else {
-                stopBotMove(client);
-            }
+            // Critical Mode keeps combo strafing disabled, but must not force a fast forward chase.
+            stopBotMove(client);
             return;
         }
 
@@ -1696,9 +1682,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             webCombatSideDir = "move left";
         }
 
-        if (shouldUseStraightPursuit(bot, opponent)) {
+        if (shouldUseStraightPursuit(bot, opponent) && strafeTicksRemaining <= 0 && windChargeStrafeTicks <= 0) {
             clearLateralMovementForPursuit();
-            applyMoveCommand(client, "move forward", false);
+            applyMoveCommand(client, null, false);
             return;
         }
 
@@ -1708,7 +1694,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         // Aggro mode is opponent-only and suppresses all lateral movement.
-        if (opponent != null && opponent.isAlive() && shouldAggroOpponent(bot, opponent)) {
+        if (opponent != null && opponent.isAlive() && shouldAggroOpponent(bot, opponent)
+            && strafeTicksRemaining <= 0 && windChargeStrafeTicks <= 0) {
             double aggroDistance = bot.distanceTo(opponent);
             strafeTicksRemaining = 0; strafeSideDir = null;
             windChargeStrafeTicks = 0; windChargeStrafeDir = null;
@@ -2340,7 +2327,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (oppTouchingCobweb) { stopAggroMovement(client); return; }
         if (shouldAggroOpponent(bot, opponent) && bot.distanceTo(opponent) >= 4.0) {
             aggroActiveTicks = Math.max(aggroActiveTicks, 2);
-            aggroSideMoveDir = "move forward";
+            aggroSideMoveDir = null;
             if (bot.distanceTo(opponent) > 5.0 && bot.onGround() && aggroJumpCooldownTicks <= 0) {
                 sendCommand(client, "player " + botName + " jump once");
                 aggroJumpCooldownTicks = 6;
