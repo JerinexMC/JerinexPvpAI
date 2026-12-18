@@ -124,6 +124,8 @@ public class BotSettings {
         INSTANCE.retreatEnabled = false;
         // Native PvPBot criticals stay disabled; BotRinex uses its own per-bot critical-mode tag.
         INSTANCE.criticalsEnabled = false;
+        INSTANCE.autoShieldEnabled = false;
+        INSTANCE.bhopEnabled = false;
         if (INSTANCE.criticalFallTicks > 3) {
             INSTANCE.criticalFallTicks = 2;
         }
@@ -308,7 +310,7 @@ public class BotSettings {
     public void setAutoTotemEnabled(boolean value) { this.autoTotemEnabled = value; save(); }
     public void setTotemPriority(boolean value) { this.totemPriority = value; save(); }
     public void setAutoEatEnabled(boolean value) { this.autoEatEnabled = value; save(); }
-    public void setAutoShieldEnabled(boolean value) { this.autoShieldEnabled = value; save(); }
+    public void setAutoShieldEnabled(boolean value) { this.autoShieldEnabled = false; save(); }
     public void setAutoMendEnabled(boolean value) { this.autoMendEnabled = value; save(); }
     public void setMendDurabilityThreshold(double value) { 
         this.mendDurabilityThreshold = Math.max(0.1, Math.min(0.9, value)); 
@@ -337,7 +339,7 @@ public class BotSettings {
         this.criticalHealthPercent = Math.max(0.05, Math.min(0.5, value)); 
         save(); 
     }
-    public void setBhopEnabled(boolean value) { this.bhopEnabled = value; save(); }
+    public void setBhopEnabled(boolean value) { this.bhopEnabled = false; save(); }
     public void setIdleWanderEnabled(boolean value) { this.idleWanderEnabled = value; save(); }
     public void setIdleWanderRadius(double value) { 
         this.idleWanderRadius = Math.max(3.0, Math.min(50.0, value)); 
