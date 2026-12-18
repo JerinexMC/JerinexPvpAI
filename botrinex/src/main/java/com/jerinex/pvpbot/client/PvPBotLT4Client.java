@@ -365,6 +365,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean actionPriorityTagActive = false;
     private int actionPriorityTicks = 0;
     private boolean foodRetreatActive = false;
+    private int webKnockbackPositionTicks = 0;
+    private int webKnockbackPositionCooldownTicks = 0;
+    private String webKnockbackPositionDir = null;
+    private UUID webKnockbackPositionTargetUuid = null;
     private boolean manualSpearHoldActive = false;
     private int manualSpearHoldTicks = 0;
     private float manualSpearTargetHealth = -1.0F;
@@ -1331,6 +1335,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (criticalSurpriseAggroCooldownTicks > 0) criticalSurpriseAggroCooldownTicks--;
             if (criticalModeJumpRetryTicks > 0) criticalModeJumpRetryTicks--;
             if (blockClimbCooldownTicks > 0) blockClimbCooldownTicks--;
+            if (webKnockbackPositionCooldownTicks > 0) webKnockbackPositionCooldownTicks--;
 
             tickTimedCobwebs(client);
             tickPendingCobwebPlacement(client, bot);
@@ -1728,6 +1733,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
+        if (tickWebKnockbackPositioning(client, bot, opponent)) return;
+
         // Web combat overrides every ordinary strafe/juke. Approach while strafing left;
         // if both fighters are webbed, choose a side and keep it until the state changes.
         if (oppTouchingCobweb && opponent != null && opponent.isAlive()) {
@@ -1902,6 +1909,83 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Default: no movement command this tick
         applyMoveCommand(client, null, false);
+    }
+
+    private boolean tickWebKnockbackPositioning(Minecraft client, Player bot, Player opponent) {
+        if (client == null || client.level == null || bot == null || opponent == null || !opponent.isAlive()
+            || bot.distanceTo(opponent) > 4.5 || bot.distanceTo(opponent) < 1.8
+            || isEntityTouchingAnyCobweb(client.level, opponent)
+            || isEntityTouchingAnyCobweb(client.level, bot)
+            || isHoldingFood(bot) || isSpecialActionLocked()) {
+            webKnockbackPositionTicks = 0;
+            webKnockbackPositionDir = null;
+            webKnockbackPositionTargetUuid = null;
+            return false;
+        }
+
+        if (webKnockbackPositionTicks > 0) {
+            if (webKnockbackPositionTargetUuid == null
+                || !webKnockbackPositionTargetUuid.equals(opponent.getUUID())) {
+                webKnockbackPositionTicks = 0;
+                webKnockbackPositionDir = null;
+                return false;
+            }
+            webKnockbackPositionTicks--;
+            applyMoveCommand(client, webKnockbackPositionDir, false);
+            if (webKnockbackPositionTicks == 0) {
+                webKnockbackPositionDir = null;
+                webKnockbackPositionTargetUuid = null;
+                stopBotMove(client);
+            }
+            return true;
+        }
+
+        if (webKnockbackPositionCooldownTicks > 0 || RANDOM.nextFloat() >= 0.30F) return false;
+
+        BlockPos opponentFeet = opponent.blockPosition();
+        BlockPos nearestWeb = null;
+        double nearestDistance = Double.MAX_VALUE;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                for (int dy = 0; dy <= 1; dy++) {
+                    BlockPos candidate = opponentFeet.offset(dx, dy, dz);
+                    if (!client.level.getBlockState(candidate).is(Blocks.COBWEB)) continue;
+                    double distance = candidate.distToCenterSqr(opponent.position());
+                    if (distance < nearestDistance) {
+                        nearestDistance = distance;
+                        nearestWeb = candidate;
+                    }
+                }
+            }
+        }
+        if (nearestWeb == null) return false;
+
+        // Only reposition if the bot is on the same side of the opponent as the web.
+        double webX = nearestWeb.getX() + 0.5 - opponent.getX();
+        double webZ = nearestWeb.getZ() + 0.5 - opponent.getZ();
+        double botX = bot.getX() - opponent.getX();
+        double botZ = bot.getZ() - opponent.getZ();
+        if (webX * botX + webZ * botZ <= 0.10) return false;
+
+        // Move laterally toward the opposite side, so the next hit's knockback can send
+        // the opponent toward the nearby cobweb rather than away from it.
+        Vec3 look = bot.getLookAngle();
+        Vec3 right = new Vec3(-look.z, 0.0, look.x);
+        if (right.lengthSqr() < 0.001) return false;
+        right = right.normalize();
+        double desiredX = -webX - botX;
+        double desiredZ = -webZ - botZ;
+        double lateral = desiredX * right.x + desiredZ * right.z;
+        if (Math.abs(lateral) < 0.25) return false;
+
+        webKnockbackPositionDir = lateral > 0.0 ? "move right" : "move left";
+        webKnockbackPositionTicks = randomRange(3, 5);
+        webKnockbackPositionCooldownTicks = randomRange(50, 80);
+        webKnockbackPositionTargetUuid = opponent.getUUID();
+        sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(1.0F)));
+        applyMoveCommand(client, webKnockbackPositionDir, false);
+        return true;
     }
 
     private String randomWasdDir= null;
