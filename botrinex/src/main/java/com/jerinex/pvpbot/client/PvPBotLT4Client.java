@@ -1308,7 +1308,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 tickCobwebCounterWithoutWater(client, bot, opponent, true);
                 tickPendingCounterCob(client, bot, opponent);
                 tickPendingWindCharge(client, bot, true);
-                if (pendingCounterCobTicks > 0 || pendingWindChargeStep > 0) return;
+                if (pendingCounterCobTicks > 0 || pendingWindChargeStep > 0 || pendingCobwebWaterClearTicks > 0) return;
             } else {
                 tickPendingCounterCob(client, bot, opponent);
                 tickPendingWindCharge(client, bot, false);
