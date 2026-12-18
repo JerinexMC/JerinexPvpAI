@@ -1695,15 +1695,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
             spinTicksRemaining = 0; anklesTicksRemaining = 0; anklesMoveDir = null;
             randomWasdTicksRemaining = 0; randomWasdDir = null;
             if (botAlsoWebbed) {
-                sendCommand(client, "player " + botName + " move");
-                sendCommand(client, "player " + botName + " " + webCombatSideDir);
+                applyMoveCommand(client, webCombatSideDir, false);
             } else if (bot.distanceTo(opponent) <= 5.0 && bot.hasLineOfSight(opponent)) {
                 // Keep a small safety gap from a webbed opponent instead of walking into their web.
-                if (bot.distanceTo(opponent) < 1.5) sendCommand(client, "player " + botName + " move backward");
-                else sendCommand(client, "player " + botName + " move");
-                sendCommand(client, "player " + botName + " " + webCombatSideDir);
+                if (bot.distanceTo(opponent) < 1.5) applyMoveCommand(client, "move backward", false);
+                else applyMoveCommand(client, webCombatSideDir, false);
             } else {
-                sendCommand(client, "player " + botName + " move");
+                stopBotMove(client);
             }
             return;
         } else {
