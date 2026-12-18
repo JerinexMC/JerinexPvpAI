@@ -4718,7 +4718,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 exitCriticalMode(client);
                 return;
             }
-            boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
             if (criticalModeWasWebTrigger && opponent.getHealth() <= criticalWebStopHealth) {
                 exitCriticalMode(client);
                 return;
@@ -4754,6 +4753,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         criticalModeActive = true;
         criticalModeTargetUuid = opponent.getUUID();
+        lockedOpponentUuid = opponent.getUUID();
         criticalModeWasWebTrigger = webTrigger;
         criticalWebStopHealth = webTrigger ? randomRange(4, 10) : 0;
         criticalModeHasCrit = false;
