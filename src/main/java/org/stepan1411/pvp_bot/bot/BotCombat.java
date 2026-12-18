@@ -992,18 +992,20 @@ public class BotCombat {
 
         // Automatic cobweb placement is disabled; the separate /bot cobweb command is untouched.
 
+        boolean botRinexManaged = bot.getCommandTags().contains("botrinex_managed");
         if (distance > meleeRange) {
-            // Use the combat steering path so the bot closes distance while
-            // actively circling instead of running in a predictable straight line.
-            BotNavigation.moveTowardCombat(
-                bot,
-                new Vec3d(target.getX(), target.getY(), target.getZ()),
-                settings.getMoveSpeed(),
-                0.0f
-            );
-        } else if (distance < 1.5) {
-            // Stay in the fight at point-blank range; use a lateral correction,
-            // not a backward retreat that gives the opponent free space.
+            // BotRinex owns Carpet movement input for managed bots. Running the
+            // server-side pursuit controller at the same time overrides its strafes.
+            if (!botRinexManaged || !bot.getCommandTags().contains("botrinex_movement_override")) {
+                BotNavigation.moveTowardCombat(
+                    bot,
+                    new Vec3d(target.getX(), target.getY(), target.getZ()),
+                    settings.getMoveSpeed(),
+                    0.0f
+                );
+            }
+        } else if (distance < 1.5 && (!botRinexManaged || !bot.getCommandTags().contains("botrinex_movement_override"))) {
+            // Legacy PvPBot-only bots retain their original point-blank correction.
             bot.sidewaysSpeed = 0.35f * state.strafeDir;
         }
         
@@ -1085,12 +1087,21 @@ public class BotCombat {
             if (state.hitSelectDelayTicks > 0) {
                 return;
             }
-            if (bot.isBlocking() && (state.shieldPredictTicks > 0 || state.shieldHoldTicks > 0 || utilsState.blockHoldTicks > 0)) {
+            if (bot.getAttackCooldownProgress(0.5f) < 1.0f) {
                 return;
             }
 
-            if (bot.getAttackCooldownProgress(0.5f) < 1.0f) {
-                return;
+            // A charged attack always gets a real attack window: release the shield first.
+            // Do not issue an attack while the fake player is still holding block.
+            if (bot.isBlocking()) {
+                stopUsingShield(bot, server);
+                bot.clearActiveItem();
+                state.isUsingShield = false;
+                state.shieldPredictTicks = 0;
+                state.shieldHoldTicks = 0;
+                state.shieldFlickerTicks = 0;
+                utilsState.blockHoldTicks = 0;
+                state.shieldToggleCooldown = Math.max(state.shieldToggleCooldown, 4);
             }
             
 
@@ -1121,7 +1132,7 @@ public class BotCombat {
                     state.critFallTicks++;
                     if (state.critFallTicks >= 1) {
                         bot.fallDistance = Math.max(1.0f, bot.fallDistance);
-                        attack(bot, target);
+                        attack(bot, target, server);
                         state.critFallTicks = 0;
                         int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
                         state.attackCooldown = cooldown;
@@ -1479,8 +1490,12 @@ public class BotCombat {
     private static final java.util.Random random = new java.util.Random();
     
     
-    private static void attack(ServerPlayerEntity bot, Entity target) {
+    private static void attack(ServerPlayerEntity bot, Entity target, net.minecraft.server.MinecraftServer server) {
         BotSettings settings = BotSettings.get();
+        if (bot.isBlocking()) {
+            stopUsingShield(bot, server);
+            bot.clearActiveItem();
+        }
         
 
         if (random.nextInt(100) < settings.getMissChance()) {
@@ -1497,7 +1512,11 @@ public class BotCombat {
     
     private static void attackWithCarpet(ServerPlayerEntity bot, Entity target, net.minecraft.server.MinecraftServer server) {
         BotSettings settings = BotSettings.get();
-        
+        if (bot.isBlocking()) {
+            stopUsingShield(bot, server);
+            bot.clearActiveItem();
+        }
+
         var utilsState = BotUtils.getState(bot.getName().getString());
         if (!BotUtils.canAttack(bot, utilsState)) {
             System.out.println("[COMBAT] " + bot.getName().getString() + " cannot attack - cobweb escape active");
@@ -1564,7 +1583,7 @@ public class BotCombat {
     private static void stopUsingShield(ServerPlayerEntity bot, net.minecraft.server.MinecraftServer server) {
         try {
             server.getCommandManager().getDispatcher().execute(
-                "player " + bot.getName().getString() + " stop", 
+                "player " + bot.getName().getString() + " use",
                 server.getCommandSource()
             );
         } catch (Exception e) {
@@ -2069,10 +2088,33 @@ public class BotCombat {
             world.setBlockState(placePos, Blocks.WATER.getDefaultState(), 3);
             world.playSound(null, placePos, SoundEvents.ITEM_BUCKET_EMPTY, SoundCategory.BLOCKS, 1.0f, 1.0f);
             state.cobwebWaterPos = placePos.toImmutable();
-            state.cobwebWaterRemoveTicks = 20;
+            // One nearby web: clear water after 10 ticks. Multiple nearby webs get
+            // a short 20-tick window so the bot can escape a denser web trap.
+            state.cobwebWaterRemoveTicks = getCobwebWaterRemoveTicks(bot);
             state.cobwebWaterCooldown = 100;
         }
         state.cobwebWaterDelay = -1;
+    }
+
+    private static int getCobwebWaterRemoveTicks(ServerPlayerEntity bot) {
+        BlockPos center = bot.getBlockPos();
+        int cobwebsWithinTwo = 0;
+        int cobwebsWithinThree = 0;
+        for (int x = -3; x <= 3; x++) {
+            for (int y = -3; y <= 3; y++) {
+                for (int z = -3; z <= 3; z++) {
+                    int distanceSquared = x * x + y * y + z * z;
+                    if (distanceSquared > 9) continue;
+                    BlockPos pos = center.add(x, y, z);
+                    if (!bot.getEntityWorld().getBlockState(pos).isOf(Blocks.COBWEB)) continue;
+                    cobwebsWithinThree++;
+                    if (distanceSquared <= 4) cobwebsWithinTwo++;
+                    if (cobwebsWithinThree >= 2) return 26; // 1.3 seconds at 20 TPS
+                }
+            }
+        }
+        // One nearby cobweb: remove the water after 10 ticks (0.5 seconds).
+        return cobwebsWithinTwo == 1 ? 10 : 10;
     }
 
     private static int getCobwebWaterDelay(ServerPlayerEntity bot, CombatState state) {
@@ -2103,8 +2145,7 @@ public class BotCombat {
                     if (!world.getBlockState(web).isOf(Blocks.COBWEB)) continue;
                     BlockPos[] candidates = {
                         web.up(), web.north(), web.south(), web.east(), web.west(),
-                        web.up().north(), web.up().south(), web.up().east(), web.up().west(),
-                        bot.getBlockPos().up()
+                        web.up().north(), web.up().south(), web.up().east(), web.up().west()
                     };
                     for (BlockPos candidate : candidates) {
                         if (world.getBlockState(candidate).isAir()) return candidate.toImmutable();
