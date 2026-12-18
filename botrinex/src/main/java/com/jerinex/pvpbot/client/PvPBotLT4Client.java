@@ -1577,7 +1577,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 && (oppTouchingCobweb || isHoldingFood(opponent) || isOpponentRunningAway(opponent, bot))) {
                 if (botForcedShieldActive || bot.isBlocking()) {
                     stopBotForcedShield(client);
-                    sendCommand(client, "player " + botName + " stop");
+                    sendCommand(client, "player " + botName + " use");
                 }
             } else {
                 handleBotShieldingLogic(client, bot, opponent, botTookDamage);
@@ -3735,7 +3735,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 || isHoldingFood(opponent) || isOpponentRunningAway(opponent, bot))) {
             if (botForcedShieldActive || bot.isBlocking()) {
                 stopBotForcedShield(client);
-                sendCommand(client, "player " + botName + " stop");
+                sendCommand(client, "player " + botName + " use");
             }
             return;
         }
