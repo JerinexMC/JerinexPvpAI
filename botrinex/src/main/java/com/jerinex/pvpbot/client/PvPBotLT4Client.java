@@ -4827,7 +4827,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         strafeTicksRemaining = 0;
         strafeSideDir = null;
         postHitBackStep = 0;
-        sendCommand(client, "player " + botName + " stop");
+        stopBotMove(client);
         sendCommand(client, "tag " + botName + " add botrinex_critical_mode");
         sendCommand(client, "player " + botName + " jump once");
     }
@@ -5082,11 +5082,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         preGapActiveTicks--;
         if (webGappleRetreatTicks > 0) {
             webGappleRetreatTicks--;
-            if (webGappleRetreatTicks % 3 == 0) {
-                applyMoveCommand(client, "move backward", false);
-            } else {
-                applyMoveCommand(client, null, false);
-            }
+            applyMoveCommand(client, "move backward", false);
         }
         if (preGapActiveTicks == 0) {
             webGappleRetreatTicks = 0;
