@@ -61,6 +61,11 @@ public final class GuiRinexTelemetry {
     private static String lastUsedItem = "none";
     private static String lastAim = "none";
     private static double lastHitRange = -1.0;
+    private static double lastOpponentHitRange = -1.0;
+    private static String previousMainItem = "";
+    private static int previousMainCount = -1;
+    private static String previousOffItem = "";
+    private static int previousOffCount = -1;
     private static int placementsThisSecond;
     private static int blocksPerSecond;
     private static int bpsWindowTicks;
@@ -183,8 +188,29 @@ public final class GuiRinexTelemetry {
 
             if (previousHealth >= 0 && player.getHealth() < previousHealth) {
                 lastEvent = "TOOK_DAMAGE";
+                if (opponent != null) {
+                    lastOpponentHitType = classifyHit(opponent);
+                    lastOpponentHitRange = player.distanceTo(opponent);
+                } else {
+                    lastOpponentHitType = "unknown_attacker";
+                    lastOpponentHitRange = -1.0;
+                }
             }
             previousHealth = player.getHealth();
+
+            ItemStack mainNow = player.getMainHandItem();
+            ItemStack offNow = player.getOffhandItem();
+            String mainName = itemName(mainNow), offName = itemName(offNow);
+            if (previousMainItem.equals(mainName) && previousMainCount > mainNow.getCount()) {
+                lastUsedItem = mainName;
+                lastEvent = "ITEM_USE:" + mainName;
+            }
+            if (previousOffItem.equals(offName) && previousOffCount > offNow.getCount()) {
+                lastUsedItem = offName;
+                lastEvent = "OFFHAND_USE:" + offName;
+            }
+            previousMainItem = mainName; previousMainCount = mainNow.getCount();
+            previousOffItem = offName; previousOffCount = offNow.getCount();
 
             double x = player.getX(), y = player.getY(), z = player.getZ();
             double dx = hasPreviousPosition ? x - previousX : 0.0;
@@ -330,7 +356,7 @@ public final class GuiRinexTelemetry {
             String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
             activeFile = dir.resolve("guirinex-" + stamp + ".csv");
             Files.writeString(activeFile,
-                "tick,time_ms,x,y,z,dx,dy,dz,movement_blocks_per_second,blocks_placed_per_second,keys,hp,hunger,main_hand,offhand,using_item,last_used_item,aim,last_event,my_hit_type,opponent_hit_type,my_hit_range,target_name,target_distance,target_hp,target_main_hand,target_observed_state,bait_likely\n",
+                "tick,time_ms,x,y,z,dx,dy,dz,movement_blocks_per_second,blocks_placed_per_second,keys,hp,hunger,main_hand,offhand,using_item,last_used_item,aim,last_event,my_hit_type,opponent_hit_type,my_hit_range,opponent_hit_range,target_name,target_distance,target_hp,target_main_hand,target_observed_state,bait_likely\n",
                 StandardCharsets.UTF_8);
             recording = true;
         } catch (IOException e) {
