@@ -4991,7 +4991,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         strafeSideDir = RANDOM.nextBoolean() ? "move left" : "move right";
         strafeTicksRemaining = randomRange(8, 14);
         strafeSessionActive = true;
-        strafeSessionHitCount = 0;
+        // This strafe is started by a confirmed hit, so that hit is hit one.
+        strafeSessionHitCount = 1;
         strafeSessionMissTicks = 0;
         applyCombatStrafeMovement(client, findBotEntity(client), targetPlayer, strafeSideDir);
     }
