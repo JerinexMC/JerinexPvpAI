@@ -54,6 +54,12 @@ public final class GuiRinexTelemetry {
     private static boolean previousUsing;
     private static boolean previousShieldUse;
     private static float previousHealth = -1.0F;
+    private static float previousTargetHealth = -1.0F;
+    private static int ticksSinceAttack = 999;
+    private static int ticksSinceJump = 999;
+    private static String previousHealthBand = "unknown";
+    private static String previousTargetWeapon = "unknown";
+    private static String lastAttackContext = "none";
     private static boolean hitThisTick;
     private static String lastEvent = "none";
     private static String lastHitType = "none";
@@ -129,7 +135,14 @@ public final class GuiRinexTelemetry {
             if (target instanceof Player opponent) {
                 lastHitRange = attacker.distanceTo(opponent);
                 lastHitType = classifyHit(attacker);
-                lastEvent = "HIT:" + lastHitType;
+                lastAttackContext = "self_hp=" + oneDecimal(attacker.getHealth())
+                    + "|target_hp=" + oneDecimal(opponent.getHealth())
+                    + "|self_weapon=" + itemName(attacker.getMainHandItem())
+                    + "|target_weapon=" + itemName(opponent.getMainHandItem())
+                    + "|fall=" + oneDecimal(attacker.fallDistance)
+                    + "|vy=" + oneDecimal(attacker.getDeltaMovement().y);
+                ticksSinceAttack = 0;
+                lastEvent = "ATTACK_ATTEMPT:" + lastHitType;
             } else {
                 lastHitType = "entity";
                 lastEvent = "HIT_ENTITY";
@@ -168,7 +181,12 @@ public final class GuiRinexTelemetry {
                 lastEvent = "SWING_OR_MISS";
                 lastHitType = "miss";
             }
-            if (jumpDown && !previousJumpDown) lastEvent = "JUMP";
+            if (jumpDown && !previousJumpDown) {
+                ticksSinceJump = 0;
+                lastEvent = ticksSinceAttack <= 4 ? "UPPERCUT_JUMP_AFTER_ATTACK" : "JUMP";
+            }
+            if (ticksSinceAttack < 999) ticksSinceAttack++;
+            if (ticksSinceJump < 999) ticksSinceJump++;
             previousAttackDown = attackDown;
             previousJumpDown = jumpDown;
 
@@ -197,6 +215,11 @@ public final class GuiRinexTelemetry {
                 }
             }
             previousHealth = player.getHealth();
+            String currentHealthBand = healthBand(player.getHealth());
+            if (!currentHealthBand.equals(previousHealthBand)) {
+                lastEvent = "SELF_HP_BAND:" + currentHealthBand;
+                previousHealthBand = currentHealthBand;
+            }
 
             ItemStack mainNow = player.getMainHandItem();
             ItemStack offNow = player.getOffhandItem();
@@ -211,6 +234,21 @@ public final class GuiRinexTelemetry {
             }
             previousMainItem = mainName; previousMainCount = mainNow.getCount();
             previousOffItem = offName; previousOffCount = offNow.getCount();
+
+            if (opponent != null) {
+                String targetWeapon = weaponClass(opponent.getMainHandItem());
+                if (!targetWeapon.equals(previousTargetWeapon)) {
+                    lastEvent = "OPPONENT_WEAPON_CHANGE:" + targetWeapon;
+                    previousTargetWeapon = targetWeapon;
+                }
+                if (previousTargetHealth >= 0 && opponent.getHealth() < previousTargetHealth) {
+                    lastEvent = "OPPONENT_HP_LOSS";
+                }
+                previousTargetHealth = opponent.getHealth();
+            } else {
+                previousTargetHealth = -1.0F;
+                previousTargetWeapon = "unknown";
+            }
 
             double x = player.getX(), y = player.getY(), z = player.getZ();
             double dx = hasPreviousPosition ? x - previousX : 0.0;
@@ -267,9 +305,34 @@ public final class GuiRinexTelemetry {
     }
 
     private static String classifyHit(Player player) {
-        if (player.fallDistance > 0.0F && !player.onGround() && !player.isInWater()) return "critical_candidate";
+        // Falling + positive fall distance at attack time is a candidate, not server confirmation.
+        if (!player.onGround() && player.fallDistance > 0.0F
+                && player.getDeltaMovement().y < 0.0 && !player.isInWater()
+                && !player.isPassenger() && !player.isFallFlying()) return "falling_crit_candidate";
         if (player.isSprinting()) return "sprint";
         return "normal";
+    }
+
+    private static String healthBand(float health) {
+        if (health <= 2.0F) return "0-2";
+        if (health <= 4.0F) return "2-4";
+        if (health <= 6.0F) return "4-6";
+        if (health <= 8.0F) return "6-8";
+        if (health <= 10.0F) return "8-10";
+        if (health <= 14.0F) return "10-14";
+        if (health <= 18.0F) return "14-18";
+        return "18-20+";
+    }
+
+    private static String weaponClass(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return "empty";
+        String id = stack.getItem().toString().toLowerCase(Locale.ROOT);
+        if (id.contains("axe")) return "axe";
+        if (id.contains("sword")) return "sword";
+        if (id.contains("mace")) return "mace";
+        if (id.contains("trident")) return "trident";
+        if (id.contains("spear")) return "spear";
+        return "other:" + clean(id);
     }
 
     private static String buildRow(Minecraft client, Player player, Player opponent,
@@ -294,6 +357,21 @@ public final class GuiRinexTelemetry {
             || off.has(net.minecraft.core.component.DataComponents.FOOD);
         boolean baitLikely = holdingFood && opponent != null && distance >= 3.0 && distance <= 6.0
             && player.getHealth() >= opponent.getHealth();
+        double verticalVelocity = player.getDeltaMovement().y;
+        boolean falling = !player.onGround() && verticalVelocity < 0.0 && player.fallDistance > 0.0F;
+        boolean rising = !player.onGround() && verticalVelocity > 0.0;
+        String movementPhase = player.onGround() ? "grounded" : falling ? "falling" : rising ? "rising" : "airborne";
+        String targetWeaponClass = opponent == null ? "unknown" : weaponClass(opponent.getMainHandItem());
+        String selfWeaponClass = weaponClass(main);
+        String actionContext = "hp_band=" + healthBand(player.getHealth())
+            + "|self_weapon=" + selfWeaponClass
+            + "|opp_weapon=" + targetWeaponClass
+            + "|opp_blocking=" + (opponent != null && opponent.isBlocking())
+            + "|opp_using=" + (opponent != null && opponent.isUsingItem())
+            + "|falling=" + falling + "|rising=" + rising
+            + "|ticks_since_jump=" + ticksSinceJump
+            + "|ticks_since_attack=" + ticksSinceAttack
+            + "|bait_likely=" + baitLikely;
         return tick + "," + System.currentTimeMillis() + "," + oneDecimal(player.getX()) + ","
             + oneDecimal(player.getY()) + "," + oneDecimal(player.getZ()) + ","
             + oneDecimal(dx) + "," + oneDecimal(dy) + "," + oneDecimal(dz) + ","
@@ -303,21 +381,27 @@ public final class GuiRinexTelemetry {
             + clean(lastUsedItem) + "," + clean(lastAim) + "," + clean(lastEvent) + ","
             + clean(lastHitType) + "," + clean(lastOpponentHitType) + "," + oneDecimal(lastHitRange) + "," + oneDecimal(lastOpponentHitRange) + ","
             + targetName + "," + oneDecimal(distance) + "," + (opponent == null ? -1 : oneDecimal(opponent.getHealth())) + ","
-            + targetItem + "," + clean(targetState) + "," + baitLikely;
+            + targetItem + "," + clean(targetState) + "," + baitLikely + ","
+            + player.onGround() + "," + oneDecimal(verticalVelocity) + "," + oneDecimal(player.fallDistance) + ","
+            + movementPhase + "," + falling + "," + rising + "," + ticksSinceJump + "," + ticksSinceAttack + ","
+            + healthBand(player.getHealth()) + "," + selfWeaponClass + "," + targetWeaponClass + ","
+            + clean(lastAttackContext) + "," + clean(actionContext);
     }
 
     private static void renderHud(GuiGraphics g, Minecraft client) {
         Player p = client.player;
         Player opponent = nearestVisiblePlayer(client, p);
         int x = 8, y = 8, width = 210, line = 11;
-        int rows = 1 + (showCombat ? 3 : 0) + (showMovement ? 2 : 0) + (showTarget ? 3 : 0) + (showItems ? 2 : 0) + (showBps ? 1 : 0);
+        int rows = 1 + (showCombat ? 4 : 0) + (showMovement ? 2 : 0) + (showTarget ? 3 : 0) + (showItems ? 2 : 0) + (showBps ? 1 : 0);
         g.fill(x - 4, y - 4, x + width, y + rows * line + 4, 0x99070712);
         g.drawString(client.font, "GuiRinex " + (recording ? "§cREC" : "§7LIVE"), x, y, 0x55DDFF, false);
         y += line;
         if (showCombat) {
             g.drawString(client.font, "Last: " + lastEvent, x, y, 0xFFFFFF, false); y += line;
             g.drawString(client.font, "My hit: " + lastHitType + "  Opp: " + lastOpponentHitType, x, y, 0xFFFFFF, false); y += line;
-            g.drawString(client.font, "Hit range: " + oneDecimal(lastHitRange), x, y, 0xFFFFFF, false); y += line;
+            g.drawString(client.font, "Hit range: " + oneDecimal(lastHitRange) + "  Type: " + lastHitType, x, y, 0xFFFFFF, false); y += line;
+            g.drawString(client.font, "Fall: " + oneDecimal(p.fallDistance) + " Vy: " + oneDecimal(p.getDeltaMovement().y)
+                + " " + (!p.onGround() && p.getDeltaMovement().y < 0 ? "FALLING" : p.onGround() ? "GROUND" : "RISING"), x, y, 0xFFFFFF, false); y += line;
         }
         if (showMovement) {
             g.drawString(client.font, "Movement: " + movementLabel(client), x, y, 0xFFFFFF, false); y += line;
@@ -356,7 +440,7 @@ public final class GuiRinexTelemetry {
             String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
             activeFile = dir.resolve("guirinex-" + stamp + ".csv");
             Files.writeString(activeFile,
-                "tick,time_ms,x,y,z,dx,dy,dz,movement_blocks_per_second,blocks_placed_per_second,keys,hp,hunger,main_hand,offhand,using_item,last_used_item,aim,last_event,my_hit_type,opponent_hit_type,my_hit_range,opponent_hit_range,target_name,target_distance,target_hp,target_main_hand,target_observed_state,bait_likely\n",
+                "tick,time_ms,x,y,z,dx,dy,dz,movement_blocks_per_second,blocks_placed_per_second,keys,hp,hunger,main_hand,offhand,using_item,last_used_item,aim,last_event,my_hit_type,opponent_hit_type,my_hit_range,opponent_hit_range,target_name,target_distance,target_hp,target_main_hand,target_observed_state,bait_likely,on_ground,vertical_velocity,fall_distance,movement_phase,is_falling,is_rising,ticks_since_jump,ticks_since_attack,self_hp_band,self_weapon_class,target_weapon_class,last_attack_context,action_context\n",
                 StandardCharsets.UTF_8);
             recording = true;
         } catch (IOException e) {
