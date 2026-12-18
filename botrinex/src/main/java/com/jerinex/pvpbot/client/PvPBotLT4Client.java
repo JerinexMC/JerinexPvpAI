@@ -3708,7 +3708,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     // Only replace a cobweb block intersecting the bot's hitbox; never create water elsewhere.
                     sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(1.0F)));
                     sendCommand(client, "player " + botName + " attack once");
-                    startCobwebWaterEscape(client, botWebPos);
+                    startCobwebWaterEscape(client, bot, botWebPos);
                     webCounterCooldownRemaining = WEB_COUNTER_COOLDOWN_TICKS;
                 } else if (canCob && (!hasWindCharge || RANDOM.nextBoolean())) {
                     webCounterCooldownRemaining = WEB_COUNTER_COOLDOWN_TICKS;
@@ -3749,20 +3749,18 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 
-    private void startCobwebWaterEscape(Minecraft client, BlockPos webPos) {
+    private void startCobwebWaterEscape(Minecraft client, Player bot, BlockPos webPos) {
         if (client == null || webPos == null || cobwebWaterEscapeCooldownTicks > 0
             || pendingCobwebWaterClearTicks >= 0) return;
         if (client.level == null || !client.level.getBlockState(webPos).is(Blocks.COBWEB)) return;
+        int cobwebsWithinTwo = countCobwebsNearEntity(client.level, bot, 2);
+        int cobwebsWithinThree = countCobwebsNearEntity(client.level, bot, 3);
         sendCommand(client, "setblock " + webPos.getX() + " " + webPos.getY() + " " + webPos.getZ() + " minecraft:water replace");
         sendCommand(client, "player " + botName + " jump once");
         pendingCobwebWaterClearPos = webPos;
-        Player bot = findBotEntity(client);
-        int cobwebsWithinTwo = countCobwebsNearEntity(client.level, bot, 2);
-        int cobwebsWithinThree = countCobwebsNearEntity(client.level, bot, 3);
-        // One cobweb within 2 blocks: 10 ticks. Multiple nearby cobwebs in the
-        // 3-block area: keep the water for 1 second (20 ticks).
-        pendingCobwebWaterClearTicks = cobwebsWithinTwo <= 1 ? 10
-            : (cobwebsWithinThree >= 2 ? 20 : 10);
+        // A lone nearby web clears in 10 ticks; 2+ webs within 3 blocks get 1 second.
+        pendingCobwebWaterClearTicks = cobwebsWithinThree >= 2 ? 20
+            : (cobwebsWithinTwo <= 1 ? 10 : 20);
         cobwebWaterEscapeCooldownTicks = 30;
     }
 
@@ -3801,7 +3799,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             pendingWindChargeSlot = -1;
             if (botTouchingCobweb) {
                 BlockPos webPos = findCobwebIntersectingEntity(client.level, bot);
-                if (webPos != null) startCobwebWaterEscape(client, webPos);
+                if (webPos != null) startCobwebWaterEscape(client, bot, webPos);
             }
         }
     }
