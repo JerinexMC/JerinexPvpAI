@@ -1389,7 +1389,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 tickWindChargeAndSpearTechs(client, bot, botTouchingCobweb);
                 tickPostWindChargeSpear(client, bot, botTouchingCobweb);
                 if (pearlAggroEnabled) handlePearlAggro(client, bot, opponent);
-                tickFoodRetreatMovement(client, bot, opponent);
+                // Do not issue food-retreat movement while a wind-charge/spear/manual sequence owns the bot.
                 syncActionPriorityTag(client);
                 tickActionPriorityWatchdog(client);
                 return;
@@ -1975,7 +1975,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private boolean tickFoodRetreatMovement(Minecraft client, Player bot, Player opponent) {
         // Start retreat as soon as food is selected/held, not only after use-item begins.
-        if (!isHoldingFood(bot) || opponent == null || !opponent.isAlive()) {
+        // Retreat only while the bot is actively consuming food. Merely selecting food must
+        // not steal movement from a queued WCRUN, spear action, or other combat sequence.
+        if (!isEatingFood(bot) || opponent == null || !opponent.isAlive()) {
             if (foodRetreatActive) {
                 foodRetreatActive = false;
                 sendCommand(client, "effect clear " + botName + " minecraft:slowness");
@@ -3872,39 +3874,38 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         if (botForcedShieldActive) {
+            double shieldDistance = opponent == null || !opponent.isAlive()
+                ? Double.MAX_VALUE : bot.distanceTo(opponent);
+            // A shield is a deliberate 1-3 second hold, not a rapid use/use flicker.
+            // Drop it immediately when the opponent is out of range or at three hearts or less.
+            if (shieldDistance > 4.0 || opponent == null || !opponent.isAlive()
+                || opponent.getHealth() <= 6.0F || !oppHoldingWeapon || oppRunningAway) {
+                stopBotForcedShield(client);
+                return;
+            }
+
             botShieldHoldTicks--;
             if (pendingShieldReholdTicks <= 0) {
                 sendCommand(client, "player " + botName + " use continuous");
             }
 
-            // While actively shielding, occasionally release the shield for one use-tap
-            // when the vanilla attack cooldown is fully charged and the locked opponent
-            // is within four blocks. The 12-tick gate prevents per-tick rerolls.
-            if (opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 4.0
-                && bot.getAttackStrengthScale(0.0F) >= 0.999F
-                && shieldFullChargeTapCooldownTicks <= 0) {
-                shieldFullChargeTapCooldownTicks = 12;
-                if (RANDOM.nextFloat() < 0.85F) {
-                    sendCommand(client, "player " + botName + " use");
-                    pendingShieldReholdTicks = 1;
-                }
+            // A longer hold is allowed while the opponent remains above three hearts.
+            if (botShieldHoldTicks <= 0) {
+                botShieldHoldTicks = randomRange(20, 40);
             }
 
-            if ((clientTicks - lastShieldJumpTick) >= 12 && RANDOM.nextFloat() < 0.40F) {
+            if ((clientTicks - lastShieldJumpTick) >= 18 && RANDOM.nextFloat() < 0.20F) {
                 lastShieldJumpTick = clientTicks;
                 sendCommand(client, "player " + botName + " jump once");
-            }
-
-            if (botShieldHoldTicks <= 0) {
-                stopBotForcedShield(client);
             }
             return;
         }
 
         double dist = bot.distanceTo(opponent);
-        if (botShieldCooldownTicks <= 0 && dist >= 2.8 && dist <= 3.4 && RANDOM.nextFloat() < 0.35F) {
-            botShieldCooldownTicks = 24;
-            startBotForcedShield(client, bot, 70);
+        if (botShieldCooldownTicks <= 0 && dist <= 4.0 && dist >= 1.5
+            && opponent.getHealth() > 6.0F && RANDOM.nextFloat() < 0.25F) {
+            botShieldCooldownTicks = 40;
+            startBotForcedShield(client, bot, randomRange(20, 60));
         }
     }
 
@@ -4128,6 +4129,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         double dz = (pos.getZ() + 0.5) - opponent.getZ();
         if (dx * dx + dz * dz > 4.0) return false;
         AABB placementBox = new AABB(pos);
+        // Never place a web inside the bot's actual collision box (not just its feet/head block).
+        if (placementBox.intersects(bot.getBoundingBox())) return false;
         for (Player nearby : level.players()) {
             if (nearby == bot || nearby == opponent || !nearby.isAlive()) continue;
             if (placementBox.intersects(nearby.getBoundingBox())) return false;
@@ -4172,6 +4175,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean valid = client.level != null && bot != null && bot.isAlive()
             && opponent != null && pos != null
             && isSafeCobwebPos(bot, pos)
+            && !new AABB(pos).intersects(bot.getBoundingBox())
             && isGroundWebReplaceable(client.level.getBlockState(pos))
             && isGroundWebReplaceable(client.level.getBlockState(pos.above()))
             && bot.hasLineOfSight(opponent);
@@ -4421,12 +4425,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         double dist = bot.distanceTo(opponent);
 
-        if (!opponentWebbed && !isHoldingFood(opponent) && !isOpponentRunningAway(opponent, bot)) {
-            if (dist <= 2.3 && RANDOM.nextFloat() < 0.70F) {
-                startBotForcedShield(client, bot, 20);
-            } else if (dist >= 2.5 && dist <= 3.0 && RANDOM.nextFloat() < 0.45F) {
-                startBotForcedShield(client, bot, 8);
-            }
+        if (!opponentWebbed && !isHoldingFood(opponent) && !isOpponentRunningAway(opponent, bot)
+            && dist <= 4.0 && dist >= 1.5 && opponent.getHealth() > 6.0F
+            && RANDOM.nextFloat() < 0.25F) {
+            startBotForcedShield(client, bot, randomRange(20, 60));
         }
 
         boolean hitThresholdReached = windChargeBumpHitCount >= windChargeBumpHitThreshold;
@@ -5439,7 +5441,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
         actionPriorityTicks++;
-        if (actionPriorityTicks > 240) {
+        if (actionPriorityTicks > 1200) {
             System.err.println("[BotRinex] Clearing a stuck special-action lock for " + botName);
             sendCommand(client, "player " + botName + " stop");
             sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 4");
