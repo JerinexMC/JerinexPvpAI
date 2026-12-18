@@ -40,7 +40,7 @@ public final class GuiRinexTestMode {
                             String bot = StringArgumentType.getString(ctx, "bot");
                             int loaded = loadExamples(Minecraft.getInstance());
                             if (loaded == 0) {
-                                ctx.getSource().sendFailure(Component.literal(
+                                ctx.getSource().sendError(Component.literal(
                                     "§c[TestMode] No jump examples found. Record fights with /record first."));
                                 return 0;
                             }
@@ -62,7 +62,7 @@ public final class GuiRinexTestMode {
                                 activeBot = null;
                                 ctx.getSource().sendFeedback(Component.literal("§c[TestMode] Stopped for " + bot + "."));
                             } else {
-                                ctx.getSource().sendFailure(Component.literal("§7[TestMode] That bot is not active."));
+                                ctx.getSource().sendError(Component.literal("§7[TestMode] That bot is not active."));
                             }
                             return 1;
                         })))
