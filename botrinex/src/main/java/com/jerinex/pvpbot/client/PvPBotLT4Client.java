@@ -290,6 +290,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean wasBotBlocking= false;
     private int pendingShieldReholdTicks= -1;
     private int shieldPunishCooldownTicks= 0;
+    private int shieldPunishAttackLockTicks= 0;
     private int shieldFullChargeTapCooldownTicks= 0;
     private boolean wasOpponentShielding= false;
     private UUID shieldObservedOpponentUuid= null;
@@ -1351,6 +1352,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (anklesCooldownTicks > 0) anklesCooldownTicks--;
             if (botShieldCooldownTicks > 0) botShieldCooldownTicks--;
             if (shieldPunishCooldownTicks > 0) shieldPunishCooldownTicks--;
+            if (shieldPunishAttackLockTicks > 0) shieldPunishAttackLockTicks--;
             if (shieldFullChargeTapCooldownTicks > 0) shieldFullChargeTapCooldownTicks--;
             if (axeShieldReleaseCooldownTicks > 0) axeShieldReleaseCooldownTicks--;
             if (critJumpCooldownTicks > 0) critJumpCooldownTicks--;
@@ -1729,9 +1731,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean oppTouchingCobweb
     ) {
 
-        // Food movement owns this tick so combat strafes cannot cancel eating.
+        // Only active food use owns movement. Merely selecting a food stack must not
+        // suppress ordinary attacks, crits, or jukes before eating actually begins.
         if (foodRetreatJumpCooldownTicks > 0) foodRetreatJumpCooldownTicks--;
-        if (isHoldingFood(bot) || isBotEatingOrHealing(bot)) {
+        boolean activelyEating = bot.isUsingItem() && bot.getUseItem().has(DataComponents.FOOD);
+        if (activelyEating) {
             if (opponent != null && opponent.isAlive()) {
                 sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(1.0F)));
                 boolean closeWeaponPressure = bot.distanceTo(opponent) <= 5.0
@@ -4231,6 +4235,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void handleBotShieldingLogic(Minecraft client, Player bot, Player opponent, boolean botTookDamage) {
+        // A shield-punish counterattack owns a short window: don't let this routine
+        // immediately toggle the shield back up over the queued attack.
+        if (shieldPunishAttackLockTicks > 0) {
+            releaseBotShield(client, bot);
+            return;
+        }
         if (isHoldingFood(bot)) {
             releaseBotShield(client, bot);
             return;
@@ -5202,9 +5212,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         if (shieldWasUp && botHasShield(bot) && opponentCloseAndFacing
             && (botTookDamage || freshSwingAtShield) && shieldPunishCooldownTicks <= 0) {
-            // Drop once when the opponent connects or swings into the shield; never flicker-rehold.
+            // Release exactly once, then take the opening immediately. The short lock
+            // prevents the regular shield controller from re-raising the shield this tick.
             releaseBotShield(client, bot);
-            shieldPunishCooldownTicks = randomRange(8, 60);
+            sendCommand(client, "player " + botName + " attack once");
+            shieldPunishAttackLockTicks = 3;
+            shieldPunishCooldownTicks = randomRange(8, 16);
         }
 
         wasBotBlocking = botForcedShieldActive || isEntityShielding(bot);

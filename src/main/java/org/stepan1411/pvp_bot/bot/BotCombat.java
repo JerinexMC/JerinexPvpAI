@@ -383,7 +383,8 @@ public class BotCombat {
         
         boolean isEating = utilsState.isEating;
         
-        if (isEating && settings.isRetreatEnabled()) {
+        // BotRinex owns healing movement; never enter Stephan's look-away eating retreat.
+        if (false && isEating && settings.isRetreatEnabled()) {
 
             state.isRetreating = true;
             if (state.isDrawingBow) {
@@ -413,7 +414,7 @@ public class BotCombat {
 
 
 
-        boolean shouldRetreat = settings.isRetreatEnabled() && hasFood && 
+        boolean shouldRetreat = false && hasFood && 
                                (criticalHealth || (lowHealth && !state.shieldBroken));
         
 
@@ -460,7 +461,7 @@ public class BotCombat {
         }
         
         // === RANGED RETREAT: low HP + no food → back up and use bow ===
-        boolean shouldRangedRetreat = settings.isRetreatEnabled() && !hasFood &&
+        boolean shouldRangedRetreat = false && !hasFood &&
                                       healthPercent < 0.5f && hasRangedWeaponInInventory(bot) &&
                                       settings.isRangedEnabled();
         
