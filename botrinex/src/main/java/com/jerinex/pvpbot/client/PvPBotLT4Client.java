@@ -2155,7 +2155,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        if (criticalModeActive || !critEnabled || isSpecialActionLocked() || botTouchingCobweb
+        if (criticalModeActive || isSpecialActionLocked() || botTouchingCobweb
+            || isHoldingFood(bot) || isBotEatingOrHealing(bot)
             || opponent == null || !opponent.isAlive() || bot.distanceTo(opponent) > 6.0
             || bot.distanceTo(opponent) < 1.2 || shouldSuppressCombatStrafe(client, opponent)
             || (client.level != null && isEntityTouchingAnyCobweb(client.level, opponent))) return;
