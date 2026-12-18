@@ -3836,6 +3836,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
             botPearlInFlight = false;
             helmetAxeAttackDelayTicks = 0;
             pendingPostWindChargeSpearTicks = -1;
+            automaticWcrunFollowupPending = false;
+            lungeChaseActive = false;
+            criticalModeActive = false;
+            criticalModeTargetUuid = null;
+            pendingCritJumpAfterLanding = false;
+            pendingCritJumpSawAirborne = false;
+            spearAttackSpeedApplied = false;
             clearLowHealthEscape();
             clearWindChargeBumpState();
             windHealDelayTicks = -1;
@@ -4287,6 +4294,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             botCobwebsPlacedAgainstOpponent++;
         } else {
             cobwebCooldownTicks = 0;
+            if (pendingCobwebPlacementIsHeadweb) headWebbingCooldownRemaining = 0;
         }
 
         if (pendingCobwebPlacementReturnSlot > 0) {
@@ -5357,9 +5365,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean tickOffensivePearlAggro(Minecraft client, Player bot, Player opponent) {
         if (opponent == null || !opponent.isAlive()) {
             offensivePearlReactionTicks = -1;
+            if (opponentPearlScanTargetUuid != null || bot.getTags().contains("botrinex_target_has_pearl")) {
+                sendCommand(client, "tag " + botName + " remove botrinex_target_has_pearl");
+            }
             opponentPearlScanTargetUuid = null;
             opponentPearlScanTicks = 0;
-            sendCommand(client, "tag " + botName + " remove botrinex_target_has_pearl");
             return false;
         }
 
