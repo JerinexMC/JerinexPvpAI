@@ -992,18 +992,20 @@ public class BotCombat {
 
         // Automatic cobweb placement is disabled; the separate /bot cobweb command is untouched.
 
+        boolean botRinexManaged = bot.getCommandTags().contains("botrinex_managed");
         if (distance > meleeRange) {
-            // Use the combat steering path so the bot closes distance while
-            // actively circling instead of running in a predictable straight line.
-            BotNavigation.moveTowardCombat(
-                bot,
-                new Vec3d(target.getX(), target.getY(), target.getZ()),
-                settings.getMoveSpeed(),
-                0.0f
-            );
-        } else if (distance < 1.5) {
-            // Stay in the fight at point-blank range; use a lateral correction,
-            // not a backward retreat that gives the opponent free space.
+            // BotRinex owns Carpet movement input for managed bots. Running the
+            // server-side pursuit controller at the same time overrides its strafes.
+            if (!botRinexManaged) {
+                BotNavigation.moveTowardCombat(
+                    bot,
+                    new Vec3d(target.getX(), target.getY(), target.getZ()),
+                    settings.getMoveSpeed(),
+                    0.0f
+                );
+            }
+        } else if (distance < 1.5 && !botRinexManaged) {
+            // Legacy PvPBot-only bots retain their original point-blank correction.
             bot.sidewaysSpeed = 0.35f * state.strafeDir;
         }
         
