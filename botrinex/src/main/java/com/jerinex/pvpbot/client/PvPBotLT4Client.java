@@ -308,6 +308,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int criticalWebStopHealth= 0;
     private int criticalLandingWindowTicks= 0;
     private int criticalSurpriseAggroCooldownTicks= 0;
+    private boolean criticalModeHasCrit= false;
+    private int criticalModeJumpRetryTicks= 0;
     private int blockClimbCooldownTicks= 0;
     private int blockClimbStep= 0;
     private int blockClimbDelay= -1;
@@ -398,6 +400,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void resetAllState(Minecraft client) {
+        exitCriticalMode(client);
         cancelStrafe(client);
         stopSpinAround(client);
         stopSurroundEscape(client);
@@ -1273,6 +1276,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (axeShieldReleaseCooldownTicks > 0) axeShieldReleaseCooldownTicks--;
             if (critJumpCooldownTicks > 0) critJumpCooldownTicks--;
             if (criticalSurpriseAggroCooldownTicks > 0) criticalSurpriseAggroCooldownTicks--;
+            if (criticalModeJumpRetryTicks > 0) criticalModeJumpRetryTicks--;
             if (blockClimbCooldownTicks > 0) blockClimbCooldownTicks--;
 
             tickTimedCobwebs(client);
@@ -4142,9 +4146,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        if (criticalLandingWindowTicks > 0) criticalLandingWindowTicks--;
         if (!bot.onGround()) {
             pendingCritJumpSawAirborne = true;
+            if (criticalLandingWindowTicks > 0) criticalLandingWindowTicks--;
             if (criticalLandingWindowTicks <= 0) {
                 pendingCritJumpAfterLanding = false;
                 pendingCritJumpSawAirborne = false;
@@ -4176,6 +4180,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         pendingCritJumpAfterLanding = false;
         pendingCritJumpSawAirborne = false;
         criticalLandingWindowTicks = 0;
+        criticalModeHasCrit = false;
+        criticalModeJumpRetryTicks = 0;
     }
 
     private void onBotHitOpponent(
@@ -4203,6 +4209,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean confirmedCritFall = criticalModeActive && !bot.onGround()
             && bot.getDeltaMovement().y < -0.01;
         if (confirmedCritFall) {
+            criticalModeHasCrit = true;
             pendingCritJumpAfterLanding = true;
             pendingCritJumpSawAirborne = true;
             criticalLandingWindowTicks = 5;
@@ -4702,6 +4709,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
             boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
             if (criticalModeWasWebTrigger && opponentWebbed && opponent.getHealth() <= criticalWebStopHealth) {
                 exitCriticalMode(client);
+                return;
+            }
+
+            // Before the first confirmed crit, retry the jump after landing rather than getting stuck.
+            if (!criticalModeHasCrit && !pendingCritJumpAfterLanding && bot.onGround()
+                && criticalModeJumpRetryTicks <= 0) {
+                sendCommand(client, "player " + botName + " jump once");
+                criticalModeJumpRetryTicks = 3;
             }
             return;
         }
@@ -4729,6 +4744,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         criticalModeTargetUuid = opponent.getUUID();
         criticalModeWasWebTrigger = webTrigger;
         criticalWebStopHealth = webTrigger ? randomRange(4, 10) : 0;
+        criticalModeHasCrit = false;
+        criticalModeJumpRetryTicks = 3;
         pendingCritJumpAfterLanding = false;
         pendingCritJumpSawAirborne = false;
         criticalLandingWindowTicks = 0;
