@@ -1355,6 +1355,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 return;
             }
 
+            if (tryStartWindChargeHealing(client, bot, opponent, botTouchingCobweb)) return;
             if (tickFoodTechRepeat(client, bot, botTouchingCobweb)) return;
             if (tickMaceMirrorAndHealthLeadChase(client, bot, opponent, botTouchingCobweb)) return;
 
@@ -5096,28 +5097,30 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 
-    private void tickNewCombatTriggers(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
-        // Real healing WCRUN: launch at 35% health or lower, then eat after the
-        // requested 8-10 tick recovery window. This runs even without a tracked opponent.
-        if (windChargesEnabled && windHealCooldownTicks <= 0
-            && bot.getHealth() <= bot.getMaxHealth() * 0.35F
-            && !botTouchingCobweb && !bot.isInWater() && !isSpecialActionLocked()
-            && !actionPriorityTagActive) {
-            int healWindSlot = findOrMoveHotbarSlot(bot,
-                stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
-            int healFoodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
-            if (healWindSlot > 0 && healFoodSlot > 0
-                && queueManualAction(client, bot, opponent, "wcrun", healWindSlot)) {
-                windHealFoodSlot = healFoodSlot;
-                windHealReturnSlot = getSelectedHotbarIndex(bot) + 1;
-                windHealDelayTicks = randomRange(8, 10);
-                windHealEatTicks = 0;
-                windHealCooldownTicks = randomRange(300, 500);
-                requestActionPriority(client);
-                return;
-            }
-        }
+    private boolean tryStartWindChargeHealing(
+        Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb
+    ) {
+        if (!windChargesEnabled || windHealCooldownTicks > 0
+            || bot.getHealth() > bot.getMaxHealth() * 0.35F
+            || botTouchingCobweb || bot.isInWater() || isSpecialActionLocked()
+            || actionPriorityTagActive) return false;
 
+        int healWindSlot = findOrMoveHotbarSlot(bot,
+            stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+        int healFoodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
+        if (healWindSlot <= 0 || healFoodSlot <= 0
+            || !queueManualAction(client, bot, opponent, "wcrun", healWindSlot)) return false;
+
+        windHealFoodSlot = healFoodSlot;
+        windHealReturnSlot = getSelectedHotbarIndex(bot) + 1;
+        windHealDelayTicks = randomRange(8, 10);
+        windHealEatTicks = 0;
+        windHealCooldownTicks = randomRange(300, 500);
+        requestActionPriority(client);
+        return true;
+    }
+
+    private void tickNewCombatTriggers(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
         // A bored bot occasionally tests a WCRUN, with a long randomized interval.
         if (boredWindRunCooldownTicks <= 0 && windChargesEnabled && !botTouchingCobweb
             && !bot.isInWater() && !isSpecialActionLocked()) {
