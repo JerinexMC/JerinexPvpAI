@@ -596,8 +596,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         flankDesiredPosition = null;
         flankStartHealth = -1.0F;
         flankStartHurtTime = 0;
-        backstabCooldownTicks = 0;
-        sideStabCooldownTicks = 0;
+        backstabCooldownTicks = randomRange(200, 300);
+        sideStabCooldownTicks = randomRange(160, 400);
         strafeSessionActive = false;
         strafeSessionHitCount = 0;
         strafeSessionMissTicks = 0;
