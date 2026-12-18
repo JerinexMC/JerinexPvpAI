@@ -1289,6 +1289,18 @@ public class PvPBotLT4Client implements ClientModInitializer {
             Player opponent = findLockedOpponent(client, bot);
             if (botTouchingCobweb) exitCriticalMode(client);
             if (!isSpecialActionLocked()) tickQueuedCritJump(client, bot);
+            tickCritOpening(client, bot, opponent);
+            if (criticalModeActive) {
+                Player critHitOpponent = detectBotHitOpponent(client, bot, opponent, botTouchingCobweb);
+                if (critHitOpponent != null) {
+                    lockedOpponentUuid = critHitOpponent.getUUID();
+                    onBotHitOpponent(client, bot, critHitOpponent, botTouchingCobweb);
+                }
+                boolean critOpponentWebbed = opponent != null && opponent.isAlive()
+                    && isEntityTouchingAnyCobweb(client.level, opponent);
+                arbitrateMovementForTick(client, bot, opponent, critOpponentWebbed);
+                return;
+            }
             boolean mainHandFoodNow = isMainHandFood(bot);
             if (mainHandFoodNow) {
                 mainHandFoodHoldTicks = Math.min(2, mainHandFoodHoldTicks + 1);
@@ -1344,7 +1356,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (!isSpecialActionLocked()) {
                 tickShieldPunish(client, bot, opponent, botTookDamage);
                 tickShieldBreakStun(client, bot, opponent);
-                tickCritOpening(client, bot, opponent);
             }
 
             // Never spam sword while touching cobweb
@@ -4214,6 +4225,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             pendingCritJumpSawAirborne = true;
             criticalLandingWindowTicks = 5;
         }
+        if (criticalModeActive) return;
 
         boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
         if (opponentWebbed) {
@@ -4701,7 +4713,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         if (criticalModeActive) {
-            if (opponent == null || !opponent.isAlive()
+            if (isSpecialActionLocked() || opponent == null || !opponent.isAlive()
                 || (criticalModeTargetUuid != null && !criticalModeTargetUuid.equals(opponent.getUUID()))) {
                 exitCriticalMode(client);
                 return;
