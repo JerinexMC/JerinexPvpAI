@@ -2122,8 +2122,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void tickFlankAttack(Minecraft client, Player bot, Player opponent,
                                  boolean botTookDamage, boolean botTouchingCobweb) {
         if (flankAttackMode != 0) {
-            if (botTookDamage || botTouchingCobweb || opponent == null || !opponent.isAlive()
+            if (botTookDamage || botTouchingCobweb || criticalModeActive
+                || isHoldingFood(bot) || isBotEatingOrHealing(bot)
+                || opponent == null || !opponent.isAlive()
                 || (flankTargetUuid != null && !flankTargetUuid.equals(opponent.getUUID()))
+                || shouldSuppressCombatStrafe(client, opponent)
+                || (client.level != null && isEntityTouchingAnyCobweb(client.level, opponent))
                 || isSpecialActionLocked()) {
                 cancelFlankAttack(client);
                 return;
