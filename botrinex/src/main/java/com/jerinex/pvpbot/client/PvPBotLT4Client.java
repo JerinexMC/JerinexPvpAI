@@ -1301,6 +1301,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (bot == null || !bot.isAlive()) {
                 return;
             }
+            if (!bot.getTags().contains("botrinex_managed")) {
+                sendCommand(client, "tag " + botName + " add botrinex_managed");
+            }
 
             boolean botTouchingCobweb = isEntityTouchingAnyCobweb(client.level, bot);
             Player opponent = findLockedOpponent(client, bot);
@@ -3730,7 +3733,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             botForcedShieldActive = false;
             botShieldHoldTicks = 0;
             pendingShieldReholdTicks = -1;
-            sendCommand(client, "player " + botName + " use once");
+            sendCommand(client, "player " + botName + " stop");
             return;
         }
 
@@ -3775,7 +3778,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 && shieldFullChargeTapCooldownTicks <= 0) {
                 shieldFullChargeTapCooldownTicks = 12;
                 if (RANDOM.nextFloat() < 0.85F) {
-                    sendCommand(client, "player " + botName + " use once");
+                    sendCommand(client, "player " + botName + " stop");
                     pendingShieldReholdTicks = 1;
                 }
             }
@@ -3810,7 +3813,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (botForcedShieldActive) {
             botForcedShieldActive = false;
             botShieldHoldTicks = 0;
-            sendCommand(client, "player " + botName + " use");
+            sendCommand(client, "player " + botName + " stop");
         }
     }
 
@@ -4667,7 +4670,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && (botTookDamage || freshSwingAtShield) && shieldPunishCooldownTicks <= 0) {
             // One right-click releases the continuously raised shield for a tick.
             // Stepan's existing auto-hit gets that opening; the shield is then raised again.
-            sendCommand(client, "player " + botName + " use once");
+            sendCommand(client, "player " + botName + " stop");
             pendingShieldReholdTicks = 1;
             shieldPunishCooldownTicks = 8;
         }
