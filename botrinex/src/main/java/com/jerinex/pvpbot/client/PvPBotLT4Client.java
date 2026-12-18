@@ -2085,6 +2085,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void tickSneakHit(Minecraft client, Player bot, Player opponent, boolean botTookDamage) {
         if (!sneakHitEnabled || bot == null) {
             if (sneakHitActive) sendCommand(client, "player " + botName + " unsneak");
+            sendCommand(client, "tag " + botName + " remove botrinex_sneakhit_warmup");
             sneakHitActive = false;
             sneakHitConfirmed = false;
             sneakHitPreTicks = 0;
@@ -2093,6 +2094,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (sneakHitCooldownTicks > 0) sneakHitCooldownTicks--;
         if (botTookDamage && sneakHitConfirmed) {
             sendCommand(client, "player " + botName + " unsneak");
+            sendCommand(client, "tag " + botName + " remove botrinex_sneakhit_warmup");
             sneakHitActive = false;
             sneakHitConfirmed = false;
             sneakHitPreTicks = 0;
@@ -2101,12 +2103,20 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
         if (sneakHitActive) {
+            if (sneakHitPreTicks > 0) {
+                sneakHitPreTicks--;
+                if (sneakHitPreTicks == 0) {
+                    sendCommand(client, "tag " + botName + " remove botrinex_sneakhit_warmup");
+                }
+                return;
+            }
             if (!sneakHitConfirmed && opponent != null && opponent.isAlive()
                 && opponent.hurtTime > 0) {
                 sneakHitConfirmed = true;
                 sneakHitNoHitTicks = 0;
             } else if (!sneakHitConfirmed && ++sneakHitNoHitTicks > 12) {
                 sendCommand(client, "player " + botName + " unsneak");
+                sendCommand(client, "tag " + botName + " remove botrinex_sneakhit_warmup");
                 sneakHitActive = false;
                 sneakHitPreTicks = 0;
                 sneakHitCooldownTicks = randomRange(12, 24);
@@ -2123,6 +2133,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             sneakHitPreTicks = randomRange(2, 4);
             sneakHitNoHitTicks = 0;
             sendCommand(client, "player " + botName + " sneak");
+            sendCommand(client, "tag " + botName + " add botrinex_sneakhit_warmup");
         }
     }
 
