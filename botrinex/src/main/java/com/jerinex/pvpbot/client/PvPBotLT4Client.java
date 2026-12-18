@@ -4092,6 +4092,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (lockedOpponentUuid != null && !lockedOpponentUuid.equals(opponent.getUUID())) return false;
 
         Level level = client.level;
+        boolean requestedHeadweb = pos.equals(opponent.blockPosition().above());
         pos = resolveGroundWebPos(level, pos);
         if (pos == null || !isGroundWebReplaceable(level.getBlockState(pos))
             || !isGroundWebReplaceable(level.getBlockState(pos.above()))) return false;
@@ -4115,7 +4116,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         pendingCobwebPlacementReturnSlot = Math.max(1, getSelectedHotbarIndex(bot) + 1);
         pendingCobwebPlacementPos = pos.immutable();
         pendingCobwebOpponentUuid = opponent.getUUID();
-        pendingCobwebPlacementIsHeadweb = pos.equals(opponent.blockPosition().above());
+        pendingCobwebPlacementIsHeadweb = requestedHeadweb;
         sendCommand(client, "player " + botName + " hotbar " + cobwebSlot);
         if (!pendingCobwebPlacementIsHeadweb) {
             Vec3 aimPoint = new Vec3(pos.getX() + 0.5, pos.getY() + 0.15, pos.getZ() + 0.5);
