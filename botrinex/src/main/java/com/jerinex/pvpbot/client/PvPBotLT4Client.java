@@ -572,6 +572,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
         critJumpCooldownTicks = 0;
         pendingCritJumpAfterLanding = false;
         pendingCritJumpSawAirborne = false;
+        botGroundSprintActive = false;
+        postHitSideStepTicks = 0;
+        postHitSideStepDir = null;
+        sneakHitActive = false;
+        sneakHitConfirmed = false;
+        sneakHitPreTicks = 0;
+        sneakHitNoHitTicks = 0;
+        sneakHitCooldownTicks = 0;
         blockClimbCooldownTicks = 0;
         blockClimbStep = 0;
         blockClimbDelay = -1;
