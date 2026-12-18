@@ -305,6 +305,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean criticalModeActive= false;
     private UUID criticalModeTargetUuid= null;
     private boolean criticalModeWasWebTrigger= false;
+    private boolean criticalModeWasFoodTrigger = false;
     private int criticalWebStopHealth= 0;
     private int criticalLandingWindowTicks= 0;
     private int criticalSurpriseAggroCooldownTicks= 0;
@@ -4516,6 +4517,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         criticalModeActive = false;
         criticalModeTargetUuid = null;
         criticalModeWasWebTrigger = false;
+        criticalModeWasFoodTrigger = false;
         criticalWebStopHealth = 0;
         pendingCritJumpAfterLanding = false;
         pendingCritJumpSawAirborne = false;
@@ -5054,6 +5056,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 return;
             }
             boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
+            boolean opponentStillFoodTriggered = opponent.distanceTo(bot) <= 7.0 && isHoldingFood(opponent);
+            if (criticalModeWasFoodTrigger && !opponentStillFoodTriggered) {
+                exitCriticalMode(client);
+                return;
+            }
             if (opponentWebbed && !criticalModeWasWebTrigger) {
                 criticalModeWasWebTrigger = true;
                 criticalWebStopHealth = randomRange(4, 10);
@@ -5097,6 +5104,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         criticalModeTargetUuid = opponent.getUUID();
         lockedOpponentUuid = opponent.getUUID();
         criticalModeWasWebTrigger = webTrigger;
+        criticalModeWasFoodTrigger = foodTrigger;
         criticalWebStopHealth = webTrigger ? randomRange(4, 10) : 0;
         criticalModeHasCrit = false;
         criticalModeJumpRetryTicks = 3;
