@@ -4928,6 +4928,36 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
     }
 
+    private void tickWindChargeHealFollowup(Minecraft client, Player bot) {
+        if (windHealDelayTicks >= 0) {
+            if (windHealDelayTicks > 0) {
+                windHealDelayTicks--;
+                return;
+            }
+            if (windHealFoodSlot > 0) {
+                sendCommand(client, "player " + botName + " hotbar " + windHealFoodSlot);
+                sendCommand(client, "player " + botName + " use continuous");
+                windHealEatTicks = 32;
+            } else {
+                windHealDelayTicks = -1;
+            }
+            windHealDelayTicks = -1;
+            return;
+        }
+
+        if (windHealEatTicks > 0) {
+            windHealEatTicks--;
+            if (windHealEatTicks == 0) {
+                sendCommand(client, "player " + botName + " stop");
+                if (windHealReturnSlot > 0) {
+                    sendCommand(client, "player " + botName + " hotbar " + windHealReturnSlot);
+                }
+                windHealFoodSlot = -1;
+                windHealReturnSlot = -1;
+            }
+        }
+    }
+
     private void clearLowHealthEscape() {
         lowHealthEscapeStep = 0;
         lowHealthEscapeType = 0;
@@ -5038,6 +5068,27 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void tickNewCombatTriggers(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
+        // Real healing WCRUN: launch at 35% health or lower, then eat after the
+        // requested 8-10 tick recovery window. This runs even without a tracked opponent.
+        if (windChargesEnabled && windHealCooldownTicks <= 0
+            && bot.getHealth() <= bot.getMaxHealth() * 0.35F
+            && !botTouchingCobweb && !bot.isInWater() && !isSpecialActionLocked()
+            && !actionPriorityTagActive) {
+            int healWindSlot = findOrMoveHotbarSlot(bot,
+                stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
+            int healFoodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
+            if (healWindSlot > 0 && healFoodSlot > 0
+                && queueManualAction(client, bot, opponent, "wcrun", healWindSlot)) {
+                windHealFoodSlot = healFoodSlot;
+                windHealReturnSlot = getSelectedHotbarIndex(bot) + 1;
+                windHealDelayTicks = randomRange(8, 10);
+                windHealEatTicks = 0;
+                windHealCooldownTicks = randomRange(300, 500);
+                requestActionPriority(client);
+                return;
+            }
+        }
+
         // A bored bot occasionally tests a WCRUN, with a long randomized interval.
         if (boredWindRunCooldownTicks <= 0 && windChargesEnabled && !botTouchingCobweb
             && !bot.isInWater() && !isSpecialActionLocked()) {
@@ -5096,18 +5147,24 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
         }
 
-        // Pre-gap when the opponent is likely to heal or has high food, but only in a close health trade.
-        if (preGapActiveTicks == 0 && preGapCooldownTicks <= 0 && distance >= 5.0 && distance <= 15.0
-            && Math.abs(bot.getHealth() - opponent.getHealth()) <= 4.0F
+        // Heal-bait: mirror the opponent's food/saturation at 5-15 blocks when
+        // the bot is at nine hearts or lower. Webbed bots always take the bait.
+        if (preGapActiveTicks == 0 && preGapCooldownTicks <= 0
+            && bot.getHealth() <= 18.0F && distance >= 5.0 && distance <= 15.0
             && (isHoldingFood(opponent) || opponent.getFoodData().getSaturationLevel() >= 10.0F)) {
             float chance = botTouchingCobweb ? 1.0F : 0.86F;
             int gappleSlot = findOrMoveHotbarSlot(bot, this::isGoldenApple, 3);
             if (gappleSlot > 0 && RANDOM.nextFloat() < chance) {
                 requestActionPriority(client);
+                sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(1.0F)));
                 sendCommand(client, "player " + botName + " hotbar " + gappleSlot);
                 sendCommand(client, "player " + botName + " use continuous");
+                sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.025");
+                sendCommand(client, "player " + botName + " move backward");
                 preGapActiveTicks = 32;
-                preGapCooldownTicks = 160;
+                webGappleRetreatTicks = 32;
+                preGapCooldownTicks = randomRange(600, 1200);
+                baitRetreatActive = true;
                 return;
             }
         }
