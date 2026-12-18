@@ -172,6 +172,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean lungeChaseActive = false;
     private int preGapActiveTicks = 0;
     private int preGapCooldownTicks = 0;
+    private boolean baitRetreatActive = false;
+    private int windHealDelayTicks = -1;
+    private int windHealEatTicks = 0;
+    private int windHealFoodSlot = -1;
+    private int windHealReturnSlot = -1;
+    private int windHealCooldownTicks = 0;
     private int webGappleRetreatTicks = 0;
     private int lowHealthEscapeStep = 0;
     private int lowHealthEscapeType = 0;
@@ -310,6 +316,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int criticalSurpriseAggroCooldownTicks= 0;
     private boolean criticalModeHasCrit= false;
     private int criticalModeJumpRetryTicks= 0;
+    private int criticalModeSideStepTicks = 0;
+    private String criticalModeSideStepDir = null;
     private int blockClimbCooldownTicks= 0;
     private int blockClimbStep= 0;
     private int blockClimbDelay= -1;
@@ -481,6 +489,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
         lungeChaseActive = false;
         preGapActiveTicks = 0;
         preGapCooldownTicks = 0;
+        baitRetreatActive = false;
+        windHealDelayTicks = -1;
+        windHealEatTicks = 0;
+        windHealFoodSlot = -1;
+        windHealReturnSlot = -1;
+        windHealCooldownTicks = 0;
+        criticalModeSideStepTicks = 0;
+        criticalModeSideStepDir = null;
         webGappleRetreatTicks = 0;
         lowHealthEscapeStep = 0;
         lowHealthEscapeType = 0;
@@ -1252,6 +1268,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (windChargeBumpHitCooldownTicks > 0) windChargeBumpHitCooldownTicks--;
             if (boredWindRunCooldownTicks > 0) boredWindRunCooldownTicks--;
             if (preGapCooldownTicks > 0) preGapCooldownTicks--;
+            if (windHealCooldownTicks > 0) windHealCooldownTicks--;
             if (lowHealthEscapeCooldownTicks > 0) lowHealthEscapeCooldownTicks--;
             if (postHitMovementPauseTicks > 0) postHitMovementPauseTicks--;
             if (freshFoodActionCooldownTicks > 0) freshFoodActionCooldownTicks--;
@@ -1321,6 +1338,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 tickLowHealthEscape(client, bot);
                 tickWindChargeBump(client, bot);
                 tickPreGap(client, bot);
+                tickWindChargeHealFollowup(client, bot);
                 tickWindChargeAndSpearTechs(client, bot, botTouchingCobweb);
                 tickPostWindChargeSpear(client, bot, botTouchingCobweb);
                 if (pearlAggroEnabled) handlePearlAggro(client, bot, opponent);
@@ -1633,8 +1651,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
             postHitBackStep = 0;
             windChargeStrafeTicks = 0;
             windChargeStrafeDir = null;
-            // Critical Mode keeps combo strafing disabled, but must not force a fast forward chase.
-            stopBotMove(client);
+            if (criticalModeSideStepTicks > 0) {
+                criticalModeSideStepTicks--;
+                String side = criticalModeSideStepDir;
+                if (criticalModeSideStepTicks == 0) criticalModeSideStepDir = null;
+                applyMoveCommand(client, side, false);
+            } else {
+                stopBotMove(client);
+            }
             return;
         }
 
@@ -1667,7 +1691,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             spinTicksRemaining = 0; anklesTicksRemaining = 0; anklesMoveDir = null;
             randomWasdTicksRemaining = 0; randomWasdDir = null;
             if (botAlsoWebbed) {
-                sendCommand(client, "player " + botName + " move forward");
+                sendCommand(client, "player " + botName + " move");
                 sendCommand(client, "player " + botName + " " + webCombatSideDir);
             } else if (bot.distanceTo(opponent) <= 5.0 && bot.hasLineOfSight(opponent)) {
                 // Keep a small safety gap from a webbed opponent instead of walking into their web.
@@ -1682,7 +1706,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             webCombatSideDir = "move left";
         }
 
-        if (shouldUseStraightPursuit(bot, opponent) && strafeTicksRemaining <= 0 && windChargeStrafeTicks <= 0) {
+        if (shouldUseStraightPursuit(bot, opponent) && strafeTicksRemaining <= 0 && windChargeStrafeTicks <= 0
+            && criticalModeSideStepTicks <= 0) {
             clearLateralMovementForPursuit();
             applyMoveCommand(client, null, false);
             return;
@@ -1695,7 +1720,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Aggro mode is opponent-only and suppresses all lateral movement.
         if (opponent != null && opponent.isAlive() && shouldAggroOpponent(bot, opponent)
-            && strafeTicksRemaining <= 0 && windChargeStrafeTicks <= 0) {
+            && strafeTicksRemaining <= 0 && windChargeStrafeTicks <= 0
+            && criticalModeSideStepTicks <= 0) {
             double aggroDistance = bot.distanceTo(opponent);
             strafeTicksRemaining = 0; strafeSideDir = null;
             windChargeStrafeTicks = 0; windChargeStrafeDir = null;
@@ -2346,7 +2372,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             || elytraRetreatStep > 0 || pearlReactionTicks >= 0 || pearlSequenceStep > 0
             || botPearlInFlight || helmetAxeAttackDelayTicks > 0 || pendingPostWindChargeSpearTicks >= 0
             || lowHealthEscapeStep > 0 || windChargeBumpStep > 0
-            || windChargeBumpFoodReturnTicks > 0 || preGapActiveTicks > 0;
+            || windChargeBumpFoodReturnTicks > 0 || preGapActiveTicks > 0
+            || windHealDelayTicks >= 0 || windHealEatTicks > 0;
     }
 
     private boolean shouldUseStraightPursuit(Player bot, Player opponent) {
@@ -4212,7 +4239,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
             pendingCritJumpSawAirborne = true;
             criticalLandingWindowTicks = 5;
         }
-        if (criticalModeActive) return;
+        if (criticalModeActive) {
+            if (strafeEnabled && bot.onGround()) {
+                criticalModeSideStepDir = RANDOM.nextBoolean() ? "move left" : "move right";
+                criticalModeSideStepTicks = randomRange(1, 2);
+            }
+            return;
+        }
 
         boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
         if (opponentWebbed) {
@@ -4761,6 +4794,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         criticalWebStopHealth = webTrigger ? randomRange(4, 10) : 0;
         criticalModeHasCrit = false;
         criticalModeJumpRetryTicks = 3;
+        criticalModeSideStepTicks = 0;
+        criticalModeSideStepDir = null;
         pendingCritJumpAfterLanding = false;
         pendingCritJumpSawAirborne = false;
         criticalLandingWindowTicks = 0;
@@ -4983,11 +5018,22 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void tickPreGap(Minecraft client, Player bot) {
         if (preGapActiveTicks <= 0) return;
         preGapActiveTicks--;
-        if (webGappleRetreatTicks > 0) webGappleRetreatTicks--;
+        if (webGappleRetreatTicks > 0) {
+            webGappleRetreatTicks--;
+            if (webGappleRetreatTicks % 3 == 0) {
+                applyMoveCommand(client, "move backward", false);
+            } else {
+                applyMoveCommand(client, null, false);
+            }
+        }
         if (preGapActiveTicks == 0) {
             webGappleRetreatTicks = 0;
             sendCommand(client, "player " + botName + " stop");
             sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.10");
+            if (baitRetreatActive) {
+                sendCommand(client, "effect clear " + botName + " minecraft:slowness");
+                baitRetreatActive = false;
+            }
         }
     }
 
