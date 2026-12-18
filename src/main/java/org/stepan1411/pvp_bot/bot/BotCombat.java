@@ -1113,25 +1113,24 @@ public class BotCombat {
             }
             
 
-            if (settings.isCriticalsEnabled() && !bot.isTouchingWater() && !bot.isSubmergedInWater()) {
-                if (bot.isOnGround()) {
-                    bot.setSprinting(false);
-                    bot.jump();
-                    state.critFallTicks = 0;
-                    return;
-                } else if (bot.getVelocity().y < 0) {
-                    // Critical hits require descending, non-sprinting airtime.
+            boolean botRinexCriticalMode = bot.getCommandTags().contains("botrinex_critical_mode");
+            if (botRinexCriticalMode && !bot.isTouchingWater() && !bot.isSubmergedInWater()) {
+                // BotRinex owns the jump/landing chain. PvPBot only permits the attack while descending.
+                if (bot.getVelocity().y < 0) {
                     bot.setSprinting(false);
                     state.critFallTicks++;
-                    if (state.critFallTicks >= settings.getCriticalFallTicks()) {
-                        bot.fallDistance = 1.0f;
+                    if (state.critFallTicks >= 1) {
+                        bot.fallDistance = Math.max(1.0f, bot.fallDistance);
                         attack(bot, target);
                         state.critFallTicks = 0;
                         int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
                         state.attackCooldown = cooldown;
                     }
+                } else {
+                    state.critFallTicks = 0;
                 }
             } else {
+                state.critFallTicks = 0;
                 attackWithCarpet(bot, target, server);
                 
                 int cooldown = lowHealth ? (int)(settings.getAttackCooldown() * 1.5) : settings.getAttackCooldown();
