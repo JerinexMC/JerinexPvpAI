@@ -93,6 +93,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     // Single movement command arbiter state per tick
     private String activeMoveCommand= null;
+    private boolean movementOverrideTagActive = false;
     private boolean forwardSpeed7127Active= false;
 
     // Temporary cobweb timers (1.2s = 24 ticks)
@@ -1877,9 +1878,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 activeMoveCommand = null;
                 sendCommand(client, "player " + botName + " move");
             }
+            if (movementOverrideTagActive) {
+                movementOverrideTagActive = false;
+                sendCommand(client, "tag " + botName + " remove botrinex_movement_override");
+            }
             return;
         }
 
+        if (!movementOverrideTagActive) {
+            movementOverrideTagActive = true;
+            sendCommand(client, "tag " + botName + " add botrinex_movement_override");
+        }
         if (!moveDirOrNull.equals(activeMoveCommand)) {
             activeMoveCommand = moveDirOrNull;
             sendCommand(client, "player " + botName + " " + moveDirOrNull);
@@ -1898,6 +1907,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
             activeMoveCommand = null;
             if (client != null && client.player != null) {
                 sendCommand(client, "player " + botName + " move");
+            }
+        }
+        if (movementOverrideTagActive) {
+            movementOverrideTagActive = false;
+            if (client != null && client.player != null) {
+                sendCommand(client, "tag " + botName + " remove botrinex_movement_override");
             }
         }
     }
