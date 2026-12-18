@@ -211,6 +211,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     // Strafe & post-hit tap-back states
     private int strafeTicksRemaining= 0;
     private String strafeSideDir= null;
+    private String lastAlternatingStrafeDir= "move right";
+    private int foodRetreatJumpCooldownTicks= 0;
     private int postHitBackStep= 0;
 
     // Spin around opponent state (no jump continuous; uses move left)
@@ -1655,6 +1657,27 @@ public class PvPBotLT4Client implements ClientModInitializer {
         Player opponent,
         boolean oppTouchingCobweb
     ) {
+
+        // While actually consuming food under close weapon pressure, retreat slowly and
+        // keep jumping on grounded ticks. This branch owns movement until eating ends.
+        if (foodRetreatJumpCooldownTicks > 0) foodRetreatJumpCooldownTicks--;
+        boolean closeWeaponPressure = opponent != null && opponent.isAlive()
+            && bot.distanceTo(opponent) <= 5.0
+            && (isWeaponItem(opponent.getMainHandItem()) || isWeaponItem(opponent.getOffhandItem()));
+        if (bot.isUsingItem() && isHoldingFood(bot) && closeWeaponPressure
+            && (client.level == null || !isEntityTouchingAnyCobweb(client.level, bot))) {
+            criticalModeActive = false;
+            criticalModeTargetUuid = null;
+            pendingCritJumpAfterLanding = false;
+            strafeTicksRemaining = 0;
+            strafeSideDir = null;
+            applyMoveCommand(client, "move backward", false);
+            if (bot.onGround() && foodRetreatJumpCooldownTicks <= 0) {
+                sendCommand(client, "player " + botName + " jump once");
+                foodRetreatJumpCooldownTicks = 3;
+            }
+            return;
+        }
 
         if (criticalModeActive) {
             strafeTicksRemaining = 0;
@@ -4542,8 +4565,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        strafeSideDir = RANDOM.nextBoolean() ? "move left" : "move right";
-        strafeTicksRemaining = randomRange(8, 14);
+        // Fast DiaSMP neutral strafe: alternate sides with no pause; occasionally
+        // shorten one leg to create the requested 7-tap rhythm.
+        strafeSideDir = "move left".equals(lastAlternatingStrafeDir) ? "move right" : "move left";
+        lastAlternatingStrafeDir = strafeSideDir;
+        strafeTicksRemaining = RANDOM.nextFloat() < 0.25F ? randomRange(4, 6) : randomRange(8, 11);
         applyMoveCommand(client, strafeSideDir, false);
     }
 
