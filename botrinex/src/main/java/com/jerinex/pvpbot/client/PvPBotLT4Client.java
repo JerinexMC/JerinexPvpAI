@@ -1161,6 +1161,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 && manualActionIndex < manualActionCommands.size()
                 && manualActionCommands.get(manualActionIndex).equals("player " + botName + " jump once")) {
                 sendCommand(client, manualActionCommands.get(manualActionIndex++));
+            } else if (command.equals("player " + botName + " use once")
+                && manualActionIndex >= manualActionCommands.size()) {
+                // A standalone WCBUMP ends with use once; take a short lateral exit.
+                windChargeStrafeTicks = randomRange(2, 4);
+                windChargeStrafeDir = RANDOM.nextBoolean() ? "move left" : "move right";
             }
             return true;
         }
@@ -3123,6 +3128,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 sendCommand(client, "execute as " + botName + " at " + botName + " run rotate @s "
                     + String.format(Locale.ROOT, "%.1f %.1f", rot[0], rot[1]));
                 sendCommand(client, "player " + botName + " use once");
+                windChargeStrafeTicks = randomRange(2, 4);
+                windChargeStrafeDir = RANDOM.nextBoolean() ? "move left" : "move right";
                 botOffensiveWindChargeUses++;
             }
             windChargeTechStep = 0; windChargeMode = 0; windChargeHotbarSlot = -1;
@@ -5027,6 +5034,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     windChargeBumpAimPoint = null;
                 }
             }
+            // While the bump sequence owns the bot, run the post-throw side-step here.
+            if (actionPriorityTagActive && windChargeStrafeTicks > 0) {
+                windChargeStrafeTicks--;
+                String side = windChargeStrafeDir;
+                if (windChargeStrafeTicks == 0) windChargeStrafeDir = null;
+                applyMoveCommand(client, side, false);
+            }
             return;
         }
         if (windChargeBumpDelayTicks > 0) {
@@ -5056,6 +5070,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
             sendCommand(client, "player " + botName + " use once");
             windChargeBumpStep = 0;
+            windChargeStrafeTicks = randomRange(2, 4);
+            windChargeStrafeDir = RANDOM.nextBoolean() ? "move left" : "move right";
             windChargeBumpFoodReturnTicks = 32;
             windChargeBumpDelayTicks = 0;
         }
@@ -5168,7 +5184,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // the bot is at nine hearts or lower. Webbed bots always take the bait.
         if (preGapActiveTicks == 0 && preGapCooldownTicks <= 0
             && bot.getHealth() <= 18.0F && distance >= 5.0 && distance <= 15.0
-            && (isHoldingFood(opponent) || opponent.getFoodData().getSaturationLevel() >= 10.0F)) {
+            && (isHoldingFood(opponent) || opponent.getFoodData().getFoodLevel() >= 14
+                || opponent.getFoodData().getSaturationLevel() >= 5.0F)) {
             float chance = botTouchingCobweb ? 1.0F : 0.86F;
             int gappleSlot = findOrMoveHotbarSlot(bot, this::isGoldenApple, 3);
             if (gappleSlot > 0 && RANDOM.nextFloat() < chance) {
