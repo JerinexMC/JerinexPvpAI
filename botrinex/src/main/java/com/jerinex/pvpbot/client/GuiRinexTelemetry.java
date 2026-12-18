@@ -204,8 +204,10 @@ public final class GuiRinexTelemetry {
             previousUsing = using;
             previousShieldUse = shieldUse;
 
-            if (previousHealth >= 0 && player.getHealth() < previousHealth) {
-                lastEvent = "TOOK_DAMAGE";
+            boolean tookDamage = previousHealth >= 0 && player.getHealth() < previousHealth;
+            if (tookDamage) {
+                String incomingWeapon = opponent == null ? "unknown" : weaponClass(opponent.getMainHandItem());
+                lastEvent = "TOOK_DAMAGE_FROM:" + incomingWeapon;
                 if (opponent != null) {
                     lastOpponentHitType = classifyHit(opponent);
                     lastOpponentHitRange = player.distanceTo(opponent);
@@ -217,7 +219,7 @@ public final class GuiRinexTelemetry {
             previousHealth = player.getHealth();
             String currentHealthBand = healthBand(player.getHealth());
             if (!currentHealthBand.equals(previousHealthBand)) {
-                lastEvent = "SELF_HP_BAND:" + currentHealthBand;
+                if (!tookDamage) lastEvent = "SELF_HP_BAND:" + currentHealthBand;
                 previousHealthBand = currentHealthBand;
             }
 
