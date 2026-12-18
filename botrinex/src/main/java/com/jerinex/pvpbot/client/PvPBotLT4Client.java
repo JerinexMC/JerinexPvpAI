@@ -365,6 +365,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean actionPriorityTagActive = false;
     private int actionPriorityTicks = 0;
     private boolean foodRetreatActive = false;
+    private boolean foodRetreatSawUse = false;
+    private boolean foodRetreatFinishedWhileHeld = false;
     private boolean headWebEscapeActive = false;
     private boolean headWebEscapeFailed = false;
     private int headWebEscapeTicks = 0;
@@ -444,6 +446,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         actionPriorityTagActive = false;
         actionPriorityTicks = 0;
         foodRetreatActive = false;
+        foodRetreatSawUse = false;
+        foodRetreatFinishedWhileHeld = false;
         headWebEscapeActive = false;
         headWebEscapeFailed = false;
         headWebEscapeTicks = 0;
@@ -1983,15 +1987,34 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private boolean tickFoodRetreatMovement(Minecraft client, Player bot, Player opponent) {
-        // Start retreat as soon as food is selected/held, not only after use-item begins.
-        if (!isHoldingFood(bot) || opponent == null || !opponent.isAlive()) {
+        boolean holdingFood = isHoldingFood(bot);
+        boolean eatingFood = bot != null && bot.isUsingItem() && bot.getUseItem().has(DataComponents.FOOD);
+
+        if (!holdingFood || opponent == null || !opponent.isAlive()) {
             if (foodRetreatActive) {
                 foodRetreatActive = false;
                 sendCommand(client, "effect clear " + botName + " minecraft:slowness");
-                sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set " 
+                sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set "
                     + String.format(Locale.ROOT, "%.2f", DEFAULT_MOVEMENT_SPEED_BASE));
                 stopBotMove(client);
             }
+            foodRetreatSawUse = false;
+            if (!holdingFood) foodRetreatFinishedWhileHeld = false;
+            return false;
+        }
+
+        // Begin as soon as food is held, but once a completed eating action ends,
+        // do not keep retreating just because a stack remains in the selected slot.
+        if (foodRetreatFinishedWhileHeld && !eatingFood) return false;
+        if (eatingFood) foodRetreatFinishedWhileHeld = false;
+        if (foodRetreatActive && foodRetreatSawUse && !eatingFood) {
+            foodRetreatActive = false;
+            foodRetreatSawUse = false;
+            foodRetreatFinishedWhileHeld = true;
+            sendCommand(client, "effect clear " + botName + " minecraft:slowness");
+            sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set "
+                + String.format(Locale.ROOT, "%.2f", DEFAULT_MOVEMENT_SPEED_BASE));
+            stopBotMove(client);
             return false;
         }
 
@@ -2006,6 +2029,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             sendCommand(client, "effect give " + botName + " minecraft:slowness 999999 3 true");
             sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.10");
         }
+        if (eatingFood) foodRetreatSawUse = true;
         applyMoveCommand(client, retreatDirection, false);
         return true;
     }
@@ -3821,6 +3845,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             movementOverrideTagActive = false;
             activeMoveCommand = null;
             foodRetreatActive = false;
+            foodRetreatSawUse = false;
+            foodRetreatFinishedWhileHeld = false;
             manualActionCommands.clear();
             manualActionIndex = 0;
             pendingManualAction = null;
@@ -5572,6 +5598,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             actionPriorityTagActive = false;
             actionPriorityTicks = 0;
             foodRetreatActive = false;
+            foodRetreatSawUse = false;
+            foodRetreatFinishedWhileHeld = false;
             activeMoveCommand = null;
             movementOverrideTagActive = false;
             forwardSpeed7127Active = false;
