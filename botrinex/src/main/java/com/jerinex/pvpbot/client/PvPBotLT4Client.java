@@ -4719,7 +4719,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 return;
             }
             boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
-            if (criticalModeWasWebTrigger && opponentWebbed && opponent.getHealth() <= criticalWebStopHealth) {
+            if (criticalModeWasWebTrigger && opponent.getHealth() <= criticalWebStopHealth) {
                 exitCriticalMode(client);
                 return;
             }
@@ -4740,7 +4740,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
         boolean foodTrigger = distance <= 7.0
             && (isHoldingFood(opponent) || (opponent.isUsingItem() && isHoldingFood(opponent)));
-        boolean lowHealthTrigger = opponent.getHealth() <= 4.0F
+        boolean lowHealthTrigger = opponent.getHealth() <= 8.0F
             && opponent.getHealth() >= bot.getHealth();
         boolean webTrigger = opponentWebbed && !botWebbed;
 
