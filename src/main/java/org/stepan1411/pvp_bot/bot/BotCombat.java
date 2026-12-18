@@ -2145,8 +2145,7 @@ public class BotCombat {
                     if (!world.getBlockState(web).isOf(Blocks.COBWEB)) continue;
                     BlockPos[] candidates = {
                         web.up(), web.north(), web.south(), web.east(), web.west(),
-                        web.up().north(), web.up().south(), web.up().east(), web.up().west(),
-                        bot.getBlockPos().up()
+                        web.up().north(), web.up().south(), web.up().east(), web.up().west()
                     };
                     for (BlockPos candidate : candidates) {
                         if (world.getBlockState(candidate).isAir()) return candidate.toImmutable();
