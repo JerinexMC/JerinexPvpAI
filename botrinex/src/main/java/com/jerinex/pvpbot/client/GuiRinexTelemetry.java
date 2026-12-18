@@ -301,7 +301,7 @@ public final class GuiRinexTelemetry {
             + oneDecimal(player.getHealth()) + "," + player.getFoodData().getFoodLevel() + ","
             + itemName(main) + "," + itemName(off) + "," + player.isUsingItem() + ","
             + clean(lastUsedItem) + "," + clean(lastAim) + "," + clean(lastEvent) + ","
-            + clean(lastHitType) + "," + clean(lastOpponentHitType) + "," + oneDecimal(lastHitRange) + ","
+            + clean(lastHitType) + "," + clean(lastOpponentHitType) + "," + oneDecimal(lastHitRange) + "," + oneDecimal(lastOpponentHitRange) + ","
             + targetName + "," + oneDecimal(distance) + "," + (opponent == null ? -1 : oneDecimal(opponent.getHealth())) + ","
             + targetItem + "," + clean(targetState) + "," + baitLikely;
     }
