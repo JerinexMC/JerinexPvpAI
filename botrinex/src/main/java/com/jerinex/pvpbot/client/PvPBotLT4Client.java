@@ -402,6 +402,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (!CONTROLLERS.contains(this)) CONTROLLERS.add(this);
         if (selectedController == null) selectedController = this;
         registerCommands();
+        GuiRinexTelemetry.init();
         registerActionCommands();
         registerManualInventoryFeedbackListener();
         registerDisconnectCleanup();
