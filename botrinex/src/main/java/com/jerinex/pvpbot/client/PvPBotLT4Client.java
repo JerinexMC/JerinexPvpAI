@@ -114,6 +114,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean botPearlJumpedOnLanding= false;
     private int offensivePearlReactionTicks = -1;
     private int offensivePearlCooldownTicks = 0;
+    private int opponentPearlScanTicks = 0;
+    private UUID opponentPearlScanTargetUuid = null;
 
     // Hitselect state
 
@@ -455,6 +457,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         pearlAggroCooldownTicks = 0;
         offensivePearlReactionTicks = -1;
         offensivePearlCooldownTicks = 0;
+        opponentPearlScanTicks = 0;
+        opponentPearlScanTargetUuid = null;
         pearlReactionTicks = -1;
         trackedOpponentPearlUuid = null;
         trackedPearlLandingPos = null;
@@ -1307,6 +1311,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (healthLeadChaseCooldownTicks > 0) healthLeadChaseCooldownTicks--;
             if (pearlAggroCooldownTicks > 0) pearlAggroCooldownTicks--;
             if (offensivePearlCooldownTicks > 0) offensivePearlCooldownTicks--;
+            if (opponentPearlScanTicks > 0) opponentPearlScanTicks--;
             if (offensiveWindChargeCooldownTicks > 0) offensiveWindChargeCooldownTicks--;
             if (emergencyWindChargeCooldownTicks > 0) emergencyWindChargeCooldownTicks--;
             if (helmetAxeCooldownTicks > 0) helmetAxeCooldownTicks--;
@@ -5250,12 +5255,30 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean tickOffensivePearlAggro(Minecraft client, Player bot, Player opponent) {
         if (opponent == null || !opponent.isAlive()) {
             offensivePearlReactionTicks = -1;
+            opponentPearlScanTargetUuid = null;
+            opponentPearlScanTicks = 0;
+            sendCommand(client, "tag " + botName + " remove botrinex_target_has_pearl");
             return false;
         }
 
+        if (!opponent.getUUID().equals(opponentPearlScanTargetUuid)) {
+            opponentPearlScanTargetUuid = opponent.getUUID();
+            opponentPearlScanTicks = 0;
+            sendCommand(client, "tag " + botName + " remove botrinex_target_has_pearl");
+        }
+        // Other players' private inventory slots are not reliably mirrored client-side.
+        // Ask the server to maintain a short-lived tag from the actual inventory contents.
+        if (opponentPearlScanTicks <= 0) {
+            String targetName = opponent.getName().getString();
+            sendCommand(client, "execute if items entity " + targetName
+                + " container.* minecraft:ender_pearl run tag " + botName + " add botrinex_target_has_pearl");
+            sendCommand(client, "execute unless items entity " + targetName
+                + " container.* minecraft:ender_pearl run tag " + botName + " remove botrinex_target_has_pearl");
+            opponentPearlScanTicks = 10;
+        }
         boolean opponentEatingGapple = opponent.isUsingItem() && isHoldingGoldenApple(opponent);
-        boolean opponentHasPearl = hasAnyInInventory(opponent,
-            stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL));
+        boolean opponentHasPearl = bot.getTags().contains("botrinex_target_has_pearl")
+            || hasAnyInInventory(opponent, stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL));
         boolean eligible = bot.distanceTo(opponent) >= 6.0
             && opponentEatingGapple && opponentHasPearl;
 
