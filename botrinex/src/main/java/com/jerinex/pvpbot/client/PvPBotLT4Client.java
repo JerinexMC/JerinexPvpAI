@@ -4276,10 +4276,22 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         boolean valid = client.level != null && bot != null && bot.isAlive()
             && opponent != null && pos != null
+            && !isHoldingFood(bot) && !isBotHeadWebbed(client.level, bot)
+            && (lockedOpponentUuid == null || lockedOpponentUuid.equals(opponent.getUUID()))
             && isSafeCobwebPos(bot, pos)
             && isGroundWebReplaceable(client.level.getBlockState(pos))
             && isGroundWebReplaceable(client.level.getBlockState(pos.above()))
             && bot.hasLineOfSight(opponent);
+        if (valid) {
+            AABB placementBox = new AABB(pos);
+            for (Player nearby : client.level.players()) {
+                if (nearby != bot && nearby != opponent && nearby.isAlive()
+                    && placementBox.intersects(nearby.getBoundingBox())) {
+                    valid = false;
+                    break;
+                }
+            }
+        }
         if (valid) {
             String x = Integer.toString(pos.getX()), y = Integer.toString(pos.getY()), z = Integer.toString(pos.getZ());
             sendCommand(client, "execute if items entity " + botName
