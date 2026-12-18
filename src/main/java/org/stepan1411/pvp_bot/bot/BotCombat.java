@@ -2088,10 +2088,30 @@ public class BotCombat {
             world.setBlockState(placePos, Blocks.WATER.getDefaultState(), 3);
             world.playSound(null, placePos, SoundEvents.ITEM_BUCKET_EMPTY, SoundCategory.BLOCKS, 1.0f, 1.0f);
             state.cobwebWaterPos = placePos.toImmutable();
-            state.cobwebWaterRemoveTicks = 20;
+            // One nearby web: clear water after 10 ticks. Multiple nearby webs get
+            // a short 20-tick window so the bot can escape a denser web trap.
+            state.cobwebWaterRemoveTicks = getCobwebWaterRemoveTicks(bot);
             state.cobwebWaterCooldown = 100;
         }
         state.cobwebWaterDelay = -1;
+    }
+
+    private static int getCobwebWaterRemoveTicks(ServerPlayerEntity bot) {
+        BlockPos center = bot.getBlockPos();
+        int cobwebsWithinThree = 0;
+        for (int x = -3; x <= 3; x++) {
+            for (int y = -3; y <= 3; y++) {
+                for (int z = -3; z <= 3; z++) {
+                    if (x * x + y * y + z * z > 9) continue;
+                    BlockPos pos = center.add(x, y, z);
+                    if (bot.getEntityWorld().getBlockState(pos).isOf(Blocks.COBWEB)) {
+                        cobwebsWithinThree++;
+                        if (cobwebsWithinThree >= 2) return 20;
+                    }
+                }
+            }
+        }
+        return 10;
     }
 
     private static int getCobwebWaterDelay(ServerPlayerEntity bot, CombatState state) {
