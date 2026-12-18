@@ -1081,11 +1081,18 @@ public class BotCombat {
             org.stepan1411.pvp_bot.bot.BotUtils.unequipShieldFromMainHand(bot);
         }
 
+        if (bot.getCommandTags().contains("botrinex_sneakhit_warmup")
+            || bot.getCommandTags().contains("botrinex_flank_approach")) {
+            return;
+        }
+
         if (distance <= meleeRange && state.attackCooldown <= 0) {
             if (state.hitSelectDelayTicks > 0) {
                 return;
             }
-            if (bot.isBlocking() && (state.shieldPredictTicks > 0 || state.shieldHoldTicks > 0 || utilsState.blockHoldTicks > 0)) {
+            if (bot.isBlocking() || state.isUsingShield || utilsState.isBlocking
+                || state.shieldPredictTicks > 0 || state.shieldHoldTicks > 0
+                || utilsState.blockHoldTicks > 0) {
                 return;
             }
 
