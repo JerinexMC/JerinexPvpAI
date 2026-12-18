@@ -27,6 +27,7 @@ public final class GuiRinexTestMode {
     private static int jumpCooldown = 0;
     private static int ticks = 0;
     private static int decisions = 0;
+    private static int previousOpponentHurtTime = 0;
 
     private GuiRinexTestMode() {}
 
@@ -47,6 +48,7 @@ public final class GuiRinexTestMode {
                             jumpCooldown = 0;
                             ticks = 0;
                             decisions = 0;
+                            previousOpponentHurtTime = 0;
                             ctx.getSource().sendFeedback(Component.literal(
                                 "§a[TestMode] Mimic enabled for " + bot + ". Loaded " + loaded
                                     + " jump examples. Experimental jump timing only."));
@@ -135,12 +137,25 @@ public final class GuiRinexTestMode {
             double d = bot.distanceTo(candidate);
             if (d < nearest) { nearest = d; opponent = candidate; }
         }
-        if (opponent == null || !bot.onGround() || bot.isUsingItem() || jumpCooldown > 0) return;
+        if (opponent == null) { previousOpponentHurtTime = 0; return; }
+        if (!bot.onGround() || bot.isUsingItem() || jumpCooldown > 0) {
+            previousOpponentHurtTime = opponent.hurtTime;
+            return;
+        }
 
         String ownWeapon = weapon(bot);
         String enemyWeapon = weapon(opponent);
         double hp = bot.getHealth();
         double enemyHp = opponent.getHealth();
+        boolean newlyHurt = opponent.hurtTime > 0 && previousOpponentHurtTime <= 0;
+        previousOpponentHurtTime = opponent.hurtTime;
+        if (newlyHurt && hasMatchingUppercut(hp, nearest, enemyHp, ownWeapon, enemyWeapon)) {
+            client.player.connection.sendCommand("player " + activeBot + " jump once");
+            jumpCooldown = 7;
+            decisions++;
+            client.player.displayClientMessage(Component.literal("§b[TestMode] Recorded-style uppercut #" + decisions), true);
+            return;
+        }
 
         // Nearest-neighbour matching over recorded jump moments. HP is deliberately
         // continuous: no single hard-coded HP threshold determines whether to jump.
@@ -166,6 +181,20 @@ public final class GuiRinexTestMode {
                     "§b[TestMode] Recorded-style jump #" + decisions + " (match " + String.format(Locale.ROOT, "%.1f", best) + ")"), true);
             }
         }
+    }
+
+    private static boolean hasMatchingUppercut(double hp, double distance, double enemyHp,
+                                               String ownWeapon, String enemyWeapon) {
+        for (JumpExample sample : EXAMPLES) {
+            if (!sample.uppercut) continue;
+            double score = Math.abs(sample.hp - hp) * 0.75
+                + Math.abs(sample.distance - distance) * 1.8
+                + (sample.enemyHp >= 0 ? Math.abs(sample.enemyHp - enemyHp) * 0.25 : 0)
+                + (sample.selfWeapon.equals(ownWeapon) ? 0 : 1.5)
+                + (sample.targetWeapon.equals(enemyWeapon) ? 0 : 1.0);
+            if (score <= 5.5) return true;
+        }
+        return false;
     }
 
     private static String weapon(Player player) {
