@@ -1393,7 +1393,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 tickWindChargeHealFollowup(client, bot);
                 tickWindChargeAndSpearTechs(client, bot, botTouchingCobweb);
                 tickPostWindChargeSpear(client, bot, botTouchingCobweb);
-                if (pearlAggroEnabled) handlePearlAggro(client, bot, opponent);
+                if (pearlAggroEnabled) {
+                    handlePearlAggro(client, bot, opponent);
+                } else {
+                    // Disabling PearlAggro must not leave its old reaction state holding
+                    // the global action-priority lock forever.
+                    pearlReactionTicks = -1;
+                    pearlSequenceStep = 0;
+                    botPearlInFlight = false;
+                    botPearlFlightTicks = 0;
+                    botPearlJumpedOnLanding = false;
+                }
                 // Do not issue food-retreat movement while a wind-charge/spear/manual sequence owns the bot.
                 syncActionPriorityTag(client);
                 tickActionPriorityWatchdog(client);
@@ -1621,8 +1631,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (opponent != null && opponent.isAlive()
                 && (oppTouchingCobweb || isHoldingFood(opponent) || isOpponentRunningAway(opponent, bot))) {
                 if (botForcedShieldActive || bot.isBlocking()) {
+                    boolean wasForced = botForcedShieldActive;
                     stopBotForcedShield(client);
-                    sendCommand(client, "player " + botName + " use");
+                    if (!wasForced && bot.isBlocking()) {
+                        sendCommand(client, "player " + botName + " use");
+                    }
                 }
             } else {
                 handleBotShieldingLogic(client, bot, opponent, botTookDamage);
@@ -3907,8 +3920,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && (isEntityTouchingAnyCobweb(client.level, opponent)
                 || isHoldingFood(opponent) || isOpponentRunningAway(opponent, bot))) {
             if (botForcedShieldActive || bot.isBlocking()) {
+                boolean wasForced = botForcedShieldActive;
                 stopBotForcedShield(client);
-                sendCommand(client, "player " + botName + " use");
+                if (!wasForced && bot.isBlocking()) {
+                    sendCommand(client, "player " + botName + " use");
+                }
             }
             return;
         }
@@ -3974,9 +3990,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 sendCommand(client, "player " + botName + " use continuous");
             }
 
-            // A longer hold is allowed while the opponent remains above three hearts.
+            // The configured 0.4-3 second hold is a hard maximum. Do not renew it
+            // indefinitely while the opponent remains nearby.
             if (botShieldHoldTicks <= 0) {
-                botShieldHoldTicks = randomRange(20, 40);
+                stopBotForcedShield(client);
+                return;
             }
 
             if ((clientTicks - lastShieldJumpTick) >= 18 && RANDOM.nextFloat() < 0.20F) {
@@ -4888,15 +4906,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void tickShieldPunish(Minecraft client, Player bot, Player opponent, boolean botTookDamage) {
-        if (pendingShieldReholdTicks > 0) {
-            pendingShieldReholdTicks--;
-            if (pendingShieldReholdTicks == 0 && botHasShield(bot) && !isHoldingFood(bot)) {
-                botForcedShieldActive = true;
-                botShieldHoldTicks = Math.max(botShieldHoldTicks, 8);
-                sendCommand(client, "player " + botName + " use continuous");
-            }
-        }
-
         if (opponent == null || !opponent.getUUID().equals(shieldObservedOpponentUuid)) {
             wasOpponentSwingingAtShield = false;
         }
@@ -4910,13 +4919,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
         boolean opponentCloseAndFacing = opponent != null && opponent.isAlive()
             && bot.distanceTo(opponent) <= 3.7 && isGenerallyFacing(opponent, bot);
 
+        // Keep the shield raised for its 0.4-3 second window, but drop it early
+        // when an opponent actually connects with it. Never pulse use/re-hold every few ticks.
         if (shieldWasUp && botHasShield(bot) && opponentCloseAndFacing
             && (botTookDamage || freshSwingAtShield) && shieldPunishCooldownTicks <= 0) {
-            // One right-click releases the continuously raised shield for a tick.
-            // Stepan's existing auto-hit gets that opening; the shield is then raised again.
-            sendCommand(client, "player " + botName + " use");
-            pendingShieldReholdTicks = 1;
-            shieldPunishCooldownTicks = 8;
+            if (botForcedShieldActive) {
+                stopBotForcedShield(client);
+            } else if (bot.isBlocking()) {
+                sendCommand(client, "player " + botName + " use");
+            }
+            pendingShieldReholdTicks = -1;
+            shieldPunishCooldownTicks = randomRange(8, 60);
         }
 
         wasBotBlocking = botForcedShieldActive || isEntityShielding(bot);
@@ -5526,7 +5539,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
         actionPriorityTicks++;
-        if (actionPriorityTicks > 1200) {
+        if (actionPriorityTicks > 400) {
             System.err.println("[BotRinex] Clearing a stuck special-action lock for " + botName);
             sendCommand(client, "player " + botName + " stop");
             sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 4");
@@ -5594,6 +5607,23 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private static void sendCommand(Minecraft client, String commandWithoutSlash) {
+        // Cobweb placement is command/setblock-only. Never let a normal player-use
+        // command place the held cobweb at the bot's own feet.
+        if (client != null && client.level != null && commandWithoutSlash.startsWith("player ")) {
+            int nameEnd = commandWithoutSlash.indexOf(' ', 7);
+            if (nameEnd > 7) {
+                String actorName = commandWithoutSlash.substring(7, nameEnd);
+                String action = commandWithoutSlash.substring(nameEnd + 1);
+                if (action.equals("use") || action.startsWith("use ")) {
+                    for (Player candidate : client.level.players()) {
+                        if (candidate.getName().getString().equals(actorName)
+                            && candidate.getMainHandItem().is(Items.COBWEB)) {
+                            return;
+                        }
+                    }
+                }
+            }
+        }
         if (client != null && client.getConnection() != null) {
             client.getConnection().sendCommand(commandWithoutSlash);
         }
