@@ -112,6 +112,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean botPearlInFlight= false;
     private int botPearlFlightTicks= 0;
     private boolean botPearlJumpedOnLanding= false;
+    private int offensivePearlReactionTicks = -1;
+    private int offensivePearlCooldownTicks = 0;
 
     // Hitselect state
 
@@ -451,6 +453,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         manualSpearTargetUuid = null;
         timedCobwebs.clear();
         pearlAggroCooldownTicks = 0;
+        offensivePearlReactionTicks = -1;
+        offensivePearlCooldownTicks = 0;
         pearlReactionTicks = -1;
         trackedOpponentPearlUuid = null;
         trackedPearlLandingPos = null;
@@ -1129,6 +1133,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
             case "pearl" -> {
                 manualActionCommands.add("player " + botName + " stop");
                 manualActionCommands.add("player " + botName + " hotbar " + slot);
+                if (opponent != null && opponent.isAlive()) {
+                    double distance = bot.distanceTo(opponent);
+                    Vec3 lead = opponent.position().add(opponent.getDeltaMovement().scale(Math.min(8.0, distance * 0.35)));
+                    Vec3 aimPoint = new Vec3(lead.x, opponent.getEyeY() + 0.20 + Math.min(0.80, distance * 0.025), lead.z);
+                    manualActionCommands.add(buildPlayerLookCommand(bot, aimPoint));
+                }
                 manualActionCommands.add("player " + botName + " use once");
             }
             default -> { return false; }
@@ -1296,6 +1306,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (maceMirrorTechCooldownTicks > 0) maceMirrorTechCooldownTicks--;
             if (healthLeadChaseCooldownTicks > 0) healthLeadChaseCooldownTicks--;
             if (pearlAggroCooldownTicks > 0) pearlAggroCooldownTicks--;
+            if (offensivePearlCooldownTicks > 0) offensivePearlCooldownTicks--;
             if (offensiveWindChargeCooldownTicks > 0) offensiveWindChargeCooldownTicks--;
             if (emergencyWindChargeCooldownTicks > 0) emergencyWindChargeCooldownTicks--;
             if (helmetAxeCooldownTicks > 0) helmetAxeCooldownTicks--;
@@ -2791,9 +2802,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // One attempt per second while food remains in the main hand.
         foodTechRepeatTicks = 20;
-        boolean chooseWind = hasWind && (!hasSpear || RANDOM.nextBoolean());
+        boolean chooseWind = hasWind && (!hasSpear || RANDOM.nextFloat() < 0.85F);
         if (chooseWind) {
             if (queueManualAction(client, bot, null, "wcrun", windSlot)) {
+                int foodSlot = getSelectedHotbarIndex(bot) + 1;
+                windHealFoodSlot = foodSlot;
+                windHealReturnSlot = foodSlot;
+                windHealDelayTicks = 1;
+                windHealEatTicks = 0;
                 requestActionPriority(client);
             }
         } else if (queueManualAction(client, bot, null, "slunge", spearSlot)) {
@@ -5230,7 +5246,45 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return true;
     }
 
+    private boolean tickOffensivePearlAggro(Minecraft client, Player bot, Player opponent) {
+        if (opponent == null || !opponent.isAlive()) {
+            offensivePearlReactionTicks = -1;
+            return false;
+        }
+
+        boolean opponentEatingGapple = opponent.isUsingItem() && isHoldingGoldenApple(opponent);
+        boolean opponentHasPearl = hasAnyInInventory(opponent,
+            stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL));
+        boolean eligible = bot.distanceTo(opponent) >= 6.0
+            && opponentEatingGapple && opponentHasPearl;
+
+        if (!eligible) {
+            offensivePearlReactionTicks = -1;
+            return false;
+        }
+        if (offensivePearlCooldownTicks > 0) return false;
+        if (offensivePearlReactionTicks < 0) {
+            offensivePearlReactionTicks = randomRange(5, 10);
+            return false;
+        }
+
+        if (offensivePearlReactionTicks > 0) offensivePearlReactionTicks--;
+        if (offensivePearlReactionTicks > 0) return false;
+
+        int pearlSlot = findOrMoveHotbarSlot(bot,
+            stack -> !stack.isEmpty() && stack.is(Items.ENDER_PEARL), 4);
+        offensivePearlReactionTicks = -1;
+        if (pearlSlot > 0 && queueManualAction(client, bot, opponent, "pearl", pearlSlot)) {
+            requestActionPriority(client);
+            offensivePearlCooldownTicks = 200;
+            return true;
+        }
+        offensivePearlCooldownTicks = 40;
+        return false;
+    }
+
     private void tickNewCombatTriggers(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
+        if (tickOffensivePearlAggro(client, bot, opponent)) return;
         // A bored bot occasionally tests a WCRUN, with a long randomized interval.
         if (boredWindRunCooldownTicks <= 0 && windChargesEnabled && !botTouchingCobweb
             && !bot.isInWater() && !isSpecialActionLocked()) {
@@ -5292,10 +5346,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // Heal-bait: mirror the opponent's food/saturation at 5-15 blocks when
         // the bot is at nine hearts or lower. Webbed bots always take the bait.
         if (preGapActiveTicks == 0 && preGapCooldownTicks <= 0
-            && bot.getHealth() <= 18.0F && distance >= 5.0 && distance <= 15.0
+            && bot.getHealth() <= 18.0F && opponent.getHealth() >= bot.getHealth() + 4.0F
+            && distance >= 5.0 && distance <= 15.0
             && (isHoldingFood(opponent) || opponent.getFoodData().getFoodLevel() >= 14
                 || opponent.getFoodData().getSaturationLevel() >= 5.0F)) {
-            float chance = botTouchingCobweb ? 1.0F : 0.86F;
+            boolean botHasWindCharges = hasAnyInInventory(bot,
+                stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE));
+            float chance = botTouchingCobweb ? 1.0F : (botHasWindCharges ? 0.45F : 0.86F);
             int gappleSlot = findOrMoveHotbarSlot(bot, this::isGoldenApple, 3);
             if (gappleSlot > 0 && RANDOM.nextFloat() < chance) {
                 requestActionPriority(client);
