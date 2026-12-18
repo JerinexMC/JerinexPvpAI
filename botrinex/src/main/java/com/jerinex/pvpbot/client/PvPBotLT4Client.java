@@ -403,6 +403,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (selectedController == null) selectedController = this;
         registerCommands();
         GuiRinexTelemetry.init();
+        GuiRinexTestMode.init();
         registerActionCommands();
         registerManualInventoryFeedbackListener();
         registerDisconnectCleanup();
