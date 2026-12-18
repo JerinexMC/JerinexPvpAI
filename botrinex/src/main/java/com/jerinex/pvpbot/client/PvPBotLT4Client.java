@@ -1969,7 +1969,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private boolean tickFoodRetreatMovement(Minecraft client, Player bot, Player opponent) {
-        if (!isEatingFood(bot) || opponent == null || !opponent.isAlive()) {
+        // Start retreat as soon as food is selected/held, not only after use-item begins.
+        if (!isHoldingFood(bot) || opponent == null || !opponent.isAlive()) {
             if (foodRetreatActive) {
                 foodRetreatActive = false;
                 sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.10");
