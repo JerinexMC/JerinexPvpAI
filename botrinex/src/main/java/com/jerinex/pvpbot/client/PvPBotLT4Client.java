@@ -1705,13 +1705,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
             randomWasdTicksRemaining = 0; randomWasdDir = null;
             aggroActiveTicks = Math.max(aggroActiveTicks, 2);
             if (aggroDistance > 5.0) {
-                applyMoveCommand(client, "move forward", false);
+                applyMoveCommand(client, null, false);
                 if (bot.onGround() && aggroJumpCooldownTicks <= 0) {
                     sendCommand(client, "player " + botName + " jump once");
                     aggroJumpCooldownTicks = 6;
                 }
             } else {
-                applyMoveCommand(client, "move forward", false);
+                applyMoveCommand(client, null, false);
             }
             return;
         }
