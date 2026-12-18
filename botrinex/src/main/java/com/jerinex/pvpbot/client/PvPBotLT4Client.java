@@ -1978,7 +1978,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (!isHoldingFood(bot) || opponent == null || !opponent.isAlive()) {
             if (foodRetreatActive) {
                 foodRetreatActive = false;
-                sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.10");
+                sendCommand(client, "effect clear " + botName + " minecraft:slowness");
+                sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set " 
+                    + String.format(Locale.ROOT, "%.2f", DEFAULT_MOVEMENT_SPEED_BASE));
                 stopBotMove(client);
             }
             return false;
@@ -1991,7 +1993,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         if (!foodRetreatActive) {
             foodRetreatActive = true;
-            sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.025");
+            // Slowness IV makes the retreat deliberately gradual while food is held.
+            sendCommand(client, "effect give " + botName + " minecraft:slowness 999999 3 true");
+            sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.10");
         }
         applyMoveCommand(client, retreatDirection, false);
         return true;
