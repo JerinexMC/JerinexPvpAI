@@ -5075,6 +5075,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (preGapActiveTicks == 0) {
             webGappleRetreatTicks = 0;
             sendCommand(client, "player " + botName + " stop");
+            stopBotMove(client);
             sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.10");
             if (baitRetreatActive) {
                 sendCommand(client, "effect clear " + botName + " minecraft:slowness");
@@ -5176,7 +5177,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 sendCommand(client, "player " + botName + " hotbar " + gappleSlot);
                 sendCommand(client, "player " + botName + " use continuous");
                 sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.025");
-                sendCommand(client, "player " + botName + " move backward");
+                applyMoveCommand(client, "move backward", false);
                 preGapActiveTicks = 32;
                 webGappleRetreatTicks = 32;
                 preGapCooldownTicks = randomRange(600, 1200);
@@ -5194,7 +5195,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 sendCommand(client, "player " + botName + " hotbar " + gappleSlot);
                 sendCommand(client, "player " + botName + " use continuous");
                 sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.025");
-                sendCommand(client, "player " + botName + " move backward");
+                applyMoveCommand(client, "move backward", false);
                 preGapActiveTicks = 32;
                 webGappleRetreatTicks = 32;
             }
