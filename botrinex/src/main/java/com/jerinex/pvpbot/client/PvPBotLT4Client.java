@@ -4586,7 +4586,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         // Disengage when at least two hearts behind and the encounter has opened up.
-        if (distance >= 3.1 && opponent.getHealth() >= bot.getHealth() + 4.0F
+        if (distance > 3.5 && opponent.getHealth() >= bot.getHealth() + 4.0F
             && bot.getFoodData().getSaturationLevel() < 19.0F) {
             int foodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
             if (foodSlot > 0) {
@@ -4671,7 +4671,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             diaShieldWaitTicks = 0;
         }
 
-        if (distance > 3.25 || diaReactionTicks > 0 || diaShieldWaitTicks > 0
+        if (distance > 3.25 || diaReactionTicks > 0 || (diaShieldWaitTicks > 0 && diaShieldWaitTicks < 20)
             || bot.getAttackStrengthScale(0.0F) < 0.92F) return;
 
         // A jump locks attacks until descent. Axe attacks are always falling-only.
