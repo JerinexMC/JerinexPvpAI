@@ -4625,6 +4625,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         // Freestyle sequence after a defensive retreat: left, back, right, with varied lengths.
+        if (diaFreestyleTicks > 0 && distance <= 3.4) { diaFreestyleTicks = 0; diaFreestyleStep = 0; }
         if (diaFreestyleTicks > 0) {
             diaFreestyleTicks--;
             String direction = switch (diaFreestyleStep % 3) {
