@@ -2054,11 +2054,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         if (!foodRetreatActive) {
             foodRetreatActive = true;
-            // Slowness IV makes the retreat deliberately gradual while food is held.
             sendCommand(client, "effect give " + botName + " minecraft:slowness 999999 3 true");
             sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.10");
+            if (bot.distanceTo(opponent) <= 4.0) {
+                sendCommand(client, "player " + botName + " look back");
+                sendCommand(client, "player " + botName + " jump once");
+                if (!eatingFood) sendCommand(client, "player " + botName + " use continuous");
+                retreatDirection = "move forward";
+            }
         }
         if (eatingFood) foodRetreatSawUse = true;
+        // Once turned around, forward movement carries the bot away from the opponent.
         applyMoveCommand(client, retreatDirection, false);
         return true;
     }
