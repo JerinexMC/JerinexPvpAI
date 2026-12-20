@@ -5357,18 +5357,25 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (!criticalModeHasCrit && !pendingCritJumpAfterLanding && bot.onGround()
                 && criticalModeJumpRetryTicks <= 0) {
                 sendCommand(client, "player " + botName + " jump once");
-                criticalModeJumpRetryTicks = 3;
+                criticalModeJumpRetryTicks = 1;
             }
             return;
         }
 
-        if (opponent == null || !opponent.isAlive() || isSpecialActionLocked()
-            || isComboStrafeModeActive()) return;
+        if (opponent == null || !opponent.isAlive() || isSpecialActionLocked()) return;
 
         double distance = bot.distanceTo(opponent);
         boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
-        boolean foodTrigger = distance <= 7.0
-            && (isHoldingFood(opponent) || (opponent.isUsingItem() && isHoldingFood(opponent)));
+        boolean foodTrigger = distance <= 7.0 && isHoldingFood(opponent);
+        if (foodTrigger) {
+            // Food pressure overrides an in-progress lateral combo; don't let strafing delay crit mode.
+            strafeTicksRemaining = 0;
+            strafeSideDir = null;
+            postHitBackStep = 0;
+            stopBotMove(client);
+        } else if (isComboStrafeModeActive()) {
+            return;
+        }
         boolean lowHealthTrigger = opponent.getHealth() <= 8.0F
             && opponent.getHealth() >= bot.getHealth();
         boolean webTrigger = opponentWebbed && !botWebbed;
