@@ -4563,6 +4563,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
         diaLastBotHurtTime = bot.hurtTime;
 
+        // A webbed opponent cancels every freestyle/back-away sequence immediately.
+        if (opponentTouchingCobweb) {
+            diaRetreatTicks = 0;
+            diaFreestyleTicks = 0;
+            diaFreestyleStep = 0;
+        }
+
         boolean botFalling = !bot.onGround() && bot.getDeltaMovement().y < -0.03;
         if (!bot.onGround() && bot.getDeltaMovement().y > 0.02) { diaJumpLocked = true; diaJumpSawAirborne = true; }
         if (botFalling && !diaWasFalling && bot.getHealth() <= 14.0F && opponent.getHealth() <= 14.0F
