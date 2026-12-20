@@ -3343,8 +3343,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return false;
         }
         if (isBotEatingOrHealing(bot)) {
-            if (bot.onGround() && maceModeStep == 0 && maceModeCooldownTicks <= 0) {
+            if (bot.onGround() && maceModeCooldownTicks <= 0) {
+                maceModeStep = 0;
+                maceModeDelayTicks = 0;
                 return startMaceModeWcrun(client, bot, opponent, windSlot, true);
+            }
+            if (!bot.onGround()) {
+                // Never swap away from food during an airborne heal.
+                maceModeStep = 0;
+                maceModeDelayTicks = 0;
             }
             return false;
         }
@@ -3400,6 +3407,18 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 weaponSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(ItemTags.SWORDS), 1);
                 useAxe = false;
             }
+            if (opponentHasMace && distance <= 5.0 && RANDOM.nextBoolean()) {
+                int shieldSlot = findOrMoveHotbarSlot(bot,
+                    stack -> !stack.isEmpty() && stack.is(Items.SHIELD), 0);
+                if (shieldSlot > 0) {
+                    sendCommand(client, "player " + botName + " hotbar " + shieldSlot);
+                    sendCommand(client, "player " + botName + " use continuous");
+                    maceModeShieldActive = true;
+                    maceModeStep = 4;
+                    maceModeDelayTicks = 8;
+                    return true;
+                }
+            }
             if (weaponSlot > 0) {
                 sendCommand(client, "player " + botName + " hotbar " + weaponSlot);
                 sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(1.0F)));
@@ -3423,6 +3442,30 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 return true;
             }
             maceModeStep = 3; // Shield break is not required for the mace follow-up.
+        }
+
+        if (maceModeStep == 4) {
+            boolean opponentSwingEdge = opponent.swinging && !wasOpponentSwingingAtMaceShield;
+            wasOpponentSwingingAtMaceShield = opponent.swinging;
+            if (opponentSwingEdge || bot.hurtTime > 0 || maceModeDelayTicks-- <= 0
+                || (bot.getDeltaMovement().y < -0.01 && distance <= 3.3)) {
+                stopMaceModeShield(client);
+                maceModeStep = 3;
+                maceModeDelayTicks = 0;
+            } else {
+                return true;
+            }
+        }
+
+        if (opponentHasMace && maceModeCounterReady && !bot.onGround()
+            && bot.getDeltaMovement().y < -0.01 && bot.fallDistance > 0.0F && distance <= 3.3) {
+            stopMaceModeShield(client);
+            sendCommand(client, "player " + botName + " hotbar " + maceSlot);
+            sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(1.0F)));
+            sendCommand(client, "player " + botName + " attack once");
+            maceModeCounterReady = false;
+            maceModeCooldownTicks = 8;
+            return true;
         }
 
         if (maceModeStep == 3) {
