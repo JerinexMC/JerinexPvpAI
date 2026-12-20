@@ -5759,9 +5759,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return true;
         }
 
-        if (customHealingMode == 2 || customHealingMode == 3) {
+        if (customHealingMode == 2 || customHealingMode == 3 || customHealingMode == 4) {
             double distance = bot.distanceTo(opponent);
-            if (customHealingMode == 3 && (botTouchingCobweb || distance <= 3.0)) {
+            if ((customHealingMode == 3 || customHealingMode == 4)
+                && (botTouchingCobweb || distance <= 3.0)) {
                 stopCustomHealing(client, bot);
                 return false;
             }
@@ -5769,23 +5770,36 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 stopCustomHealing(client, bot);
                 return false;
             }
+            if (customHealingMode == 3) {
+                if (distance < 5.0) {
+                    Vec3 away = bot.position().subtract(opponent.position());
+                    Vec3 flatAway = new Vec3(away.x, 0.0, away.z);
+                    if (flatAway.lengthSqr() < 0.001) flatAway = new Vec3(0.0, 0.0, 1.0);
+                    flatAway = flatAway.normalize();
+                    sendCommand(client, buildPlayerLookCommand(bot,
+                        bot.position().add(flatAway.scale(4.0)).add(0.0, 1.0, 0.0)));
+                    applyMoveCommand(client, "move forward", false);
+                    sendCommand(client, "player " + botName + " jump continuous");
+                    return true;
+                }
+                int foodSlot = findHealingFoodSlot(bot);
+                if (foodSlot < 1) {
+                    stopCustomHealing(client, bot);
+                    return false;
+                }
+                customHealingMode = 4;
+                customHealingTicks = 32;
+                sendCommand(client, "player " + botName + " stop");
+                sendCommand(client, "player " + botName + " hotbar " + foodSlot);
+                sendCommand(client, "player " + botName + " use continuous");
+                return true;
+            }
             if (!hasHealingNeed(bot) || customHealingTicks <= 0 || !bot.isUsingItem()) {
                 stopCustomHealing(client, bot);
                 return false;
             }
             customHealingTicks--;
-            if (customHealingMode == 2) {
-                applyMoveCommand(client, "move backward", false);
-            } else {
-                Vec3 away = bot.position().subtract(opponent.position());
-                Vec3 flatAway = new Vec3(away.x, 0.0, away.z);
-                if (flatAway.lengthSqr() < 0.001) flatAway = new Vec3(0.0, 0.0, 1.0);
-                flatAway = flatAway.normalize();
-                Vec3 lookBehind = bot.position().add(flatAway.scale(4.0)).add(0.0, 1.0, 0.0);
-                sendCommand(client, buildPlayerLookCommand(bot, lookBehind));
-                applyMoveCommand(client, "move forward", false);
-                sendCommand(client, "player " + botName + " jump continuous");
-            }
+            if (customHealingMode == 2) applyMoveCommand(client, "move backward", false);
             return true;
         }
 
@@ -5812,18 +5826,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (foodSlot > 0) {
                 customHealingMode = 3;
                 customHealingTargetUuid = opponent.getUUID();
-                customHealingTicks = 32;
+                customHealingTicks = 0;
                 sendCommand(client, "player " + botName + " stop");
-                sendCommand(client, "player " + botName + " hotbar " + foodSlot);
-                sendCommand(client, "player " + botName + " use continuous");
-                Vec3 away = bot.position().subtract(opponent.position());
-                Vec3 flatAway = new Vec3(away.x, 0.0, away.z);
-                if (flatAway.lengthSqr() < 0.001) flatAway = new Vec3(0.0, 0.0, 1.0);
-                flatAway = flatAway.normalize();
-                sendCommand(client, buildPlayerLookCommand(bot,
-                    bot.position().add(flatAway.scale(4.0)).add(0.0, 1.0, 0.0)));
-                applyMoveCommand(client, "move forward", false);
-                sendCommand(client, "player " + botName + " jump continuous");
                 return true;
             }
         }
@@ -5952,64 +5956,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         double distance = bot.distanceTo(opponent);
         boolean opponentWebbed = isEntityTouchingAnyCobweb(client.level, opponent);
 
-        // Emergency escape at four hearts or less, within seven blocks. If both techs exist,
-        // choose spear or wind-charge equally; otherwise use whichever escape item is available.
-        if (lowHealthEscapeStep == 0 && lowHealthEscapeCooldownTicks <= 0
-            && bot.getHealth() <= 8.0F && distance <= 7.0 && !botTouchingCobweb && !bot.isInWater()) {
-            int spearSlot = findOrMoveHotbarSlot(bot, this::isSpearWithLunge, 2);
-            int foodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
-            int windSlot = findOrMoveHotbarSlot(bot,
-                stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
-            boolean hasSpear = spearSlot > 0;
-            boolean hasWind = windSlot > 0;
-            if (hasSpear || hasWind) {
-                boolean chooseWind = hasWind && (!hasSpear || RANDOM.nextBoolean());
-                startLowHealthEscape(client, bot, opponent, chooseWind ? windSlot : -1,
-                    chooseWind ? -1 : spearSlot, foodSlot);
-                return;
-            }
-        }
-
-        // Heal-bait: mirror the opponent's food/saturation at 5-15 blocks when
-        // the bot is at nine hearts or lower. Webbed bots always take the bait.
-        if (preGapActiveTicks == 0 && preGapCooldownTicks <= 0
-            && bot.getHealth() <= 18.0F && opponent.getHealth() >= bot.getHealth() + 4.0F
-            && distance >= 5.0 && distance <= 15.0
-            && (isHoldingFood(opponent) || opponent.getFoodData().getFoodLevel() >= 14
-                || opponent.getFoodData().getSaturationLevel() >= 5.0F)) {
-            boolean botHasWindCharges = hasAnyInInventory(bot,
-                stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE));
-            float chance = botTouchingCobweb ? 1.0F : (botHasWindCharges ? 0.45F : 0.86F);
-            int gappleSlot = findOrMoveHotbarSlot(bot, this::isGoldenApple, 3);
-            if (gappleSlot > 0 && RANDOM.nextFloat() < chance) {
-                requestActionPriority(client);
-                sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(1.0F)));
-                sendCommand(client, "player " + botName + " hotbar " + gappleSlot);
-                sendCommand(client, "player " + botName + " use continuous");
-                sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.025");
-                applyMoveCommand(client, "move backward", false);
-                preGapActiveTicks = 32;
-                webGappleRetreatTicks = 32;
-                preGapCooldownTicks = randomRange(600, 1200);
-                baitRetreatActive = true;
-                return;
-            }
-        }
-
-        // If the opponent is webbed and has a clear health advantage, slowly back away with a gapple.
-        if (opponentWebbed && !botTouchingCobweb && bot.getHealth() <= opponent.getHealth() - 6.0F
-            && webGappleRetreatTicks <= 0) {
-            int gappleSlot = findOrMoveHotbarSlot(bot, this::isGoldenApple, 3);
-            if (gappleSlot > 0) {
-                requestActionPriority(client);
-                sendCommand(client, "player " + botName + " hotbar " + gappleSlot);
-                sendCommand(client, "player " + botName + " use continuous");
-                sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.025");
-                applyMoveCommand(client, "move backward", false);
-                preGapActiveTicks = 32;
-                webGappleRetreatTicks = 32;
-            }
-        }
+        // Legacy low-health escape and pre-gap bait were replaced by tickCustomHealing.
         // A periodic WCBUMP: roughly every 15-23 seconds, independently of combo triggers.
         if (windChargeBumpCooldownTicks <= 0 && windChargesEnabled && !botTouchingCobweb
             && !opponentWebbed && !bot.isInWater() && !isSpecialActionLocked()) {
