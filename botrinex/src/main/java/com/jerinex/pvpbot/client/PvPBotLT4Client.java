@@ -172,6 +172,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int windChargeBumpDelayTicks = 0;
     private int windChargeBumpFoodSlot = -1;
     private int windChargeBumpFoodReturnTicks = 0;
+    private int windChargeBumpEatingTicks = 0;
     private Vec3 windChargeBumpAimPoint = null;
     private int boredWindRunCooldownTicks = 0;
     private boolean lungeChaseActive = false;
@@ -5597,6 +5598,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
         if (actualWindSlot < 1) { clearWindChargeBumpState(); return; }
         windChargeBumpFoodReturnTicks = 0;
+        windChargeBumpEatingTicks = 0;
         windChargeBumpAimPoint = RANDOM.nextBoolean()
             ? new Vec3(opponent.getX(), opponent.getY() + 0.05, opponent.getZ())
             : opponent.getEyePosition(1.0F);
@@ -5616,6 +5618,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         windChargeBumpDelayTicks = 0;
         windChargeBumpFoodSlot = -1;
         windChargeBumpFoodReturnTicks = 0;
+        windChargeBumpEatingTicks = 0;
         windChargeBumpAimPoint = null;
     }
 
@@ -5624,9 +5627,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (windChargeBumpFoodReturnTicks > 0) {
                 windChargeBumpFoodReturnTicks--;
                 if (windChargeBumpFoodReturnTicks == 0 && windChargeBumpFoodSlot > 0) {
+                    // The old follow-up selected food but never started eating.
                     sendCommand(client, "player " + botName + " hotbar " + windChargeBumpFoodSlot);
+                    sendCommand(client, "player " + botName + " use continuous");
                     windChargeBumpFoodSlot = -1;
+                    windChargeBumpEatingTicks = 32;
                     windChargeBumpAimPoint = null;
+                }
+            }
+            if (windChargeBumpEatingTicks > 0) {
+                windChargeBumpEatingTicks--;
+                if (windChargeBumpEatingTicks == 0) {
+                    sendCommand(client, "player " + botName + " stop");
+                    sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
+                    actionPriorityTagActive = false;
+                    actionPriorityTicks = 0;
                 }
             }
             // While the bump sequence owns the bot, run the post-throw side-step here.
