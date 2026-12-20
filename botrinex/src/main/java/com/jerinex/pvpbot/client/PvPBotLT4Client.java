@@ -376,6 +376,33 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private float manualSpearTargetHealth = -1.0F;
     private UUID manualSpearTargetUuid = null;
 
+
+    // DiaSMP-style realistic combat controller (independent from TestMode recordings).
+    private UUID diaTargetUuid = null;
+    private int diaReactionTicks = -1;
+    private boolean diaHasLandedHit = false;
+    private int diaUnansweredHits = 0;
+    private int diaLastBotHurtTime = 0;
+    private int diaMovementDecisionTicks = 0;
+    private int diaFreestyleTicks = 0;
+    private int diaFreestyleStep = 0;
+    private int diaWaitTicks = 0;
+    private int diaRetreatTicks = 0;
+    private boolean diaJumpLocked = false;
+    private boolean diaJumpSawAirborne = false;
+    private boolean diaRequireSecondFall = false;
+    private int diaFallCount = 0;
+    private boolean diaWasFalling = false;
+    private int diaStandoffTicks = 0;
+    private int diaJumpCooldownTicks = 0;
+    private boolean diaAxePhase = false;
+    private int diaAxeHits = 0;
+    private int diaAxeHitGoal = 2;
+    private int diaShieldWaitTicks = 0;
+    private int diaEatingTicks = 0;
+    private boolean diaEatingActive = false;
+    private int diaLastAttackTick = -100;
+
     private enum CobwebType {
         PREDICT_JUMP,
         HITWEB,
@@ -1541,7 +1568,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 && headWebbingCooldownRemaining <= 0
                 && opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 4.0
                 && !isHoldingFood(bot) && getEffectiveCobwebCount(bot) > 0
-                && RANDOM.nextFloat() < 0.65F) {
+                && RANDOM.nextFloat() < 0.50F) {
                 tryHeadWebbing(client, bot, opponent);
             }
 
@@ -1550,7 +1577,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 double dist = bot.distanceTo(opponent);
                 if (opponent.getHealth() <= 10.0F && dist >= 1.5 && dist <= 4.5) {
                     closeCobwebCooldownTicks = 20;
-                    if (RANDOM.nextFloat() < 0.85F) tryPlaceLowHpInsideCobweb(client, bot, opponent);
+                    if (RANDOM.nextFloat() < 0.50F) tryPlaceLowHpInsideCobweb(client, bot, opponent);
                 }
             }
 
@@ -1647,7 +1674,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 if (!predictWebAttemptedThisJump && !opponent.onGround() && opponent.getDeltaMovement().y < -0.12
                     && predictDistance >= 2.4 && predictDistance <= 4.0 && cobwebCooldownTicks <= 0) {
                     predictWebAttemptedThisJump = true;
-                    if (RANDOM.nextFloat() < 0.25F) {
+                    if (RANDOM.nextFloat() < 0.50F) {
                         Vec3 velocity = opponent.getDeltaMovement();
                         BlockPos landingPos = BlockPos.containing(opponent.getX() + velocity.x * 2.0,
                             opponent.getY() + velocity.y * 2.0, opponent.getZ() + velocity.z * 2.0);
@@ -1691,6 +1718,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
             // Single movement arbiter for this tick (no overlapping move / stop fights)
             arbitrateMovementForTick(client, bot, opponent, oppTouchingCobweb);
+
+            tickDiaSmpCombat(client, bot, opponent, botTookDamage, oppTouchingCobweb);
             tickActionPriorityWatchdog(client);
     }
 
@@ -2025,11 +2054,17 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         if (!foodRetreatActive) {
             foodRetreatActive = true;
-            // Slowness IV makes the retreat deliberately gradual while food is held.
             sendCommand(client, "effect give " + botName + " minecraft:slowness 999999 3 true");
             sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.10");
+            if (bot.distanceTo(opponent) <= 4.0) {
+                sendCommand(client, "player " + botName + " look back");
+                sendCommand(client, "player " + botName + " jump once");
+                if (!eatingFood) sendCommand(client, "player " + botName + " use continuous");
+                retreatDirection = "move forward";
+            }
         }
         if (eatingFood) foodRetreatSawUse = true;
+        // Once turned around, forward movement carries the bot away from the opponent.
         applyMoveCommand(client, retreatDirection, false);
         return true;
     }
@@ -4012,6 +4047,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             // when the vanilla attack cooldown is fully charged and the locked opponent
             // is within four blocks. The 12-tick gate prevents per-tick rerolls.
             if (opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 4.0
+                && (bot.onGround() || bot.getDeltaMovement().y >= -0.03)
                 && bot.getAttackStrengthScale(0.0F) >= 0.999F
                 && shieldFullChargeTapCooldownTicks <= 0) {
                 shieldFullChargeTapCooldownTicks = 12;
@@ -4044,6 +4080,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         equipPreferredShieldWeapon(client, bot);
         botForcedShieldActive = true;
         botShieldHoldTicks = Math.max(botShieldHoldTicks, holdTicks);
+        sendCommand(client, "effect give " + botName + " minecraft:slowness 999999 6 true");
+        sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.02");
         sendCommand(client, "player " + botName + " use continuous");
     }
 
@@ -4052,6 +4090,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
             botForcedShieldActive = false;
             botShieldHoldTicks = 0;
             sendCommand(client, "player " + botName + " use");
+            sendCommand(client, "effect clear " + botName + " minecraft:slowness");
+            sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set "
+                + String.format(Locale.ROOT, "%.2f", DEFAULT_MOVEMENT_SPEED_BASE));
         }
     }
 
@@ -4467,6 +4508,221 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return null;
     }
 
+
+    /**
+     * DiaSMP-style combat layer. Runs after the legacy movement arbiter so its chosen
+     * movement is the final movement input for this tick. Special/manual sequences retain priority.
+     */
+    private void tickDiaSmpCombat(Minecraft client, Player bot, Player opponent,
+                                  boolean botTookDamage, boolean opponentTouchingCobweb) {
+        if (client == null || bot == null || !bot.isAlive() || opponent == null || !opponent.isAlive()
+            || client.level == null || isSpecialActionLocked() || actionPriorityTagActive
+            || headWebEscapeActive) {
+            return;
+        }
+
+        if (diaJumpCooldownTicks > 0) diaJumpCooldownTicks--;
+        double distance = bot.distanceTo(opponent);
+        if (!opponent.getUUID().equals(diaTargetUuid)) {
+            diaTargetUuid = opponent.getUUID();
+            diaReactionTicks = distance > 3.0 ? randomRange(6, 7) : 0; // 270-350 ms at 20 TPS
+            diaHasLandedHit = false;
+            diaUnansweredHits = 0;
+            diaAxePhase = false;
+            diaAxeHits = 0;
+            diaShieldWaitTicks = 0;
+            diaJumpLocked = false;
+            diaJumpSawAirborne = false;
+            diaRequireSecondFall = false;
+            diaFallCount = 0;
+            diaWasFalling = false;
+            diaStandoffTicks = 0;
+            diaAxeHitGoal = randomRange(1, 3);
+            diaMovementDecisionTicks = 0;
+            diaFreestyleTicks = 0;
+            diaEatingActive = false;
+            diaEatingTicks = 0;
+        } else if (diaReactionTicks > 0) {
+            diaReactionTicks--;
+        }
+
+        // Count unanswered opponent hits. The defensive juke is rolled on the hit
+        // after two unanswered hits, not on the second hit itself.
+        if (bot.hurtTime > 0 && diaLastBotHurtTime <= 0) {
+            if (diaUnansweredHits >= 2) {
+                diaUnansweredHits = 0;
+                if (RANDOM.nextFloat() < 0.50F) {
+                    diaRetreatTicks = randomRange(5, 10);
+                    sendCommand(client, "player " + botName + " jump once");
+                    diaJumpLocked = true;
+                    diaJumpCooldownTicks = 10;
+                }
+            } else {
+                diaUnansweredHits++;
+            }
+        }
+        diaLastBotHurtTime = bot.hurtTime;
+
+        // A webbed opponent cancels every freestyle/back-away sequence immediately.
+        if (opponentTouchingCobweb) {
+            diaRetreatTicks = 0;
+            diaFreestyleTicks = 0;
+            diaFreestyleStep = 0;
+        }
+
+        boolean botFalling = !bot.onGround() && bot.getDeltaMovement().y < -0.03;
+        if (!bot.onGround() && bot.getDeltaMovement().y > 0.02) { diaJumpLocked = true; diaJumpSawAirborne = true; }
+        if (botFalling && !diaWasFalling && bot.getHealth() <= 14.0F && opponent.getHealth() <= 14.0F
+            && distance <= 2.4 && RANDOM.nextFloat() < 0.25F) {
+            diaRequireSecondFall = true;
+            diaFallCount = 0;
+        }
+        if (botFalling && !diaWasFalling && diaRequireSecondFall) diaFallCount++;
+        diaWasFalling = botFalling;
+        if (bot.onGround() && diaJumpSawAirborne) { diaJumpLocked = false; diaJumpSawAirborne = false; }
+        if (diaRetreatTicks > 0) {
+            diaRetreatTicks--;
+            applyMoveCommand(client, "move backward", false);
+            if (distance >= 5.0 || diaRetreatTicks <= 0) {
+                diaRetreatTicks = 0;
+                diaFreestyleTicks = randomRange(5, 8);
+                diaFreestyleStep = 0;
+            }
+            return;
+        }
+
+        // Finish a started eating cycle even if the opponent closes the gap.
+        if (diaEatingActive) {
+            diaEatingTicks--;
+            applyMoveCommand(client, "move forward", false);
+            if (diaEatingTicks <= 0) {
+                diaEatingActive = false;
+                sendCommand(client, "player " + botName + " stop");
+                applyMoveCommand(client, null, false);
+            }
+            return;
+        }
+
+        // Disengage when at least two hearts behind and the encounter has opened up.
+        if (distance > 3.5 && opponent.getHealth() >= bot.getHealth() + 4.0F
+            && bot.getFoodData().getSaturationLevel() < 19.0F) {
+            int foodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
+            if (foodSlot > 0) {
+                sendCommand(client, "player " + botName + " look back");
+                sendCommand(client, "player " + botName + " hotbar " + foodSlot);
+                sendCommand(client, "player " + botName + " jump once");
+                sendCommand(client, "player " + botName + " use continuous");
+                diaEatingActive = true;
+                diaEatingTicks = 33;
+                applyMoveCommand(client, "move forward", false);
+                return;
+            }
+        }
+
+        // Weapon choice: axe is the long-range alternative from five blocks onward.
+        if (distance >= 5.0 && !diaHasLandedHit) {
+            int axeSlot = findOrMoveHotbarSlot(bot,
+                stack -> !stack.isEmpty() && stack.getItem() instanceof AxeItem, 2);
+            if (axeSlot > 0) {
+                diaAxePhase = true;
+                if (!isHoldingAxe(bot)) sendCommand(client, "player " + botName + " hotbar " + axeSlot);
+            }
+        } else if (!diaAxePhase && distance < 5.0) {
+            int swordSlot = findOrMoveHotbarSlot(bot,
+                stack -> !stack.isEmpty() && stack.is(ItemTags.SWORDS), 1);
+            if (swordSlot > 0 && !bot.getMainHandItem().is(ItemTags.SWORDS)) {
+                sendCommand(client, "player " + botName + " hotbar " + swordSlot);
+            }
+        }
+
+        // Jumps are occasional and happen around six blocks, not constantly in melee.
+        if (!opponentTouchingCobweb && distance >= 5.5 && distance <= 6.5 && bot.onGround()
+            && diaJumpCooldownTicks <= 0 && RANDOM.nextFloat() < 0.08F) {
+            sendCommand(client, "player " + botName + " jump once");
+            diaJumpLocked = true;
+            diaJumpSawAirborne = false;
+            diaJumpCooldownTicks = randomRange(35, 60);
+        }
+
+        if (opponentTouchingCobweb) {
+            diaFreestyleTicks = 0;
+            diaFreestyleStep = 0;
+        }
+        // Freestyle sequence after a defensive retreat: left, back, right, with varied lengths.
+        if (!opponentTouchingCobweb && diaFreestyleTicks > 0 && distance <= 3.4) { diaFreestyleTicks = 0; diaFreestyleStep = 0; }
+        if (!opponentTouchingCobweb && diaFreestyleTicks > 0) {
+            diaFreestyleTicks--;
+            String direction = switch (diaFreestyleStep % 3) {
+                case 0 -> "move left";
+                case 1 -> "move backward";
+                default -> "move right";
+            };
+            applyMoveCommand(client, direction, false);
+            if (diaFreestyleTicks <= 0) {
+                diaFreestyleStep++;
+                diaFreestyleTicks = diaFreestyleStep < 3 ? randomRange(5, 8) : 0;
+                if (diaFreestyleStep >= 3) diaFreestyleStep = 0;
+            }
+        } else if (!opponentTouchingCobweb) {
+            if (diaMovementDecisionTicks > 0) diaMovementDecisionTicks--;
+            if (diaMovementDecisionTicks <= 0) {
+                diaMovementDecisionTicks = randomRange(10, 22);
+                float roll = RANDOM.nextFloat();
+                if (distance > 5.0) {
+                    if (roll < 0.38F) sendCommand(client, "player " + botName + " move forward");
+                    else if (roll < 0.58F) applyMoveCommand(client, null, false);
+                    else if (roll < 0.76F) applyMoveCommand(client, "move backward", false);
+                    else applyMoveCommand(client, RANDOM.nextBoolean() ? "move left" : "move right", false);
+                } else if (distance >= 4.0) {
+                    if (diaStandoffTicks >= 100) { sendCommand(client, "player " + botName + " move forward"); diaStandoffTicks = 0; }
+                    else if (roll < 0.34F) { applyMoveCommand(client, null, false); diaStandoffTicks += diaMovementDecisionTicks; }
+                    else if (roll < 0.64F) { diaStandoffTicks = 0; applyMoveCommand(client, RANDOM.nextBoolean() ? "move left" : "move right", false); }
+                    else if (roll < 0.82F) { diaStandoffTicks = 0; applyMoveCommand(client, "move backward", false); }
+                    else { diaStandoffTicks = 0; sendCommand(client, "player " + botName + " move forward"); }
+                } else if (distance <= 2.0) {
+                    sendCommand(client, "player " + botName + " move forward");
+                } else {
+                    applyMoveCommand(client, RANDOM.nextFloat() < 0.35F
+                        ? "move backward" : (RANDOM.nextBoolean() ? "move left" : "move right"), false);
+                }
+            }
+        }
+
+        // Opponent shield: wait up to one second for it to drop, then reassess.
+        boolean opponentShielding = isEntityShielding(opponent);
+        if (opponentShielding) {
+            diaShieldWaitTicks = Math.min(20, diaShieldWaitTicks + 1);
+        } else {
+            diaShieldWaitTicks = 0;
+        }
+
+        if (distance > 3.25 || diaReactionTicks > 0 || (diaShieldWaitTicks > 0 && diaShieldWaitTicks < 20)
+            || bot.getAttackStrengthScale(0.0F) < 0.92F) return;
+
+        // A jump locks attacks until descent. Axe attacks are always falling-only.
+        if (diaJumpLocked && !botFalling) return;
+        if (diaRequireSecondFall && diaFallCount < 2) return;
+        if (diaRequireSecondFall && diaFallCount >= 2) { diaRequireSecondFall = false; diaFallCount = 0; }
+        if (diaAxePhase && !botFalling) return;
+
+        if (bot.isBlocking() || botForcedShieldActive) {
+            if (botFalling) {
+                // Required same-tick shield + attack attempt.
+                if (clientTicks - diaLastAttackTick >= 5) {
+                    sendCommand(client, "player " + botName + " use once");
+                    sendCommand(client, "player " + botName + " attack once");
+                    diaLastAttackTick = clientTicks;
+                }
+            }
+            return;
+        }
+
+        if (clientTicks - diaLastAttackTick >= 5) {
+            sendCommand(client, "player " + botName + " attack once");
+            diaLastAttackTick = clientTicks;
+        }
+    }
+
     private void tickQueuedCritJump(Minecraft client, Player bot) {
         if (!pendingCritJumpAfterLanding || !criticalModeActive || !critEnabled) {
             pendingCritJumpAfterLanding = false;
@@ -4523,6 +4779,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
+        // DiaSMP combat confirms this hit, ending first-encounter reaction delay.
+        diaHasLandedHit = true;
+        diaUnansweredHits = 0;
+        if (diaAxePhase && isHoldingAxe(bot)) {
+            diaAxeHits++;
+            if (diaAxeHits >= diaAxeHitGoal) {
+                diaAxePhase = false;
+                diaAxeHits = 0;
+                diaAxeHitGoal = randomRange(1, 3);
+                int swordSlot = findOrMoveHotbarSlot(bot,
+                    stack -> !stack.isEmpty() && stack.is(ItemTags.SWORDS), 1);
+                if (swordSlot > 0) sendCommand(client, "player " + botName + " hotbar " + swordSlot);
+            }
+        }
+
         // Briefly break strafing rhythm after a grounded hit against a healthy opponent
         // who is eating or trying to disengage. This is rolled independently per hit.
         if (!criticalModeActive && bot.onGround() && opponent != null && opponent.isAlive()
@@ -4566,10 +4837,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         double dist = bot.distanceTo(opponent);
 
         if (!opponentWebbed && !isHoldingFood(opponent) && !isOpponentRunningAway(opponent, bot)) {
-            if (dist <= 2.3 && RANDOM.nextFloat() < 0.70F) {
+            if (dist <= 3.4 && RANDOM.nextFloat() < 0.82F) {
                 startBotForcedShield(client, bot, 20);
-            } else if (dist >= 2.5 && dist <= 3.0 && RANDOM.nextFloat() < 0.45F) {
-                startBotForcedShield(client, bot, 8);
             }
         }
 
@@ -4589,7 +4858,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (cobwebEnabled && getEffectiveCobwebCount(bot) > 0
             && botHitCounter >= nextHitwebThreshold && pendingHitwebTicks < 0 && isInCobwebRange(bot, opponent)) {
             botHitCounter = 0;
-            nextHitwebThreshold = randomRange(2, 5);
+            nextHitwebThreshold = randomRange(2, 3);
             if (canUseCobwebByConservation(bot, CobwebType.HITWEB)) {
                 pendingHitwebTicks = randomRange(2, 4);
                 pendingHitwebBehindDown = RANDOM.nextBoolean();
