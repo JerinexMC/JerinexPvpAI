@@ -333,6 +333,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int criticalLandingWindowTicks= 0;
     private int criticalSurpriseAggroCooldownTicks= 0;
     private boolean criticalModeHasCrit= false;
+    private boolean criticalModeSprintStateKnown = false;
+    private boolean criticalModeSprintRequested = true;
     private int criticalModeJumpRetryTicks= 0;
     private int criticalModeSideStepTicks = 0;
     private String criticalModeSideStepDir = null;
@@ -4770,6 +4772,22 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return strafeTicksRemaining > 0 || postHitBackStep > 0;
     }
 
+    private void tickCriticalSprintTiming(Minecraft client, Player bot, Player opponent) {
+        if (opponent == null || !opponent.isAlive()) return;
+
+        boolean falling = !bot.onGround() && bot.getDeltaMovement().y < -0.01;
+        double distance = bot.distanceTo(opponent);
+        float attackCharge = bot.getAttackStrengthScale(0.0F);
+
+        // Keep sprint enabled except for the close-range, fully-timed falling hit.
+        boolean shouldSprint = !(falling && distance <= 3.0 && attackCharge >= 0.85F);
+        if (!criticalModeSprintStateKnown || criticalModeSprintRequested != shouldSprint) {
+            sendCommand(client, "player " + botName + (shouldSprint ? " sprint" : " unsprint"));
+            criticalModeSprintRequested = shouldSprint;
+            criticalModeSprintStateKnown = true;
+        }
+    }
+
     private void exitCriticalMode(Minecraft client) {
         if (criticalModeActive && client != null) {
             sendCommand(client, "tag " + botName + " remove botrinex_critical_mode");
@@ -4783,6 +4801,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
         criticalLandingWindowTicks = 0;
         criticalModeHasCrit = false;
         criticalModeJumpRetryTicks = 0;
+        if (criticalModeSprintStateKnown && !criticalModeSprintRequested && client != null) {
+            sendCommand(client, "player " + botName + " sprint");
+        }
+        criticalModeSprintStateKnown = false;
+        criticalModeSprintRequested = true;
     }
 
     private void onBotHitOpponent(
@@ -5366,6 +5389,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 exitCriticalMode(client);
                 return;
             }
+            tickCriticalSprintTiming(client, bot, opponent);
             boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
             if (opponentWebbed && !criticalModeWasWebTrigger) {
                 criticalModeWasWebTrigger = true;
