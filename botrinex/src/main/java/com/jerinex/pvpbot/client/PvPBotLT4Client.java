@@ -4527,7 +4527,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         double distance = bot.distanceTo(opponent);
         if (!opponent.getUUID().equals(diaTargetUuid)) {
             diaTargetUuid = opponent.getUUID();
-            diaReactionTicks = distance > 3.0 ? randomRange(2, 6) : 0; // 100-300 ms at 20 TPS
+            diaReactionTicks = criticalModeActive ? 0 : (distance > 3.0 ? randomRange(2, 6) : 0); // Crit mode reacts immediately
             diaHasLandedHit = false;
             diaUnansweredHits = 0;
             diaAxePhase = false;
@@ -4544,6 +4544,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             diaFreestyleTicks = 0;
             diaEatingActive = false;
             diaEatingTicks = 0;
+        } else if (criticalModeActive) {
+            diaReactionTicks = 0;
         } else if (diaReactionTicks > 0) {
             diaReactionTicks--;
         }
@@ -4698,7 +4700,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             diaShieldWaitTicks = 0;
         }
 
-        if (distance > 3.25 || diaReactionTicks > 0 || (diaShieldWaitTicks > 0 && diaShieldWaitTicks < 20)
+        if (distance > 3.25 || (!criticalModeActive && diaReactionTicks > 0)
+            || (diaShieldWaitTicks > 0 && diaShieldWaitTicks < 20)
             || bot.getAttackStrengthScale(0.0F) < 0.92F) return;
 
         // A jump locks attacks until descent. Axe attacks are always falling-only.
