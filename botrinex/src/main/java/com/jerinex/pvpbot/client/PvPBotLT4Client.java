@@ -533,6 +533,20 @@ public class PvPBotLT4Client implements ClientModInitializer {
         freshFoodActionCooldownTicks = 0;
         foodTechRepeatTicks = 0;
         maceMirrorTechCooldownTicks = 0;
+        maceModeStep = 0;
+        maceModeDelayTicks = 0;
+        maceModeCooldownTicks = 0;
+        maceModeWindAttempts = 0;
+        maceModeMeleeLockTicks = 0;
+        maceModeMeleeFallback = false;
+        maceModeTrackingHits = false;
+        maceModeHealingWcrun = false;
+        maceModeFoodReturnSlot = -1;
+        maceModeShieldActive = false;
+        maceModeCounterReady = false;
+        wasOpponentSwingingAtMaceShield = false;
+        maceModeOpponentUuid = null;
+        maceRecentHitTicks.clear();
         healthLeadChaseCooldownTicks = 0;
         lowHealthEscapeFoodSlot = -1;
         lowHealthEscapeWindSlot = -1;
@@ -3192,47 +3206,251 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return Math.sqrt(dx * dx + dz * dz);
     }
 
+    private boolean hasMaceInInventory(Player player) {
+        if (player == null) return false;
+        if (player.getMainHandItem().is(Items.MACE) || player.getOffhandItem().is(Items.MACE)) return true;
+        return findInventorySlot(player, stack -> !stack.isEmpty() && stack.is(Items.MACE)) >= 0;
+    }
+
+    private void stopMaceModeShield(Minecraft client) {
+        if (maceModeShieldActive) {
+            sendCommand(client, "player " + botName + " use");
+            maceModeShieldActive = false;
+        }
+    }
+
+    private void resetMaceModeState(Minecraft client, boolean clearOpponent) {
+        stopMaceModeShield(client);
+        maceModeStep = 0;
+        maceModeDelayTicks = 0;
+        maceModeCounterReady = false;
+        maceModeHealingWcrun = false;
+        maceModeFoodReturnSlot = -1;
+        wasOpponentSwingingAtMaceShield = false;
+        if (clearOpponent) {
+            maceModeOpponentUuid = null;
+            maceModeWindAttempts = 0;
+            maceModeMeleeFallback = false;
+            maceModeMeleeLockTicks = 0;
+            maceModeTrackingHits = false;
+            maceRecentHitTicks.clear();
+        }
+    }
+
+    private boolean startMaceModeWcrun(Minecraft client, Player bot, Player opponent, int windSlot,
+                                       boolean healingWcrun) {
+        if (windSlot < 1 || opponent == null || !opponent.isAlive() || !bot.onGround()
+            || isEntityTouchingAnyCobweb(client.level, bot)) return false;
+        maceModeHealingWcrun = healingWcrun;
+        maceModeFoodReturnSlot = healingWcrun ? getSelectedHotbarIndex(bot) + 1 : -1;
+        if (!queueManualAction(client, bot, opponent, "wcrun", windSlot)) {
+            maceModeHealingWcrun = false;
+            maceModeFoodReturnSlot = -1;
+            return false;
+        }
+        requestActionPriority(client);
+        maceModeStep = 1;
+        maceModeDelayTicks = 0;
+        maceModeWindAttempts++;
+        maceModeTrackingHits = true;
+        if (maceModeWindAttempts >= 6) {
+            maceRecentHitTicks.removeIf(tick -> clientTicks - tick > 300);
+            if (maceRecentHitTicks.size() < 3) {
+                maceModeMeleeFallback = true;
+                maceModeMeleeLockTicks = randomRange(40, 100);
+                maceModeWindAttempts = 0;
+                maceModeStep = 0;
+            } else {
+                maceModeWindAttempts = 0;
+            }
+        }
+        return true;
+    }
+
+    private boolean tickMaceMode(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
+        if (client == null || client.level == null || opponent == null || !opponent.isAlive()) {
+            resetMaceModeState(client, true);
+            return false;
+        }
+
+        boolean opponentHeadWebbed = isOpponentHeadWebbed(client.level, opponent);
+        if (botTouchingCobweb || opponentHeadWebbed) {
+            if (bot.onGround() && bot.getMainHandItem().is(Items.MACE)) {
+                int safeSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(ItemTags.SWORDS), 0);
+                if (safeSlot < 1) safeSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(ItemTags.AXES), 0);
+                if (safeSlot > 0) sendCommand(client, "player " + botName + " hotbar " + safeSlot);
+            }
+            resetMaceModeState(client, true);
+            return false;
+        }
+
+        boolean botHasMace = hasMaceInInventory(bot);
+        int maceSlot = botHasMace
+            ? findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.MACE), 0) : -1;
+        int windSlot = windChargesEnabled
+            ? findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1) : -1;
+        if (!botHasMace || maceSlot < 1 || windSlot < 1) {
+            resetMaceModeState(client, true);
+            return false;
+        }
+
+        if (maceModeOpponentUuid == null || !maceModeOpponentUuid.equals(opponent.getUUID())) {
+            resetMaceModeState(client, true);
+            maceModeOpponentUuid = opponent.getUUID();
+        }
+
+        maceRecentHitTicks.removeIf(tick -> clientTicks - tick > 300);
+        double distance = bot.distanceTo(opponent);
+        boolean opponentHasMace = hasMaceInInventory(opponent);
+        boolean opponentWebbed = isEntityTouchingAnyCobweb(client.level, opponent);
+        boolean vulnerableOpponent = isHoldingFood(opponent)
+            || (opponentWebbed && !opponentHeadWebbed)
+            || opponent.getHealth() <= 12.0F;
+
+        // Never leave the mace selected while grounded.
+        if (bot.onGround() && bot.getMainHandItem().is(Items.MACE)) {
+            int safeSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(ItemTags.SWORDS), 0);
+            if (safeSlot < 1) safeSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(ItemTags.AXES), 0);
+            if (safeSlot > 0) sendCommand(client, "player " + botName + " hotbar " + safeSlot);
+        }
+
+        // Keep eating in midair. If healing reaches the ground, WCRUN once and restore food in air.
+        if (maceModeHealingWcrun) {
+            if (!bot.onGround()) {
+                if (maceModeFoodReturnSlot > 0) {
+                    sendCommand(client, "player " + botName + " hotbar " + maceModeFoodReturnSlot);
+                }
+                maceModeHealingWcrun = false;
+                maceModeFoodReturnSlot = -1;
+                maceModeStep = 0;
+                maceModeDelayTicks = 0;
+            }
+            return false;
+        }
+        if (isBotEatingOrHealing(bot)) {
+            if (bot.onGround() && maceModeStep == 0 && maceModeCooldownTicks <= 0) {
+                return startMaceModeWcrun(client, bot, opponent, windSlot, true);
+            }
+            return false;
+        }
+
+        if (maceModeMeleeFallback) {
+            if (maceModeMeleeLockTicks > 0 || !vulnerableOpponent) {
+                stopMaceModeShield(client);
+                return false;
+            }
+            maceModeMeleeFallback = false;
+            maceModeWindAttempts = 0;
+            maceRecentHitTicks.clear();
+        }
+
+        if (opponentHasMace) {
+            if (distance <= 5.0) {
+                boolean opponentSwingEdge = opponent.swinging && !wasOpponentSwingingAtMaceShield;
+                if (maceModeShieldActive && (opponentSwingEdge || bot.hurtTime > 0)) {
+                    stopMaceModeShield(client);
+                    maceModeCounterReady = true;
+                    maceModeCooldownTicks = 0;
+                } else if (!maceModeShieldActive && !maceModeCounterReady && bot.onGround()) {
+                    int shieldSlot = findOrMoveHotbarSlot(bot,
+                        stack -> !stack.isEmpty() && stack.is(Items.SHIELD), 0);
+                    if (shieldSlot > 0) {
+                        sendCommand(client, "player " + botName + " hotbar " + shieldSlot);
+                        sendCommand(client, "player " + botName + " use continuous");
+                        maceModeShieldActive = true;
+                    }
+                }
+                wasOpponentSwingingAtMaceShield = opponent.swinging;
+            } else {
+                stopMaceModeShield(client);
+                wasOpponentSwingingAtMaceShield = false;
+            }
+        } else {
+            stopMaceModeShield(client);
+        }
+
+        if (maceModeStep == 1) {
+            if (bot.onGround()) {
+                if (++maceModeDelayTicks > 3) {
+                    maceModeStep = 0;
+                    maceModeDelayTicks = 0;
+                }
+                return true;
+            }
+            boolean useAxe = stunSlamEnabled && RANDOM.nextBoolean();
+            int weaponSlot = useAxe
+                ? findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(ItemTags.AXES), 1)
+                : -1;
+            if (weaponSlot < 1) {
+                weaponSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(ItemTags.SWORDS), 1);
+                useAxe = false;
+            }
+            if (weaponSlot > 0) {
+                sendCommand(client, "player " + botName + " hotbar " + weaponSlot);
+                sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(1.0F)));
+                if (useAxe) {
+                    sendCommand(client, "player " + botName + " attack once");
+                    maceModeStep = 2;
+                    maceModeDelayTicks = 1;
+                } else {
+                    maceModeStep = 3;
+                    maceModeDelayTicks = 0;
+                }
+            } else {
+                maceModeStep = 3;
+            }
+            return true;
+        }
+
+        if (maceModeStep == 2) {
+            if (maceModeDelayTicks > 0) {
+                maceModeDelayTicks--;
+                return true;
+            }
+            maceModeStep = 3; // Shield break is not required for the mace follow-up.
+        }
+
+        if (maceModeStep == 3) {
+            if (bot.onGround()) {
+                maceModeStep = 0;
+                maceModeDelayTicks = 0;
+                return false;
+            }
+            if (bot.getDeltaMovement().y < -0.01 && bot.fallDistance > 0.0F && distance <= 3.3) {
+                sendCommand(client, "player " + botName + " hotbar " + maceSlot);
+                sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(1.0F)));
+                sendCommand(client, "player " + botName + " attack once");
+                maceModeStep = 0;
+                maceModeDelayTicks = 0;
+                maceModeCounterReady = false;
+                maceModeCooldownTicks = 8;
+            }
+            return true;
+        }
+
+        if (maceModeCooldownTicks > 0 || !bot.onGround()) return false;
+        boolean shouldWcrun = opponentHasMace || distance <= 3.0
+            || (distance >= 5.0 && distance <= 6.0);
+        if (!shouldWcrun) return false;
+        maceModeCounterReady = false;
+        return startMaceModeWcrun(client, bot, opponent, windSlot, false);
+    }
+
     private boolean tickMaceMirrorAndHealthLeadChase(Minecraft client, Player bot, Player opponent,
                                                        boolean botTouchingCobweb) {
         if (opponent == null || !opponent.isAlive() || client.level == null || botTouchingCobweb
             || bot.isInWater() || isSpecialActionLocked() || actionPriorityTagActive
             || manualActionIndex < manualActionCommands.size() || pendingManualAction != null
             || windChargeTechStep != 0 || spearTechStep != 0) return false;
-
         double horizontal = horizontalDistance(bot, opponent);
         int spearSlot = spearEnabled ? findOrMoveHotbarSlot(bot, this::isSpearWithLunge, 2) : -1;
         int windSlot = windChargesEnabled ? findOrMoveHotbarSlot(bot,
             stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1) : -1;
-
-        boolean botHasMace = findInventorySlot(bot, stack -> !stack.isEmpty() && stack.is(Items.MACE)) >= 0;
-        boolean opponentHasMace = opponent.getMainHandItem().is(Items.MACE)
-            || opponent.getOffhandItem().is(Items.MACE);
-        boolean bothMaces = botHasMace && opponentHasMace;
-        if (bothMaces && bot.onGround() && horizontal >= 6.0 && horizontal <= 15.0
-            && maceMirrorTechCooldownTicks <= 0 && (spearSlot > 0 || windSlot > 0)) {
-            maceMirrorTechCooldownTicks = 30;
-            if (windSlot > 0 && spearSlot > 0
-                && queueManualAction(client, bot, opponent, "wcrun", windSlot)) {
-                requestActionPriority(client);
-                automaticWcrunFollowupPending = true;
-                pendingPostWindChargeSpearUses = 1;
-            } else if (spearSlot > 0
-                && queueManualAction(client, bot, opponent, "slunge", spearSlot)) {
-                requestActionPriority(client);
-            } else if (windSlot > 0
-                && queueManualAction(client, bot, opponent, "wcrun", windSlot)) {
-                requestActionPriority(client);
-            }
-            return actionPriorityTagActive;
-        }
-
-        // When the bot has a health lead, start a WCRUN + repeated SLUNGE chase at 7-15 blocks.
         if (bot.getHealth() > opponent.getHealth() && horizontal >= 7.0 && horizontal <= 15.0
             && healthLeadChaseCooldownTicks <= 0 && spearSlot > 0) {
             healthLeadChaseCooldownTicks = 40;
             lungeChaseActive = true;
-            if (windSlot > 0 && !bot.isInWater()
-                && queueManualAction(client, bot, opponent, "wcrun", windSlot)) {
+            if (windSlot > 0 && queueManualAction(client, bot, opponent, "wcrun", windSlot)) {
                 requestActionPriority(client);
                 automaticWcrunFollowupPending = true;
                 pendingPostWindChargeSpearUses = 1;
