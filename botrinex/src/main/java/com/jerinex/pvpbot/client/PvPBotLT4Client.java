@@ -182,6 +182,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int foodTechRepeatTicks = 0;
     private int maceMirrorTechCooldownTicks = 0;
     private int healthLeadChaseCooldownTicks = 0;
+    private static boolean stunSlamEnabled = false;
+    private int maceModeStep = 0, maceModeDelayTicks = 0, maceModeCooldownTicks = 0;
+    private int maceModeWindAttempts = 0, maceModeMeleeLockTicks = 0;
+    private boolean maceModeMeleeFallback = false, maceModeTrackingHits = false;
+    private boolean maceModeHealingWcrun = false, maceModeShieldActive = false;
+    private boolean maceModeCounterReady = false, wasOpponentSwingingAtMaceShield = false;
+    private int maceModeFoodReturnSlot = -1;
+    private UUID maceModeOpponentUuid = null;
+    private final List<Integer> maceRecentHitTicks = new ArrayList<>();
     private int lowHealthEscapeFoodSlot = -1;
     private int lowHealthEscapeWindSlot = -1;
     private int lowHealthEscapeSpearSlot = -1;
@@ -678,6 +687,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         map.put("windcharges", windChargesEnabled);
         map.put("spear", spearEnabled);
         map.put("pearlaggro", pearlAggroEnabled);
+        map.put("stunslam", stunSlamEnabled);
         map.put("webconservation", cobwebConservationEnabled);
         return map;
     }
@@ -768,6 +778,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     clearSpearAttackSpeed(client);
                 }
             }
+            case "stunslam" -> stunSlamEnabled = val;
             case "webconservation" -> cobwebConservationEnabled = val;
             case "pearlaggro" -> {
                 pearlAggroEnabled = val;
@@ -887,6 +898,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     )
                     .then(ClientCommandManager.literal("settings")
                         .then(toggleBranch("sneakhit", val -> setSettingByName("sneakhit", val, Minecraft.getInstance())))
+                        .then(toggleBranch("stunslam", val -> setSettingByName("stunslam", val, Minecraft.getInstance())))
                     )
                     .then(ClientCommandManager.literal("list")
                         .executes(ctx -> {
@@ -1353,6 +1365,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (freshFoodActionCooldownTicks > 0) freshFoodActionCooldownTicks--;
             if (foodTechRepeatTicks > 0) foodTechRepeatTicks--;
             if (maceMirrorTechCooldownTicks > 0) maceMirrorTechCooldownTicks--;
+            if (maceModeCooldownTicks > 0) maceModeCooldownTicks--;
+            if (maceModeMeleeLockTicks > 0) maceModeMeleeLockTicks--;
             if (healthLeadChaseCooldownTicks > 0) healthLeadChaseCooldownTicks--;
             if (pearlAggroCooldownTicks > 0) pearlAggroCooldownTicks--;
             if (offensiveWindChargeCooldownTicks > 0) offensiveWindChargeCooldownTicks--;
@@ -1441,6 +1455,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             boolean manualActionRunning = tickManualAction(client, bot, opponent);
             syncActionPriorityTag(client);
             if (manualActionRunning) return;
+            if (tickMaceMode(client, bot, opponent, botTouchingCobweb)) return;
 
             // A running special sequence owns the bot for this entire tick. Only advance
             // that sequence; do not run any automatic combat utility/equipment behavior.
@@ -4954,6 +4969,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
     ) {
         if (botTouchingCobweb) {
             return;
+        }
+        if (maceModeTrackingHits && opponent != null
+            && (maceModeOpponentUuid == null || maceModeOpponentUuid.equals(opponent.getUUID()))) {
+            maceRecentHitTicks.add(clientTicks);
         }
 
         // Briefly break strafing rhythm after a grounded hit against a healthy opponent
