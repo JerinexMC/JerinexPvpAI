@@ -4561,8 +4561,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
         if (botFalling && !diaWasFalling && diaRequireSecondFall) diaFallCount++;
         diaWasFalling = botFalling;
-        if (bot.onGround() && diaJumpSawAirborne) {
-        else if (diaJumpSawAirborne) { diaJumpLocked = false; diaJumpSawAirborne = false; }
+        if (bot.onGround() && diaJumpSawAirborne) { diaJumpLocked = false; diaJumpSawAirborne = false; }
         if (diaRetreatTicks > 0) {
             diaRetreatTicks--;
             applyMoveCommand(client, "move backward", false);
