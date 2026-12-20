@@ -5750,7 +5750,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             }
             if (customHealingTicks > 0) {
                 customHealingTicks--;
-                if (customHealingTicks == 0 || !bot.isUsingItem()) {
+                if (customHealingTicks == 0 || !hasHealingNeed(bot)) {
                     stopCustomHealing(client, bot);
                     return false;
                 }
@@ -5794,7 +5794,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 sendCommand(client, "player " + botName + " use continuous");
                 return true;
             }
-            if (!hasHealingNeed(bot) || customHealingTicks <= 0 || !bot.isUsingItem()) {
+            if (!hasHealingNeed(bot) || customHealingTicks <= 0) {
                 stopCustomHealing(client, bot);
                 return false;
             }
