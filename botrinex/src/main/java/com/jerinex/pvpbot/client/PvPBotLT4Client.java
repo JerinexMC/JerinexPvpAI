@@ -389,6 +389,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int diaWaitTicks = 0;
     private int diaRetreatTicks = 0;
     private boolean diaJumpLocked = false;
+    private boolean diaJumpSawAirborne = false;
     private int diaJumpCooldownTicks = 0;
     private boolean diaAxePhase = false;
     private int diaAxeHits = 0;
@@ -1563,7 +1564,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 && headWebbingCooldownRemaining <= 0
                 && opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 4.0
                 && !isHoldingFood(bot) && getEffectiveCobwebCount(bot) > 0
-                && RANDOM.nextFloat() < 0.65F) {
+                && RANDOM.nextFloat() < 0.50F) {
                 tryHeadWebbing(client, bot, opponent);
             }
 
@@ -1572,7 +1573,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 double dist = bot.distanceTo(opponent);
                 if (opponent.getHealth() <= 10.0F && dist >= 1.5 && dist <= 4.5) {
                     closeCobwebCooldownTicks = 20;
-                    if (RANDOM.nextFloat() < 0.85F) tryPlaceLowHpInsideCobweb(client, bot, opponent);
+                    if (RANDOM.nextFloat() < 0.50F) tryPlaceLowHpInsideCobweb(client, bot, opponent);
                 }
             }
 
@@ -1669,7 +1670,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 if (!predictWebAttemptedThisJump && !opponent.onGround() && opponent.getDeltaMovement().y < -0.12
                     && predictDistance >= 2.4 && predictDistance <= 4.0 && cobwebCooldownTicks <= 0) {
                     predictWebAttemptedThisJump = true;
-                    if (RANDOM.nextFloat() < 0.25F) {
+                    if (RANDOM.nextFloat() < 0.50F) {
                         Vec3 velocity = opponent.getDeltaMovement();
                         BlockPos landingPos = BlockPos.containing(opponent.getX() + velocity.x * 2.0,
                             opponent.getY() + velocity.y * 2.0, opponent.getZ() + velocity.z * 2.0);
@@ -4036,6 +4037,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             // when the vanilla attack cooldown is fully charged and the locked opponent
             // is within four blocks. The 12-tick gate prevents per-tick rerolls.
             if (opponent != null && opponent.isAlive() && bot.distanceTo(opponent) <= 4.0
+                && (bot.onGround() || bot.getDeltaMovement().y >= -0.03)
                 && bot.getAttackStrengthScale(0.0F) >= 0.999F
                 && shieldFullChargeTapCooldownTicks <= 0) {
                 shieldFullChargeTapCooldownTicks = 12;
@@ -4500,7 +4502,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                                   boolean botTookDamage, boolean opponentTouchingCobweb) {
         if (client == null || bot == null || !bot.isAlive() || opponent == null || !opponent.isAlive()
             || client.level == null || isSpecialActionLocked() || actionPriorityTagActive
-            || tickManualAction(client, bot, opponent) || headWebEscapeActive) {
+            || headWebEscapeActive) {
             return;
         }
 
@@ -4541,7 +4543,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         diaLastBotHurtTime = bot.hurtTime;
 
         boolean botFalling = !bot.onGround() && bot.getDeltaMovement().y < -0.03;
-        if (bot.onGround()) diaJumpLocked = false;
+        if (!bot.onGround()) diaJumpSawAirborne = true;
+        else if (diaJumpSawAirborne) { diaJumpLocked = false; diaJumpSawAirborne = false; }
         if (diaRetreatTicks > 0) {
             diaRetreatTicks--;
             applyMoveCommand(client, "move backward", false);
@@ -4600,6 +4603,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && diaJumpCooldownTicks <= 0 && RANDOM.nextFloat() < 0.14F) {
             sendCommand(client, "player " + botName + " jump once");
             diaJumpLocked = true;
+            diaJumpSawAirborne = false;
             diaJumpCooldownTicks = randomRange(12, 22);
         }
 
@@ -4623,7 +4627,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 diaMovementDecisionTicks = randomRange(10, 22);
                 float roll = RANDOM.nextFloat();
                 if (distance > 5.0) {
-                    if (roll < 0.38F) applyMoveCommand(client, "move forward", false);
+                    if (roll < 0.38F) sendCommand(client, "player " + botName + " move forward");
                     else if (roll < 0.58F) applyMoveCommand(client, null, false);
                     else if (roll < 0.76F) applyMoveCommand(client, "move backward", false);
                     else applyMoveCommand(client, RANDOM.nextBoolean() ? "move left" : "move right", false);
@@ -4631,7 +4635,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     if (roll < 0.34F) applyMoveCommand(client, null, false);
                     else if (roll < 0.64F) applyMoveCommand(client, RANDOM.nextBoolean() ? "move left" : "move right", false);
                     else if (roll < 0.82F) applyMoveCommand(client, "move backward", false);
-                    else applyMoveCommand(client, "move forward", false);
+                    else sendCommand(client, "player " + botName + " move forward");
                 } else if (distance <= 2.0) {
                     sendCommand(client, "player " + botName + " move forward");
                 } else {
@@ -4786,10 +4790,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         double dist = bot.distanceTo(opponent);
 
         if (!opponentWebbed && !isHoldingFood(opponent) && !isOpponentRunningAway(opponent, bot)) {
-            if (dist <= 2.3 && RANDOM.nextFloat() < 0.70F) {
+            if (dist <= 3.4 && RANDOM.nextFloat() < 0.82F) {
                 startBotForcedShield(client, bot, 20);
-            } else if (dist >= 2.5 && dist <= 3.0 && RANDOM.nextFloat() < 0.45F) {
-                startBotForcedShield(client, bot, 8);
+            }
             }
         }
 
