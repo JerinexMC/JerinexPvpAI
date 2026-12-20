@@ -5414,26 +5414,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         double distance = bot.distanceTo(opponent);
         boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
         boolean foodTrigger = distance <= 7.0 && isHoldingFood(opponent);
-        if (foodTrigger) {
-            // Food pressure overrides an in-progress lateral combo; don't let strafing delay crit mode.
-            strafeTicksRemaining = 0;
-            strafeSideDir = null;
-            postHitBackStep = 0;
-            stopBotMove(client);
-        } else if (isComboStrafeModeActive()) {
-            return;
-        }
-        boolean lowHealthTrigger = opponent.getHealth() <= 8.0F
-            && opponent.getHealth() >= bot.getHealth();
+        // CRIT Mode is automatic whenever a valid opponent is tracked; no trigger command
+        // or random surprise roll is required.
+        strafeTicksRemaining = 0;
+        strafeSideDir = null;
+        postHitBackStep = 0;
+        if (foodTrigger) stopBotMove(client);
         boolean webTrigger = opponentWebbed && !botWebbed;
-
-        boolean surpriseAggro = false;
-        if (distance <= 9.0 && criticalSurpriseAggroCooldownTicks <= 0) {
-            criticalSurpriseAggroCooldownTicks = 1800;
-            surpriseAggro = RANDOM.nextFloat() < 0.50F;
-        }
-
-        if (!foodTrigger && !lowHealthTrigger && !webTrigger && !surpriseAggro) return;
 
         criticalModeActive = true;
         criticalModeTargetUuid = opponent.getUUID();
