@@ -1398,6 +1398,18 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (botTouchingCobweb) exitCriticalMode(client);
             if (tickBotHeadWebEscape(client, bot)) return;
             if (!isSpecialActionLocked()) tickQueuedCritJump(client, bot);
+
+            // Healing must arbitrate before Critical Mode: otherwise the critical-mode
+            // early return can keep the bot attacking instead of ever selecting food.
+            if (!actionPriorityTagActive && !isSpecialActionLocked()) {
+                if (tickCustomHealing(client, bot, opponent, botTouchingCobweb)) {
+                    if (criticalModeActive) exitCriticalMode(client);
+                    tickActionPriorityWatchdog(client);
+                    return;
+                }
+                if (tryStartWindChargeHealing(client, bot, opponent, botTouchingCobweb)) return;
+            }
+
             tickCritOpening(client, bot, opponent);
             boolean mainHandFoodNow = isMainHandFood(bot);
             if (mainHandFoodNow) {
@@ -1443,13 +1455,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 return;
             }
 
-            // The dedicated healing controller owns movement, eating, and combat suppression.
-            if (tickCustomHealing(client, bot, opponent, botTouchingCobweb)) {
-                tickActionPriorityWatchdog(client);
-                return;
-            }
-
-            if (tryStartWindChargeHealing(client, bot, opponent, botTouchingCobweb)) return;
             if (tickFoodTechRepeat(client, bot, botTouchingCobweb)) return;
             if (tickMaceMirrorAndHealthLeadChase(client, bot, opponent, botTouchingCobweb)) return;
 
