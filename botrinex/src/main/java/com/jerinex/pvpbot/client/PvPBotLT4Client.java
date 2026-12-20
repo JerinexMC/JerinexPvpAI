@@ -66,7 +66,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static final double DEFAULT_MOVEMENT_SPEED_BASE = 0.10;
 
     private static boolean strafeEnabled = true;
-    private boolean critEnabled = false;
+    private boolean critEnabled = true;
     private static boolean spacingEnabled = false;
     private static boolean stunEnabled = false;
     private static boolean aggroEnabled = true;
@@ -311,6 +311,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int shieldBreakAttackDelay= -1;
     private int stunWebAttackDelay= -1;
     private int stunWebPlaceDelay= -1;
+    private int shieldingFeetWebDelayTicks = -1;
     private int pendingPunishWebTicks= -1;
     private boolean wasBotTouchingCobweb= false;
     private boolean healWebAttemptedThisJump= false;
@@ -5260,6 +5261,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             shieldObservedOpponentUuid = null;
             shieldBreakAttackDelay = -1;
             stunWebPlaceDelay = -1;
+            shieldingFeetWebDelayTicks = -1;
             return;
         }
 
@@ -5268,6 +5270,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             wasOpponentShielding = false;
             shieldBreakAttackDelay = -1;
             stunWebPlaceDelay = -1;
+            shieldingFeetWebDelayTicks = -1;
         }
 
         boolean hasShield = opponentHasShield(opponent);
@@ -5276,6 +5279,23 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && bot.distanceTo(opponent) <= 4.0;
 
         wasOpponentShielding = shieldingNow;
+
+        // Independent 25% delayed ground-web attempt while the opponent is actively shielding.
+        if (!shieldingNow) {
+            shieldingFeetWebDelayTicks = -1;
+        } else if (shieldingFeetWebDelayTicks == -1 && RANDOM.nextFloat() < 0.25F) {
+            shieldingFeetWebDelayTicks = randomRange(7, 20);
+        }
+        if (shieldingFeetWebDelayTicks > 0) {
+            shieldingFeetWebDelayTicks--;
+            if (shieldingFeetWebDelayTicks == 0) {
+                shieldingFeetWebDelayTicks = -2; // one roll per continuous shield hold
+                if (shieldingNow && opponent.isAlive() && isInCobwebRange(bot, opponent)
+                    && getEffectiveCobwebCount(bot) > 0) {
+                    executeCob(client, bot, opponent, opponent.blockPosition(), CobwebType.STUNWEB);
+                }
+            }
+        }
 
         if (shieldJustDisabled && shieldBreakAttackDelay < 0 && stunWebPlaceDelay < 0) {
             shieldBreakAttackDelay = randomRange(1, 3);
@@ -5337,18 +5357,25 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (!criticalModeHasCrit && !pendingCritJumpAfterLanding && bot.onGround()
                 && criticalModeJumpRetryTicks <= 0) {
                 sendCommand(client, "player " + botName + " jump once");
-                criticalModeJumpRetryTicks = 3;
+                criticalModeJumpRetryTicks = 1;
             }
             return;
         }
 
-        if (opponent == null || !opponent.isAlive() || isSpecialActionLocked()
-            || isComboStrafeModeActive()) return;
+        if (opponent == null || !opponent.isAlive() || isSpecialActionLocked()) return;
 
         double distance = bot.distanceTo(opponent);
         boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
-        boolean foodTrigger = distance <= 7.0
-            && (isHoldingFood(opponent) || (opponent.isUsingItem() && isHoldingFood(opponent)));
+        boolean foodTrigger = distance <= 7.0 && isHoldingFood(opponent);
+        if (foodTrigger) {
+            // Food pressure overrides an in-progress lateral combo; don't let strafing delay crit mode.
+            strafeTicksRemaining = 0;
+            strafeSideDir = null;
+            postHitBackStep = 0;
+            stopBotMove(client);
+        } else if (isComboStrafeModeActive()) {
+            return;
+        }
         boolean lowHealthTrigger = opponent.getHealth() <= 8.0F
             && opponent.getHealth() >= bot.getHealth();
         boolean webTrigger = opponentWebbed && !botWebbed;
