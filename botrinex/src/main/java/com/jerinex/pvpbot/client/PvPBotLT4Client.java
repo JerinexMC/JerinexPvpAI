@@ -3266,9 +3266,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
         requestActionPriority(client);
         maceModeStep = 1;
         maceModeDelayTicks = 0;
-        maceModeWindAttempts++;
-        maceModeTrackingHits = true;
-        if (maceModeWindAttempts >= 6) {
+        if (!healingWcrun) {
+            maceModeWindAttempts++;
+            maceModeTrackingHits = true;
+        }
+        if (!healingWcrun && maceModeWindAttempts >= 6) {
             maceRecentHitTicks.removeIf(tick -> clientTicks - tick > 300);
             if (maceRecentHitTicks.size() < 3) {
                 maceModeMeleeFallback = true;
