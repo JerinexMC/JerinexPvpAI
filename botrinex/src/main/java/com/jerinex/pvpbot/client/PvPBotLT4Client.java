@@ -3382,7 +3382,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                         maceModeShieldActive = true;
                     }
                 }
-                wasOpponentSwingingAtMaceShield = opponent.swinging;
+                if (maceModeStep != 4) wasOpponentSwingingAtMaceShield = opponent.swinging;
             } else {
                 stopMaceModeShield(client);
                 wasOpponentSwingingAtMaceShield = false;
@@ -3447,7 +3447,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (maceModeStep == 4) {
             boolean opponentSwingEdge = opponent.swinging && !wasOpponentSwingingAtMaceShield;
             wasOpponentSwingingAtMaceShield = opponent.swinging;
-            if (opponentSwingEdge || bot.hurtTime > 0 || maceModeDelayTicks-- <= 0
+            if (opponentSwingEdge || maceModeCounterReady || bot.hurtTime > 0 || bot.onGround() || maceModeDelayTicks-- <= 0
                 || (bot.getDeltaMovement().y < -0.01 && distance <= 3.3)) {
                 stopMaceModeShield(client);
                 maceModeStep = 3;
