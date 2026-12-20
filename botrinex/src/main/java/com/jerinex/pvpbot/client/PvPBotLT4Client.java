@@ -172,6 +172,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int windChargeBumpDelayTicks = 0;
     private int windChargeBumpFoodSlot = -1;
     private int windChargeBumpFoodReturnTicks = 0;
+    private int windChargeBumpEatingTicks = 0;
     private Vec3 windChargeBumpAimPoint = null;
     private int boredWindRunCooldownTicks = 0;
     private boolean lungeChaseActive = false;
@@ -332,6 +333,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int criticalLandingWindowTicks= 0;
     private int criticalSurpriseAggroCooldownTicks= 0;
     private boolean criticalModeHasCrit= false;
+    private boolean criticalModeSprintStateKnown = false;
+    private boolean criticalModeSprintRequested = true;
     private int criticalModeJumpRetryTicks= 0;
     private int criticalModeSideStepTicks = 0;
     private String criticalModeSideStepDir = null;
@@ -1397,6 +1400,18 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (botTouchingCobweb) exitCriticalMode(client);
             if (tickBotHeadWebEscape(client, bot)) return;
             if (!isSpecialActionLocked()) tickQueuedCritJump(client, bot);
+
+            // Healing must arbitrate before Critical Mode: otherwise the critical-mode
+            // early return can keep the bot attacking instead of ever selecting food.
+            if (!actionPriorityTagActive && !isSpecialActionLocked()) {
+                if (tickCustomHealing(client, bot, opponent, botTouchingCobweb)) {
+                    if (criticalModeActive) exitCriticalMode(client);
+                    tickActionPriorityWatchdog(client);
+                    return;
+                }
+                if (tryStartWindChargeHealing(client, bot, opponent, botTouchingCobweb)) return;
+            }
+
             tickCritOpening(client, bot, opponent);
             boolean mainHandFoodNow = isMainHandFood(bot);
             if (mainHandFoodNow) {
@@ -1442,13 +1457,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 return;
             }
 
-            // The dedicated healing controller owns movement, eating, and combat suppression.
-            if (tickCustomHealing(client, bot, opponent, botTouchingCobweb)) {
-                tickActionPriorityWatchdog(client);
-                return;
-            }
-
-            if (tryStartWindChargeHealing(client, bot, opponent, botTouchingCobweb)) return;
             if (tickFoodTechRepeat(client, bot, botTouchingCobweb)) return;
             if (tickMaceMirrorAndHealthLeadChase(client, bot, opponent, botTouchingCobweb)) return;
 
@@ -4764,6 +4772,22 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return strafeTicksRemaining > 0 || postHitBackStep > 0;
     }
 
+    private void tickCriticalSprintTiming(Minecraft client, Player bot, Player opponent) {
+        if (opponent == null || !opponent.isAlive()) return;
+
+        boolean falling = !bot.onGround() && bot.getDeltaMovement().y < -0.01;
+        double distance = bot.distanceTo(opponent);
+        float attackCharge = bot.getAttackStrengthScale(0.0F);
+
+        // Keep sprint enabled except for the close-range, fully-timed falling hit.
+        boolean shouldSprint = !(falling && distance <= 3.0 && attackCharge >= 0.85F);
+        if (!criticalModeSprintStateKnown || criticalModeSprintRequested != shouldSprint) {
+            sendCommand(client, "player " + botName + (shouldSprint ? " sprint" : " unsprint"));
+            criticalModeSprintRequested = shouldSprint;
+            criticalModeSprintStateKnown = true;
+        }
+    }
+
     private void exitCriticalMode(Minecraft client) {
         if (criticalModeActive && client != null) {
             sendCommand(client, "tag " + botName + " remove botrinex_critical_mode");
@@ -4777,6 +4801,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
         criticalLandingWindowTicks = 0;
         criticalModeHasCrit = false;
         criticalModeJumpRetryTicks = 0;
+        if (criticalModeSprintStateKnown && !criticalModeSprintRequested && client != null) {
+            sendCommand(client, "player " + botName + " sprint");
+        }
+        criticalModeSprintStateKnown = false;
+        criticalModeSprintRequested = true;
     }
 
     private void onBotHitOpponent(
@@ -5360,6 +5389,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 exitCriticalMode(client);
                 return;
             }
+            tickCriticalSprintTiming(client, bot, opponent);
             boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
             if (opponentWebbed && !criticalModeWasWebTrigger) {
                 criticalModeWasWebTrigger = true;
@@ -5384,26 +5414,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         double distance = bot.distanceTo(opponent);
         boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
         boolean foodTrigger = distance <= 7.0 && isHoldingFood(opponent);
-        if (foodTrigger) {
-            // Food pressure overrides an in-progress lateral combo; don't let strafing delay crit mode.
-            strafeTicksRemaining = 0;
-            strafeSideDir = null;
-            postHitBackStep = 0;
-            stopBotMove(client);
-        } else if (isComboStrafeModeActive()) {
-            return;
-        }
-        boolean lowHealthTrigger = opponent.getHealth() <= 8.0F
-            && opponent.getHealth() >= bot.getHealth();
+        // CRIT Mode is automatic whenever a valid opponent is tracked; no trigger command
+        // or random surprise roll is required.
+        strafeTicksRemaining = 0;
+        strafeSideDir = null;
+        postHitBackStep = 0;
+        if (foodTrigger) stopBotMove(client);
         boolean webTrigger = opponentWebbed && !botWebbed;
-
-        boolean surpriseAggro = false;
-        if (distance <= 9.0 && criticalSurpriseAggroCooldownTicks <= 0) {
-            criticalSurpriseAggroCooldownTicks = 1800;
-            surpriseAggro = RANDOM.nextFloat() < 0.50F;
-        }
-
-        if (!foodTrigger && !lowHealthTrigger && !webTrigger && !surpriseAggro) return;
 
         criticalModeActive = true;
         criticalModeTargetUuid = opponent.getUUID();
@@ -5597,6 +5614,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
         if (actualWindSlot < 1) { clearWindChargeBumpState(); return; }
         windChargeBumpFoodReturnTicks = 0;
+        windChargeBumpEatingTicks = 0;
         windChargeBumpAimPoint = RANDOM.nextBoolean()
             ? new Vec3(opponent.getX(), opponent.getY() + 0.05, opponent.getZ())
             : opponent.getEyePosition(1.0F);
@@ -5616,6 +5634,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         windChargeBumpDelayTicks = 0;
         windChargeBumpFoodSlot = -1;
         windChargeBumpFoodReturnTicks = 0;
+        windChargeBumpEatingTicks = 0;
         windChargeBumpAimPoint = null;
     }
 
@@ -5624,9 +5643,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (windChargeBumpFoodReturnTicks > 0) {
                 windChargeBumpFoodReturnTicks--;
                 if (windChargeBumpFoodReturnTicks == 0 && windChargeBumpFoodSlot > 0) {
+                    // The old follow-up selected food but never started eating.
                     sendCommand(client, "player " + botName + " hotbar " + windChargeBumpFoodSlot);
+                    sendCommand(client, "player " + botName + " use continuous");
                     windChargeBumpFoodSlot = -1;
+                    windChargeBumpEatingTicks = 32;
                     windChargeBumpAimPoint = null;
+                }
+            }
+            if (windChargeBumpEatingTicks > 0) {
+                windChargeBumpEatingTicks--;
+                if (windChargeBumpEatingTicks == 0) {
+                    sendCommand(client, "player " + botName + " stop");
+                    sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
+                    actionPriorityTagActive = false;
+                    actionPriorityTicks = 0;
                 }
             }
             // While the bump sequence owns the bot, run the post-throw side-step here.
