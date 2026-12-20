@@ -3285,6 +3285,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private boolean tickMaceMode(Minecraft client, Player bot, Player opponent, boolean botTouchingCobweb) {
+        // Global equipment safety: do not leave a mace selected on the ground, even if
+        // the target disappears or Mace Mode is otherwise suspended.
+        if (client != null && bot != null && bot.onGround() && bot.getMainHandItem().is(Items.MACE)) {
+            int safeSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(ItemTags.SWORDS), 0);
+            if (safeSlot < 1) safeSlot = findOrMoveHotbarSlot(bot, stack -> !stack.isEmpty() && stack.is(ItemTags.AXES), 0);
+            if (safeSlot > 0) sendCommand(client, "player " + botName + " hotbar " + safeSlot);
+        }
         if (client == null || client.level == null || opponent == null || !opponent.isAlive()) {
             resetMaceModeState(client, true);
             return false;
@@ -3489,7 +3496,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         if (maceModeCooldownTicks > 0 || !bot.onGround()) return false;
-        boolean shouldWcrun = opponentHasMace || distance <= 3.0
+        boolean shouldWcrun = opponentHasMace
+            || (vulnerableOpponent && distance <= 6.0)
+            || distance <= 3.0
             || (distance >= 5.0 && distance <= 6.0);
         if (!shouldWcrun) return false;
         maceModeCounterReady = false;
