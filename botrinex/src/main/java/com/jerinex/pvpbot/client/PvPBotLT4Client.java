@@ -390,6 +390,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int diaRetreatTicks = 0;
     private boolean diaJumpLocked = false;
     private boolean diaJumpSawAirborne = false;
+    private boolean diaRequireSecondFall = false;
+    private int diaFallCount = 0;
+    private boolean diaWasFalling = false;
+    private int diaStandoffTicks = 0;
     private int diaJumpCooldownTicks = 0;
     private boolean diaAxePhase = false;
     private int diaAxeHits = 0;
@@ -4517,6 +4521,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
             diaAxeHits = 0;
             diaShieldWaitTicks = 0;
             diaJumpLocked = false;
+            diaJumpSawAirborne = false;
+            diaRequireSecondFall = false;
+            diaFallCount = 0;
+            diaWasFalling = false;
+            diaStandoffTicks = 0;
+            diaAxeHitGoal = randomRange(1, 3);
             diaMovementDecisionTicks = 0;
             diaFreestyleTicks = 0;
             diaEatingActive = false;
@@ -4543,7 +4553,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
         diaLastBotHurtTime = bot.hurtTime;
 
         boolean botFalling = !bot.onGround() && bot.getDeltaMovement().y < -0.03;
-        if (!bot.onGround()) diaJumpSawAirborne = true;
+        if (!bot.onGround() && bot.getDeltaMovement().y > 0.02) { diaJumpLocked = true; diaJumpSawAirborne = true; }
+        if (botFalling && !diaWasFalling && bot.getHealth() <= 14.0F && opponent.getHealth() <= 14.0F
+            && distance <= 2.4 && RANDOM.nextFloat() < 0.25F) {
+            diaRequireSecondFall = true;
+            diaFallCount = 0;
+        }
+        if (botFalling && !diaWasFalling && diaRequireSecondFall) diaFallCount++;
+        diaWasFalling = botFalling;
+        if (bot.onGround() && diaJumpSawAirborne) {
         else if (diaJumpSawAirborne) { diaJumpLocked = false; diaJumpSawAirborne = false; }
         if (diaRetreatTicks > 0) {
             diaRetreatTicks--;
@@ -4559,7 +4577,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // Finish a started eating cycle even if the opponent closes the gap.
         if (diaEatingActive) {
             diaEatingTicks--;
-            applyMoveCommand(client, distance < 5.0 ? "move backward" : null, false);
+            applyMoveCommand(client, distance < 6.0 ? "move backward" : null, false);
             if (diaEatingTicks <= 0) {
                 diaEatingActive = false;
                 sendCommand(client, "player " + botName + " stop");
@@ -4599,8 +4617,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         // Occasionally jump at roughly four blocks to seek a critical.
-        if (distance >= 3.8 && distance <= 4.2 && bot.onGround()
-            && diaJumpCooldownTicks <= 0 && RANDOM.nextFloat() < 0.14F) {
+        if (distance >= 3.0 && distance <= 4.2 && bot.onGround()
+            && diaJumpCooldownTicks <= 0 && RANDOM.nextFloat() < (distance <= 3.4 ? 0.18F : 0.22F)) {
             sendCommand(client, "player " + botName + " jump once");
             diaJumpLocked = true;
             diaJumpSawAirborne = false;
@@ -4632,10 +4650,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     else if (roll < 0.76F) applyMoveCommand(client, "move backward", false);
                     else applyMoveCommand(client, RANDOM.nextBoolean() ? "move left" : "move right", false);
                 } else if (distance >= 4.0) {
-                    if (roll < 0.34F) applyMoveCommand(client, null, false);
-                    else if (roll < 0.64F) applyMoveCommand(client, RANDOM.nextBoolean() ? "move left" : "move right", false);
-                    else if (roll < 0.82F) applyMoveCommand(client, "move backward", false);
-                    else sendCommand(client, "player " + botName + " move forward");
+                    if (diaStandoffTicks >= 100) { sendCommand(client, "player " + botName + " move forward"); diaStandoffTicks = 0; }
+                    else if (roll < 0.34F) { applyMoveCommand(client, null, false); diaStandoffTicks += diaMovementDecisionTicks; }
+                    else if (roll < 0.64F) { diaStandoffTicks = 0; applyMoveCommand(client, RANDOM.nextBoolean() ? "move left" : "move right", false); }
+                    else if (roll < 0.82F) { diaStandoffTicks = 0; applyMoveCommand(client, "move backward", false); }
+                    else { diaStandoffTicks = 0; sendCommand(client, "player " + botName + " move forward"); }
                 } else if (distance <= 2.0) {
                     sendCommand(client, "player " + botName + " move forward");
                 } else {
@@ -4658,6 +4677,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // A jump locks attacks until descent. Axe attacks are always falling-only.
         if (diaJumpLocked && !botFalling) return;
+        if (diaRequireSecondFall && diaFallCount < 2) return;
+        if (diaRequireSecondFall && diaFallCount >= 2) { diaRequireSecondFall = false; diaFallCount = 0; }
         if (diaAxePhase && !botFalling) return;
 
         if (bot.isBlocking() || botForcedShieldActive) {
