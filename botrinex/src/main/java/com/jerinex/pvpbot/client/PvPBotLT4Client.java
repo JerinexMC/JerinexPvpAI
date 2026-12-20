@@ -4814,7 +4814,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (dist <= 3.4 && RANDOM.nextFloat() < 0.82F) {
                 startBotForcedShield(client, bot, 20);
             }
-            }
         }
 
         boolean hitThresholdReached = windChargeBumpHitCount >= windChargeBumpHitThreshold;
