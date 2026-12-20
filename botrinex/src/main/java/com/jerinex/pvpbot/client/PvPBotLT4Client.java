@@ -2030,9 +2030,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (foodRetreatActive) {
                 foodRetreatActive = false;
                 foodRetreatSawUse = false;
-                sendCommand(client, "effect clear " + botName + " minecraft:slowness");
-                sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set "
-                    + String.format(Locale.ROOT, "%.2f", DEFAULT_MOVEMENT_SPEED_BASE));
                 stopBotMove(client);
             }
             if (!holdingFood) foodRetreatFinishedWhileHeld = false;
@@ -2045,32 +2042,30 @@ public class PvPBotLT4Client implements ClientModInitializer {
             foodRetreatSawUse = false;
             foodRetreatFinishedWhileHeld = true;
             sendCommand(client, "player " + botName + " stop");
-            sendCommand(client, "effect clear " + botName + " minecraft:slowness");
-            sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set "
-                + String.format(Locale.ROOT, "%.2f", DEFAULT_MOVEMENT_SPEED_BASE));
             stopBotMove(client);
             return false;
         }
 
         double distance = bot.distanceTo(opponent);
+        // Start the food-only movement lock when food is held inside four blocks.
+        // Use the literal backward movement command: do not turn around and run forward.
+        if (!foodRetreatActive && distance > 4.0 && !eatingFood) return false;
+
         if (!foodRetreatActive) {
             foodRetreatActive = true;
             foodRetreatSawUse = false;
             sendCommand(client, "player " + botName + " stop");
-            sendCommand(client, "player " + botName + " look back");
-            sendCommand(client, "player " + botName + " jump once");
-            sendCommand(client, "effect give " + botName + " minecraft:slowness 999999 1 true");
-            sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.10");
             if (!eatingFood) sendCommand(client, "player " + botName + " use continuous");
         }
 
         if (eatingFood) foodRetreatSawUse = true;
-        // Back is now behind the bot. Run until a 6.5-block safety gap, then stand still
-        // and finish the golden-apple/food use without issuing any PvP commands.
+
+        // Retreat backward until there is a 6.5-block gap. Once safe, stop moving
+        // but keep this tick locked so combat cannot interrupt the eating action.
         if (distance < 6.5) {
-            sendCommand(client, "player " + botName + " move forward");
+            applyMoveCommand(client, "move backward", false);
         } else {
-            sendCommand(client, "player " + botName + " stop");
+            stopBotMove(client);
         }
         return true;
     }
