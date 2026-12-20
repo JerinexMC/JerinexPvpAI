@@ -649,7 +649,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         botPlacedCobwebBlocks.clear();
         actionDelayTicksRemaining = 0;
         botHitCounter = 0;
-        nextHitwebThreshold = randomRange(3, 10);
+        nextHitwebThreshold = randomRange(2, 3);
         prevOpponentOnGround = true;
         prevBotHealth = -1.0F;
         clientTicks = 0;
@@ -1435,6 +1435,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 return;
             }
 
+            // Food retreat owns the whole tick: no combat, shield, crit, or attack controller
+            // may issue commands until the eating action has actually finished.
+            if (tickFoodRetreatMovement(client, bot, opponent)) {
+                tickActionPriorityWatchdog(client);
+                return;
+            }
+
             if (tryStartWindChargeHealing(client, bot, opponent, botTouchingCobweb)) return;
             if (tickFoodTechRepeat(client, bot, botTouchingCobweb)) return;
             if (tickMaceMirrorAndHealthLeadChase(client, bot, opponent, botTouchingCobweb)) return;
@@ -2022,50 +2029,44 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (!holdingFood || opponent == null || !opponent.isAlive()) {
             if (foodRetreatActive) {
                 foodRetreatActive = false;
-                sendCommand(client, "effect clear " + botName + " minecraft:slowness");
-                sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set "
-                    + String.format(Locale.ROOT, "%.2f", DEFAULT_MOVEMENT_SPEED_BASE));
+                foodRetreatSawUse = false;
                 stopBotMove(client);
             }
-            foodRetreatSawUse = false;
             if (!holdingFood) foodRetreatFinishedWhileHeld = false;
             return false;
         }
 
-        // Begin as soon as food is held, but once a completed eating action ends,
-        // do not keep retreating just because a stack remains in the selected slot.
         if (foodRetreatFinishedWhileHeld && !eatingFood) return false;
-        if (eatingFood) foodRetreatFinishedWhileHeld = false;
         if (foodRetreatActive && foodRetreatSawUse && !eatingFood) {
             foodRetreatActive = false;
             foodRetreatSawUse = false;
             foodRetreatFinishedWhileHeld = true;
-            sendCommand(client, "effect clear " + botName + " minecraft:slowness");
-            sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set "
-                + String.format(Locale.ROOT, "%.2f", DEFAULT_MOVEMENT_SPEED_BASE));
+            sendCommand(client, "player " + botName + " stop");
             stopBotMove(client);
             return false;
         }
 
-        Vec3 look = bot.getLookAngle();
-        Vec3 toOpponent = opponent.position().subtract(bot.position());
-        double facingDot = look.x * toOpponent.x + look.z * toOpponent.z;
-        String retreatDirection = facingDot >= 0.0 ? "move backward" : "move forward";
+        double distance = bot.distanceTo(opponent);
+        // Start the food-only movement lock when food is held inside four blocks.
+        // Use the literal backward movement command: do not turn around and run forward.
+        if (!foodRetreatActive && distance > 4.0 && !eatingFood) return false;
 
         if (!foodRetreatActive) {
             foodRetreatActive = true;
-            sendCommand(client, "effect give " + botName + " minecraft:slowness 999999 3 true");
-            sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.10");
-            if (bot.distanceTo(opponent) <= 4.0) {
-                sendCommand(client, "player " + botName + " look back");
-                sendCommand(client, "player " + botName + " jump once");
-                if (!eatingFood) sendCommand(client, "player " + botName + " use continuous");
-                retreatDirection = "move forward";
-            }
+            foodRetreatSawUse = false;
+            sendCommand(client, "player " + botName + " stop");
+            if (!eatingFood) sendCommand(client, "player " + botName + " use continuous");
         }
+
         if (eatingFood) foodRetreatSawUse = true;
-        // Once turned around, forward movement carries the bot away from the opponent.
-        applyMoveCommand(client, retreatDirection, false);
+
+        // Retreat backward until there is a 6.5-block gap. Once safe, stop moving
+        // but keep this tick locked so combat cannot interrupt the eating action.
+        if (distance < 6.5) {
+            applyMoveCommand(client, "move backward", false);
+        } else {
+            stopBotMove(client);
+        }
         return true;
     }
 
@@ -4525,7 +4526,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         double distance = bot.distanceTo(opponent);
         if (!opponent.getUUID().equals(diaTargetUuid)) {
             diaTargetUuid = opponent.getUUID();
-            diaReactionTicks = distance > 3.0 ? randomRange(6, 7) : 0; // 270-350 ms at 20 TPS
+            diaReactionTicks = distance > 3.0 ? randomRange(2, 6) : 0; // 100-300 ms at 20 TPS
             diaHasLandedHit = false;
             diaUnansweredHits = 0;
             diaAxePhase = false;
@@ -5297,7 +5298,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (stunWebPlaceDelay == 0) {
                 stunWebPlaceDelay = -1;
                 if (opponent.isAlive() && isInCobwebRange(bot, opponent)
-                    && getEffectiveCobwebCount(bot) > 0) {
+                    && getEffectiveCobwebCount(bot) > 0 && RANDOM.nextFloat() < 0.75F) {
                     executeCob(client, bot, opponent, opponent.blockPosition(), CobwebType.STUNWEB);
                 }
             }
