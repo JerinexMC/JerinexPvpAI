@@ -4745,7 +4745,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         // Disengage when at least two hearts behind and the encounter has opened up.
         if (distance > 3.5 && opponent.getHealth() >= bot.getHealth() + 4.0F
             && bot.getFoodData().getSaturationLevel() < 19.0F) {
-            int foodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
+            int foodSlot = findHealingFoodSlot(bot);
             if (foodSlot > 0) {
                 sendCommand(client, "player " + botName + " look back");
                 sendCommand(client, "player " + botName + " jump once");
@@ -5768,7 +5768,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         sendCommand(client, "player " + botName + " stop");
         windChargeBumpStep = 1;
         windChargeBumpDelayTicks = 1;
-        windChargeBumpFoodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
+        windChargeBumpFoodSlot = findHealingFoodSlot(bot);
         int actualWindSlot = findOrMoveHotbarSlot(bot,
             stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
         if (actualWindSlot < 1) { clearWindChargeBumpState(); return; }
@@ -5882,6 +5882,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private int findHealingFoodSlot(Player bot) {
+        if (bot == null) return -1;
+        // Ordinary food cannot be consumed at full hunger. Prefer a golden
+        // apple when health is missing so healing still works at hunger 20.
+        if (bot.getHealth() < bot.getMaxHealth()
+            && bot.getFoodData().getFoodLevel() >= 20) {
+            int goldenApple = findOrMoveHotbarSlot(bot,
+                stack -> !stack.isEmpty() && stack.is(Items.GOLDEN_APPLE), 3);
+            if (goldenApple > 0) return goldenApple;
+        }
         return findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
     }
 
@@ -5990,7 +5999,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         int healWindSlot = findOrMoveHotbarSlot(bot,
             stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
-        int healFoodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
+        int healFoodSlot = findHealingFoodSlot(bot);
         if (healWindSlot <= 0 || healFoodSlot <= 0
             || !queueManualAction(client, bot, opponent, "wcrun", healWindSlot)) return false;
 
