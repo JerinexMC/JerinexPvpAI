@@ -67,7 +67,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private static boolean strafeEnabled = true;
     private boolean critEnabled = true;
-    private static final List<String> PLAYSTYLES = PLAYSTYLES;
+    private static final List<String> PLAYSTYLES = List.of("default", "nn", "comboer");
     private String playstyle = "default";
     private static boolean spacingEnabled = false;
     private static boolean stunEnabled = false;
