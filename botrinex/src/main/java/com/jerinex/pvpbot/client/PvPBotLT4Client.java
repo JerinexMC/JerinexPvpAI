@@ -5507,12 +5507,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
             || (opponentWebbed && distance <= 3.5);
         boolean closeBackstab = distance <= 2.0 && safeHealth && !opponentFallingAtBot
             && !opponent.isBlocking() && RANDOM.nextFloat() < (playstyle.equals("nn") ? 0.90F : 0.78F);
-        boolean comboerTrigger = playstyle.equals("comboer")
-            && (opponentLow || opponentEating) && distance <= 3.5;
+        boolean lowOrEatingOpening = (opponentLow || opponentEating) && distance <= 3.5;
+        boolean comboerTrigger = playstyle.equals("comboer") && lowOrEatingOpening;
         boolean nnTrigger = playstyle.equals("nn") && distance <= 3.5
             && (opponentVulnerable || distance <= 2.9 || closeBackstab);
         boolean shouldStartCrit = safeHealth && readyToJump && !opponent.isBlocking()
-            && !opponentFallingAtBot && (validWindow || closeBackstab || comboerTrigger || nnTrigger);
+            && !opponentFallingAtBot
+            && (validWindow || lowOrEatingOpening || closeBackstab || comboerTrigger || nnTrigger);
         if (!shouldStartCrit) return;
 
         if (closeBackstab && distance <= 2.0) {
