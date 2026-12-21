@@ -2163,50 +2163,44 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private boolean tickFoodRetreatMovement(Minecraft client, Player bot, Player opponent) {
         boolean holdingFood = isHoldingFood(bot);
-        boolean eatingFood = bot != null && bot.isUsingItem() && bot.getUseItem().has(DataComponents.FOOD);
+        boolean eatingFood = bot != null && bot.isUsingItem()
+            && bot.getUseItem().has(DataComponents.FOOD);
 
         if (!holdingFood || opponent == null || !opponent.isAlive()) {
-            if (foodRetreatActive) {
-                foodRetreatActive = false;
-                foodRetreatSawUse = false;
-                stopBotMove(client);
-            }
-            if (!holdingFood) foodRetreatFinishedWhileHeld = false;
+            if (foodRetreatActive) stopBotMove(client);
+            foodRetreatActive = false;
+            foodRetreatSawUse = false;
+            foodRetreatFinishedWhileHeld = false;
             return false;
         }
 
         if (foodRetreatFinishedWhileHeld && !eatingFood) return false;
-        if (foodRetreatActive && foodRetreatSawUse && !eatingFood) {
+
+        // The shared controller has just completed a bite. Do not immediately
+        // restart eating while the same stack remains selected.
+        if (foodRetreatActive && !healBrain.busy() && !eatingFood) {
             foodRetreatActive = false;
             foodRetreatSawUse = false;
             foodRetreatFinishedWhileHeld = true;
-            sendCommand(client, "player " + botName + " stop");
             stopBotMove(client);
             return false;
         }
 
-        double distance = bot.distanceTo(opponent);
-        // Start the food-only movement lock when food is held inside four blocks.
-        // Use the literal backward movement command: do not turn around and run forward.
-        if (!foodRetreatActive && distance > 4.0 && !eatingFood) return false;
-
-        if (!foodRetreatActive) {
+        EatingBotAdapter eatingBot = new EatingBotAdapter(client, bot);
+        if (eatingFood) {
             foodRetreatActive = true;
-            foodRetreatSawUse = false;
-            sendCommand(client, "player " + botName + " stop");
-            if (!eatingFood) sendCommand(client, "player " + botName + " use continuous");
+            foodRetreatSawUse = true;
+            return healBrain.adopt(eatingBot);
         }
 
-        if (eatingFood) foodRetreatSawUse = true;
+        double distance = bot.distanceTo(opponent);
+        if (distance > 4.0) return false;
 
-        // Retreat backward until there is a 6.5-block gap. Once safe, stop moving
-        // but keep this tick locked so combat cannot interrupt the eating action.
-        if (distance < 6.5) {
-            applyMoveCommand(client, "move backward", false);
-        } else {
-            stopBotMove(client);
-        }
-        return true;
+        int selectedFoodSlot = getSelectedHotbarIndex(bot) + 1;
+        if (selectedFoodSlot < 1 || selectedFoodSlot > 9) return false;
+        foodRetreatActive = true;
+        foodRetreatSawUse = false;
+        return healBrain.request(eatingBot, selectedFoodSlot, selectedFoodSlot);
     }
 
     private void startPostHitStopAndTapBack(Minecraft client, Player bot) {
