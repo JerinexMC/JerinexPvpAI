@@ -1482,8 +1482,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             boolean manualActionRunning = tickManualAction(client, bot, opponent);
             syncActionPriorityTag(client);
             if (manualActionRunning) return;
-            if (tickMaceMode(client, bot, opponent, botTouchingCobweb)) return;
-
             EatingBotAdapter eatingBot = new EatingBotAdapter(client,bot);
             HealBrain.Info healInfo = new HealBrain.Info(
                 bot.getHealth(),bot.getMaxHealth(),
@@ -1518,10 +1516,21 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 }
             }
 
+            // Emergency healing gets first refusal before Mace Mode can consume this tick.
+            if (tickMaceMode(client, bot, opponent, botTouchingCobweb)) return;
+
             // A running special sequence owns the bot for this entire tick. Only advance
             // that sequence; do not run any automatic combat utility/equipment behavior.
             if (actionPriorityTagActive || isSpecialActionLocked()) {
                 exitCriticalMode(client);
+                // WCBUMP/WCRUN may start a food follow-up while their action lock is
+                // still active. Advance the shared eater here or it will remain stuck
+                // forever because the normal combat tick is intentionally skipped.
+                if (healBrain.busy()) {
+                    healBrain.tick(eatingBot, healInfo, false);
+                    syncActionPriorityTag(client);
+                    return;
+                }
                 boolean eatingWasBusyBeforeSpecialTick=healBrain.busy();
                 tickLowHealthEscape(client,bot);
                 if(!eatingWasBusyBeforeSpecialTick && healBrain.busy()){
