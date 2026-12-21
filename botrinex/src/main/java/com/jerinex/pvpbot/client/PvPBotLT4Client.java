@@ -98,12 +98,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private String activeMoveCommand= null;
     private boolean forwardSpeed7127Active= false;
 
-    // Temporary cobweb timers (1.2s = 24 ticks)
-    private final List<TimedCobweb> timedCobwebs= new ArrayList<>();
-
-    private record TimedCobweb(BlockPos pos, int ticksRemaining) {
-    }
-
     // PearlAggro state
     private int pearlAggroCooldownTicks= 0;
     private int pearlReactionTicks= -1;
@@ -1429,8 +1423,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (sideStabCooldownTicks > 0) sideStabCooldownTicks--;
             if (blockClimbCooldownTicks > 0) blockClimbCooldownTicks--;
 
-            tickTimedCobwebs(client);
-
             if (bot == null || !bot.isAlive()) {
                 return;
             }
@@ -2580,9 +2572,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        if (placeOpponentCobweb(client, bot, opponent, targetPos, false)) {
-            timedCobwebs.add(new TimedCobweb(targetPos, 24));
-        }
+        // Setblock-placed cobwebs are permanent until a player or another system removes them.
+        placeOpponentCobweb(client, bot, opponent, targetPos, false);
     }
 
     private void tryPlaceOpponentCobwebWithoutOverwrite(Minecraft client, Player bot, Player opponent) {
@@ -2607,24 +2598,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (level.getBlockState(cand.below()).isAir() || !level.getBlockState(cand.below()).isSolidRender()) continue;
 
             if (placeOpponentCobweb(client, bot, opponent, cand, false)) return;
-        }
-    }
-
-    private void tickTimedCobwebs(Minecraft client) {
-        if (timedCobwebs.isEmpty() || client.level == null) return;
-        ListIterator<TimedCobweb> it = timedCobwebs.listIterator();
-        while (it.hasNext()) {
-            TimedCobweb tc = it.next();
-            int nextTicks = tc.ticksRemaining() - 1;
-            if (nextTicks <= 0) {
-                BlockPos p = tc.pos();
-                if (client.level.getBlockState(p).is(Blocks.COBWEB)) {
-                    sendCommand(client, "setblock " + p.getX() + " " + p.getY() + " " + p.getZ() + " minecraft:air replace");
-                }
-                it.remove();
-            } else {
-                it.set(new TimedCobweb(tc.pos(), nextTicks));
-            }
         }
     }
 
