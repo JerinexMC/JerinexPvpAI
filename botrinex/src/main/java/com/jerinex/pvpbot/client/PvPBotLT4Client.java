@@ -5567,7 +5567,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         lockedOpponentUuid = opponent.getUUID();
         criticalModeWasWebTrigger = webTrigger;
         criticalModeWasFoodTrigger = foodTrigger;
-        criticalWebStopHealth = webTrigger ? randomRange(4, 10) : 0;
+        criticalWebStopHealth = 0;
         criticalModeHasCrit = false;
         criticalModeJumpRetryTicks = 3;
         pendingCritJumpAfterLanding = false;
