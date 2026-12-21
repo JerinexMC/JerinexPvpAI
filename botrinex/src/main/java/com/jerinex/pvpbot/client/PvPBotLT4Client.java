@@ -4734,16 +4734,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        // Finish a started eating cycle even if the opponent closes the gap.
+        // The shared HealBrain owns the full eating cycle. This flag only
+        // prevents the DiaSMP branch from choosing a weapon during that cycle.
         if (diaEatingActive) {
-            diaEatingTicks--;
-            applyMoveCommand(client, "move forward", false);
-            if (diaEatingTicks <= 0) {
-                diaEatingActive = false;
-                sendCommand(client, "player " + botName + " stop");
-                applyMoveCommand(client, null, false);
-            }
-            return;
+            if (healBrain.busy()) return;
+            diaEatingActive = false;
+            diaEatingTicks = 0;
         }
 
         // Disengage when at least two hearts behind and the encounter has opened up.
@@ -4752,13 +4748,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
             int foodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
             if (foodSlot > 0) {
                 sendCommand(client, "player " + botName + " look back");
-                sendCommand(client, "player " + botName + " hotbar " + foodSlot);
                 sendCommand(client, "player " + botName + " jump once");
-                sendCommand(client, "player " + botName + " use continuous");
-                diaEatingActive = true;
-                diaEatingTicks = 33;
-                applyMoveCommand(client, "move forward", false);
-                return;
+                diaEatingActive = healBrain.request(new EatingBotAdapter(client, bot), foodSlot);
+                diaEatingTicks = 0;
+                if (diaEatingActive) return;
             }
         }
 
