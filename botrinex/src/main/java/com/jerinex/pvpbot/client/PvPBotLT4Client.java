@@ -1459,6 +1459,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 if (tryStartWindChargeHealing(client, bot, opponent, botTouchingCobweb)) return;
             }
 
+            // Run the close-range food retreat in the normal combat path too.
+            // Previously it only ran while another special-action lock was active.
+            if (!actionPriorityTagActive && tickFoodRetreatMovement(client, bot, opponent)) {
+                tickActionPriorityWatchdog(client);
+                return;
+            }
+
             tickCritOpening(client, bot, opponent);
             boolean mainHandFoodNow = isMainHandFood(bot);
             if (mainHandFoodNow) {
@@ -5930,10 +5937,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     Vec3 flatAway = new Vec3(away.x, 0.0, away.z);
                     if (flatAway.lengthSqr() < 0.001) flatAway = new Vec3(0.0, 0.0, 1.0);
                     flatAway = flatAway.normalize();
-                    sendCommand(client, buildPlayerLookCommand(bot,
-                        bot.position().add(flatAway.scale(4.0)).add(0.0, 1.0, 0.0)));
-                    applyMoveCommand(client, "move forward", false);
-                    sendCommand(client, "player " + botName + " jump continuous");
+                    // Keep facing the opponent and use the actual backward command
+                    // rather than turning around and issuing forward movement.
+                    applyMoveCommand(client, "move backward", false);
                     return true;
                 }
                 int foodSlot = findHealingFoodSlot(bot);
@@ -5953,7 +5959,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 return false;
             }
             customHealingTicks--;
-            if (customHealingMode == 2) applyMoveCommand(client, "move backward", false);
+            if (customHealingMode == 2 || (customHealingMode == 4 && distance <= 4.0)) {
+                applyMoveCommand(client, "move backward", false);
+            }
             return true;
         }
 
