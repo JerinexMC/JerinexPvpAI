@@ -37,6 +37,10 @@ public final class HealBrain {
         return slot > 0 && eater.request(bot, slot);
     }
 
+    public boolean adopt(EatController.Bot bot) {
+        return eater.adopt(bot);
+    }
+
     public void cancel(EatController.Bot bot) {
         eater.finish(bot);
     }
