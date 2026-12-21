@@ -104,6 +104,21 @@ public final class EatController {
         return true;
     }
 
+    /** Adopt an already-running food use without restarting the bite. */
+    public boolean adopt(Bot bot) {
+        if (busy()) return true;
+        if (bot == null || !bot.isEating()) return false;
+        int selected = bot.selectedSlot();
+        if (selected < 1 || selected > 9) return false;
+        previousSlot = selected;
+        foodSlot = selected;
+        ticks = 0;
+        sawEating = true;
+        retreating = false;
+        state = State.EATING;
+        return true;
+    }
+
     public void finish(Bot bot) {
         if (!busy()) return;
         if (bot != null) {
