@@ -416,9 +416,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         @Override public int findFoodSlot(){
             if(bot==null) return -1;
-            // At full hunger, ordinary food cannot be eaten. Use a golden apple for missing HP.
-            if(bot.getHealth()<bot.getMaxHealth()-0.5F && bot.getFoodData().getFoodLevel()>=20)
-                return findOrMoveHotbarSlot(bot,PvPBotLT4Client.this::isGoldenApple,3);
+            // At full hunger, ordinary food cannot be eaten. Only use a golden apple
+            // when health is missing; otherwise there is no valid food action to start.
+            if(bot.getFoodData().getFoodLevel()>=20){
+                if(bot.getHealth()<bot.getMaxHealth()-0.5F)
+                    return findOrMoveHotbarSlot(bot,PvPBotLT4Client.this::isGoldenApple,3);
+                return -1;
+            }
             return findOrMoveHotbarSlot(bot,PvPBotLT4Client.this::isAnyFoodStack,3);
         }
         @Override public int selectedSlot(){ return bot==null?-1:getSelectedHotbarIndex(bot)+1; }
@@ -5875,7 +5879,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         windChargeBumpStep = 1;
         windChargeBumpDelayTicks = 1;
         windChargeBumpReturnSlot = getSelectedHotbarIndex(bot) + 1;
-        windChargeBumpFoodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
+        windChargeBumpFoodSlot = new EatingBotAdapter(client,bot).findFoodSlot();
         int actualWindSlot = findOrMoveHotbarSlot(bot,
             stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
         if (actualWindSlot < 1) { clearWindChargeBumpState(); return; }
@@ -6037,13 +6041,14 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // If the opponent is webbed and has a clear health advantage, slowly back away with a gapple.
         if (opponentWebbed && !botTouchingCobweb && bot.getHealth() <= opponent.getHealth() - 6.0F
-            && webGappleRetreatTicks <= 0) {
+            && webGappleRetreatTicks <= 0 && preGapCooldownTicks <= 0) {
             int gappleSlot = findOrMoveHotbarSlot(bot, this::isGoldenApple, 3);
             if(gappleSlot>0){
                 EatingBotAdapter eatingBot=new EatingBotAdapter(client,bot);
                 healBrain.request(eatingBot,gappleSlot,eatingBot.selectedSlot(),true);
                 preGapActiveTicks=0;
                 webGappleRetreatTicks=0;
+                preGapCooldownTicks=160;
             }
         }
         // A periodic WCBUMP: roughly every 15-23 seconds, independently of combo triggers.
