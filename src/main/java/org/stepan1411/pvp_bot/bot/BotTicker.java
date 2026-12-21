@@ -52,8 +52,9 @@ public class BotTicker {
                 // navigation below remain active and continue to control the bot.
                 boolean moleMode = bot.getCommandTags().contains("botrinex_mole_mode");
                 if (!moleMode) {
-                    BotUtils.tryStartAutomaticHealing(bot, server);
-                    BotUtils.tickCustomHealing(bot, server);
+                    // BotRinex's client-side HealBrain/EatController is the sole food-use
+                    // owner. Running the legacy server healer here races hotbar selection,
+                    // use input, and action-priority handoffs.
                     if (BotRegear.update(bot, server)) continue;
                     BotUtils.update(bot, server);
                     org.stepan1411.pvp_bot.fixes.EatingMovementFix.apply(bot);
