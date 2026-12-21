@@ -322,16 +322,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean botGroundSprintActive = false;
     private int postHitSideStepTicks = 0;
     private String postHitSideStepDir = null;
-    private int flankAttackMode = 0; // 1 = backstab, 2 = side-stab
-    private boolean flankAttackReady = false;
-    private int flankApproachTicks = 0;
-    private int flankAttackWaitTicks = 0;
-    private UUID flankTargetUuid = null;
-    private Vec3 flankDesiredPosition = null;
-    private float flankStartHealth = -1.0F;
-    private int flankStartHurtTime = 0;
-    private int backstabCooldownTicks = 0;
-    private int sideStabCooldownTicks = 0;
     private boolean strafeSessionActive = false;
     private int strafeSessionHitCount = 0;
     private int strafeSessionMissTicks = 0;
@@ -645,16 +635,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         pendingCritJumpSawAirborne = false;
         criticalModeWasFoodTrigger = false;
         botGroundSprintActive = false;
-        flankAttackMode = 0;
-        flankAttackReady = false;
-        flankApproachTicks = 0;
-        flankAttackWaitTicks = 0;
-        flankTargetUuid = null;
-        flankDesiredPosition = null;
-        flankStartHealth = -1.0F;
-        flankStartHurtTime = 0;
-        backstabCooldownTicks = randomRange(200, 300);
-        sideStabCooldownTicks = randomRange(160, 400);
         strafeSessionActive = false;
         strafeSessionHitCount = 0;
         strafeSessionMissTicks = 0;
@@ -1417,8 +1397,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (critJumpCooldownTicks > 0) critJumpCooldownTicks--;
             if (criticalSurpriseAggroCooldownTicks > 0) criticalSurpriseAggroCooldownTicks--;
             if (criticalModeJumpRetryTicks > 0) criticalModeJumpRetryTicks--;
-            if (backstabCooldownTicks > 0) backstabCooldownTicks--;
-            if (sideStabCooldownTicks > 0) sideStabCooldownTicks--;
             if (blockClimbCooldownTicks > 0) blockClimbCooldownTicks--;
 
             if (bot == null || !bot.isAlive()) {
@@ -1477,7 +1455,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             boolean botTookDamage = bot.hurtTime > 0 || (prevBotHealth >= 0 && bot.getHealth() < prevBotHealth - 0.01F);
             prevBotHealth = bot.getHealth();
             tickSneakHit(client, bot, opponent, botTookDamage);
-            tickFlankAttack(client, bot, opponent, botTookDamage, botTouchingCobweb);
             tickStrafeSession();
             boolean manualActionRunning = tickManualAction(client, bot, opponent);
             syncActionPriorityTag(client);
@@ -1886,23 +1863,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        if (flankAttackMode != 0) {
-            if (opponent != null && opponent.isAlive() && flankTargetUuid != null
-                && flankTargetUuid.equals(opponent.getUUID())) {
-                if (flankAttackReady) {
-                    sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(1.0F)));
-                    stopBotMove(client);
-                } else if (flankDesiredPosition != null) {
-                    sendCommand(client, buildPlayerLookCommand(
-                        bot, flankDesiredPosition.add(0.0, bot.getEyeHeight() * 0.5, 0.0)));
-                    applyMoveCommand(client, "move forward", false);
-                }
-            } else {
-                cancelFlankAttack(client);
-            }
-            return;
-        }
-
         if (postHitSideStepTicks > 0) {
             postHitSideStepTicks--;
             applyMoveCommand(client, postHitSideStepDir, false);
@@ -2251,95 +2211,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             strafeSessionHitCount = 0;
             strafeSessionMissTicks = 0;
         }
-    }
-
-    private void tickFlankAttack(Minecraft client, Player bot, Player opponent,
-                                 boolean botTookDamage, boolean botTouchingCobweb) {
-        if (flankAttackMode != 0) {
-            if (botTookDamage || botTouchingCobweb || criticalModeActive
-                || isHoldingFood(bot) || isBotEatingOrHealing(bot)
-                || opponent == null || !opponent.isAlive()
-                || (flankTargetUuid != null && !flankTargetUuid.equals(opponent.getUUID()))
-                || shouldSuppressCombatStrafe(client, opponent)
-                || (client.level != null && isEntityTouchingAnyCobweb(client.level, opponent))
-                || isSpecialActionLocked()) {
-                cancelFlankAttack(client);
-                return;
-            }
-            if (!flankAttackReady) {
-                if (flankApproachTicks > 0) flankApproachTicks--;
-                if (flankDesiredPosition != null
-                    && bot.position().distanceToSqr(flankDesiredPosition) <= 0.36) {
-                    flankAttackReady = true;
-                    flankStartHealth = opponent.getHealth();
-                    flankStartHurtTime = opponent.hurtTime;
-                    flankAttackWaitTicks = 12;
-                    sendCommand(client, "tag " + botName + " remove botrinex_flank_approach");
-                    sendCommand(client, buildPlayerLookCommand(bot, opponent.getEyePosition(1.0F)));
-                    stopBotMove(client);
-                } else if (flankApproachTicks <= 0) {
-                    cancelFlankAttack(client);
-                }
-                return;
-            }
-
-            if (opponent.getHealth() < flankStartHealth - 0.01F
-                || opponent.hurtTime > flankStartHurtTime) {
-                cancelFlankAttack(client);
-                return;
-            }
-            if (flankAttackWaitTicks > 0) flankAttackWaitTicks--;
-            if (flankAttackWaitTicks <= 0) cancelFlankAttack(client);
-            return;
-        }
-
-        if (criticalModeActive || isSpecialActionLocked() || botTouchingCobweb
-            || isHoldingFood(bot) || isBotEatingOrHealing(bot)
-            || opponent == null || !opponent.isAlive() || bot.distanceTo(opponent) > 6.0
-            || bot.distanceTo(opponent) < 1.2 || shouldSuppressCombatStrafe(client, opponent)
-            || (client.level != null && isEntityTouchingAnyCobweb(client.level, opponent))) return;
-
-        boolean startBackstab = backstabCooldownTicks <= 0;
-        boolean startSideStab = sideStabCooldownTicks <= 0;
-        if (!startBackstab && !startSideStab) return;
-        boolean backstab = startBackstab && (!startSideStab || RANDOM.nextBoolean());
-        Vec3 look = opponent.getLookAngle();
-        Vec3 flatLook = new Vec3(look.x, 0.0, look.z);
-        if (flatLook.lengthSqr() < 0.001) flatLook = new Vec3(0.0, 0.0, 1.0);
-        else flatLook = flatLook.normalize();
-
-        if (backstab) {
-            flankAttackMode = 1;
-            flankDesiredPosition = opponent.position().subtract(flatLook.scale(1.15));
-            backstabCooldownTicks = randomRange(200, 300);
-        } else {
-            flankAttackMode = 2;
-            Vec3 right = new Vec3(-flatLook.z, 0.0, flatLook.x);
-            flankDesiredPosition = opponent.position().add(right.scale(RANDOM.nextBoolean() ? 1.15 : -1.15));
-            sideStabCooldownTicks = randomRange(160, 400);
-        }
-        flankTargetUuid = opponent.getUUID();
-        flankAttackReady = false;
-        flankApproachTicks = 30;
-        flankAttackWaitTicks = 0;
-        flankStartHealth = -1.0F;
-        flankStartHurtTime = opponent.hurtTime;
-        sendCommand(client, "tag " + botName + " add botrinex_flank_approach");
-    }
-
-    private void cancelFlankAttack(Minecraft client) {
-        if (flankAttackMode != 0) {
-            sendCommand(client, "tag " + botName + " remove botrinex_flank_approach");
-        }
-        flankAttackMode = 0;
-        flankAttackReady = false;
-        flankApproachTicks = 0;
-        flankAttackWaitTicks = 0;
-        flankTargetUuid = null;
-        flankDesiredPosition = null;
-        flankStartHealth = -1.0F;
-        flankStartHurtTime = 0;
-        stopBotMove(client);
     }
 
     private boolean shouldSuppressCombatStrafe(Minecraft client, Player opponent) {
