@@ -2176,8 +2176,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         if (foodRetreatFinishedWhileHeld && !eatingFood) return false;
 
-        // The shared controller has just completed a bite. Do not immediately
-        // restart eating while the same stack remains selected.
+        // Mark the completed bite so the same remaining stack does not trigger
+        // another automatic bite on the next tick.
         if (foodRetreatActive && !healBrain.busy() && !eatingFood) {
             foodRetreatActive = false;
             foodRetreatSawUse = false;
@@ -2193,8 +2193,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return healBrain.adopt(eatingBot);
         }
 
-        double distance = bot.distanceTo(opponent);
-        if (distance > 4.0) return false;
+        if (bot.distanceTo(opponent) > 4.0) return false;
 
         int selectedFoodSlot = getSelectedHotbarIndex(bot) + 1;
         if (selectedFoodSlot < 1 || selectedFoodSlot > 9) return false;
