@@ -5,7 +5,7 @@ package com.jerinex.pvpbot.client;
  * that actually starts/stops food use.
  */
 public final class HealBrain {
-    public record Info(float hp, float maxHp, float enemyHp, int hunger,
+    public record Info(float hp, float maxHp, float enemyHp, int hunger, float saturation,
                        double distance, boolean inWeb, boolean inWater,
                        int windSlot, int webSlot) { }
 
@@ -30,7 +30,7 @@ public final class HealBrain {
         boolean hurt = info.hp() < info.maxHp();
         boolean wantsFood = info.hp() <= 14.0F
             || (hurt && info.enemyHp() - info.hp() >= 4.0F && info.distance() >= 8.0)
-            || info.hunger() <= 14;
+            || info.hunger() <= 14 || info.saturation() < 18.0F;
         if (!wantsFood) return false;
 
         int slot = bot.findFoodSlot();
