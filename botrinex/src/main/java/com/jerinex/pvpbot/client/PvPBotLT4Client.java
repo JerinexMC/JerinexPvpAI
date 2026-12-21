@@ -67,6 +67,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private static boolean strafeEnabled = true;
     private boolean critEnabled = true;
+    private String playstyle = "default";
     private static boolean spacingEnabled = false;
     private static boolean stunEnabled = false;
     private static boolean aggroEnabled = true;
@@ -784,6 +785,51 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private void registerCommands() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
             dispatcher.register(
+                ClientCommandManager.literal("bot")
+                    .then(ClientCommandManager.literal("playstyle")
+                        .then(ClientCommandManager.argument("botname", StringArgumentType.word())
+                            .suggests((ctx, builder) -> {
+                                java.util.Set<String> names = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+                                for (PvPBotLT4Client controller : CONTROLLERS) names.add(controller.botName);
+                                Minecraft mc = Minecraft.getInstance();
+                                if (mc.level != null) {
+                                    for (Player player : mc.level.players()) names.add(player.getName().getString());
+                                }
+                                for (String name : names) builder.suggest(name);
+                                return builder.buildFuture();
+                            })
+                            .then(ClientCommandManager.argument("playstylename", StringArgumentType.word())
+                                .suggests((ctx, builder) -> {
+                                    for (String name : List.of("default", "nn", "comboer")) builder.suggest(name);
+                                    return builder.buildFuture();
+                                })
+                                .executes(ctx -> {
+                                    String name = StringArgumentType.getString(ctx, "botname");
+                                    String style = StringArgumentType.getString(ctx, "playstylename").toLowerCase(Locale.ROOT);
+                                    if (!List.of("default", "nn", "comboer").contains(style)) {
+                                        ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cUnknown playstyle. Use default, nn, or comboer."));
+                                        return 0;
+                                    }
+                                    PvPBotLT4Client target = findController(name);
+                                    if (target == null) {
+                                        if (CONTROLLERS.size() >= MAX_CONTROLLED_BOTS) {
+                                            ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cMaximum of 3 managed bots."));
+                                            return 0;
+                                        }
+                                        target = new PvPBotLT4Client(name);
+                                        CONTROLLERS.add(target);
+                                        target.registerTickLoop();
+                                    }
+                                    target.playstyle = style;
+                                    if (style.equals("default")) target.exitCriticalMode(Minecraft.getInstance());
+                                    ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §a" + name + " playstyle: §f" + style));
+                                    return 1;
+                                })
+                            )
+                        )
+                    )
+            );
+            dispatcher.register(
                 ClientCommandManager.literal("botrinex")
                     .then(ClientCommandManager.literal("gui")
                         .executes(ctx -> {
@@ -1119,7 +1165,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && isEntityTouchingAnyCobweb(client.level, bot)) return false;
         if (action.equals("wcbump")) {
             Player opponent = findLockedOpponent(client, bot);
-            if (opponent == null || !opponent.isAlive()) return false;
+            if (opponent == null || !canStartWindChargeBump(bot, opponent)) return false;
         }
 
         manualActionCommands.clear();
@@ -1138,7 +1184,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         manualActionIndex = 0;
         switch (action) {
             case "wcbump" -> {
-                if (opponent == null || !opponent.isAlive()) return false;
+                if (opponent == null || !canStartWindChargeBump(bot, opponent)) return false;
                 manualActionCommands.add("player " + botName + " stop");
                 manualActionCommands.add("player " + botName + " hotbar " + slot);
                 Vec3 aimPoint = RANDOM.nextBoolean()
@@ -3997,6 +4043,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void handleBotShieldingLogic(Minecraft client, Player bot, Player opponent, boolean botTookDamage) {
+        if (opponent == null || !opponent.isAlive() || bot.distanceTo(opponent) > 4.0) {
+            if (botForcedShieldActive || bot.isBlocking()) {
+                stopBotForcedShield(client);
+                sendCommand(client, "player " + botName + " use");
+            }
+            return;
+        }
         if (opponent != null && opponent.isAlive()
             && (isEntityTouchingAnyCobweb(client.level, opponent)
                 || isHoldingFood(opponent) || isOpponentRunningAway(opponent, bot))) {
@@ -5400,12 +5453,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 return;
             }
 
-            // Before the first confirmed crit, retry the jump after landing rather than getting stuck.
-            if (!criticalModeHasCrit && !pendingCritJumpAfterLanding && bot.onGround()
-                && criticalModeJumpRetryTicks <= 0) {
-                sendCommand(client, "player " + botName + " jump once");
-                criticalModeJumpRetryTicks = 1;
-            }
+            // A crit chain starts with one jump only. Never re-jump every tick when
+            // the first attempt misses; a confirmed crit may queue its own landing jump.
             return;
         }
 
@@ -5413,9 +5462,55 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         double distance = bot.distanceTo(opponent);
         boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
-        boolean foodTrigger = distance <= 7.0 && isHoldingFood(opponent);
-        // CRIT Mode is automatic whenever a valid opponent is tracked; no trigger command
-        // or random surprise roll is required.
+        boolean opponentEating = opponent.isUsingItem() || isHoldingFood(opponent);
+        boolean opponentLow = opponent.getHealth() <= 14.0F;
+        boolean foodTrigger = distance <= 7.0 && opponentEating;
+
+        // Comboer deliberately plays a tight sword range and uses frequent lateral
+        // movement instead of opening a crit chain on every encounter.
+        if (playstyle.equals("comboer") && !opponentLow && !opponentEating) {
+            exitCriticalMode(client);
+            if (distance > 2.8) applyMoveCommand(client, "move forward", false);
+            else if (distance < 2.6) applyMoveCommand(client, "move backward", false);
+            else {
+                if (strafeTicksRemaining <= 0) {
+                    strafeSideDir = RANDOM.nextBoolean() ? "move left" : "move right";
+                    strafeTicksRemaining = randomRange(3, 6);
+                }
+                strafeTicksRemaining--;
+                applyMoveCommand(client, strafeSideDir, false);
+            }
+            return;
+        }
+
+        boolean opponentFallingAtBot = !opponent.onGround()
+            && opponent.getDeltaMovement().y < -0.04
+            && distance <= 3.2
+            && opponent.getDeltaMovement().dot(bot.position().subtract(opponent.position())) > 0.0;
+        boolean safeHealth = bot.getHealth() > 6.0F || bot.getHealth() >= opponent.getHealth();
+        boolean readyToJump = bot.onGround() && bot.getAttackStrengthScale(0.5F) >= 0.5F;
+        boolean opponentVulnerable = opponent.hurtTime > 0 || opponentWebbed;
+        boolean validWindow = (distance >= 2.2 && distance <= 3.5
+            && (opponentVulnerable || distance <= 2.9))
+            || (distance >= 2.8 && distance <= 3.6 && bot.getDeltaMovement().horizontalDistanceSqr() > 0.0025
+                && !opponent.isSprinting())
+            || (distance <= 2.9 && (opponent.hurtTime > 0 || bot.hurtTime > 0))
+            || (opponentWebbed && distance <= 3.5);
+        boolean closeBackstab = distance <= 2.0 && safeHealth && !opponentFallingAtBot
+            && !opponent.isBlocking() && RANDOM.nextFloat() < (playstyle.equals("nn") ? 0.90F : 0.78F);
+        boolean comboerTrigger = playstyle.equals("comboer")
+            && (opponentLow || opponentEating) && distance <= 3.5;
+        boolean nnTrigger = playstyle.equals("nn") && distance <= 3.5
+            && (opponentVulnerable || distance <= 2.9 || closeBackstab);
+        boolean shouldStartCrit = safeHealth && readyToJump && !opponent.isBlocking()
+            && !opponentFallingAtBot && (validWindow || closeBackstab || comboerTrigger || nnTrigger);
+        if (!shouldStartCrit) return;
+
+        if (closeBackstab && distance <= 2.0) {
+            Vec3 behindOpponent = opponent.position().subtract(opponent.getLookAngle().multiply(0.9, 0.0, 0.9));
+            sendCommand(client, buildPlayerLookCommand(bot, behindOpponent.add(0.0, 0.8, 0.0)));
+            applyMoveCommand(client, "move forward", false);
+        }
         strafeTicksRemaining = 0;
         strafeSideDir = null;
         postHitBackStep = 0;
@@ -5603,8 +5698,18 @@ public class PvPBotLT4Client implements ClientModInitializer {
         lowHealthEscapeAimPoint = null;
     }
 
+    private boolean canStartWindChargeBump(Player bot, Player opponent) {
+        if (bot == null || opponent == null || !opponent.isAlive()) return false;
+        double distance = bot.distanceTo(opponent);
+        boolean opponentAboveSevenHearts = opponent.getHealth() > 14.0F;
+        boolean botBehindAndNeedsFood = bot.getHealth() < opponent.getHealth() && hasHealingNeed(bot);
+        return distance >= 3.1 && distance <= 5.0
+            && (opponentAboveSevenHearts || botBehindAndNeedsFood);
+    }
+
     private void startWindChargeBump(Minecraft client, Player bot, Player opponent, int windSlot) {
-        if (windSlot < 1 || opponent == null || !opponent.isAlive() || isSpecialActionLocked()) return;
+        if (windSlot < 1 || opponent == null || !opponent.isAlive()
+            || !canStartWindChargeBump(bot, opponent) || isSpecialActionLocked()) return;
         requestActionPriority(client);
         sendCommand(client, "player " + botName + " stop");
         windChargeBumpStep = 1;
@@ -5989,8 +6094,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Legacy low-health escape and pre-gap bait were replaced by tickCustomHealing.
         // A periodic WCBUMP: roughly every 15-23 seconds, independently of combo triggers.
-        if (windChargeBumpCooldownTicks <= 0 && windChargesEnabled && !botTouchingCobweb
-            && !opponentWebbed && !bot.isInWater() && !isSpecialActionLocked()) {
+        if (windChargeBumpCooldownTicks <= 0 && windChargesEnabled && canStartWindChargeBump(bot, opponent)
+            && !botTouchingCobweb && !opponentWebbed && !bot.isInWater() && !isSpecialActionLocked()) {
             int windSlot = findOrMoveHotbarSlot(bot,
                 stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
             if (windSlot > 0) {
