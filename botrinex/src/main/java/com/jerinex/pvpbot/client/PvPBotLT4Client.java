@@ -801,13 +801,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
                             })
                             .then(ClientCommandManager.argument("playstylename", StringArgumentType.word())
                                 .suggests((ctx, builder) -> {
-                                    for (String name : List.of("default", "nn", "comboer")) builder.suggest(name);
+                                    for (String name : PLAYSTYLES) builder.suggest(name);
                                     return builder.buildFuture();
                                 })
                                 .executes(ctx -> {
                                     String name = StringArgumentType.getString(ctx, "botname");
                                     String style = StringArgumentType.getString(ctx, "playstylename").toLowerCase(Locale.ROOT);
-                                    if (!List.of("default", "nn", "comboer").contains(style)) {
+                                    if (!PLAYSTYLES.contains(style)) {
                                         ctx.getSource().sendFeedback(Component.literal("§8[§bBotRinex§8] §cUnknown playstyle. Use default, nn, or comboer."));
                                         return 0;
                                     }
@@ -4961,7 +4961,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (cobwebEnabled && getEffectiveCobwebCount(bot) > 0
             && botHitCounter >= nextHitwebThreshold && pendingHitwebTicks < 0 && isInCobwebRange(bot, opponent)) {
             botHitCounter = 0;
-            nextHitwebThreshold = randomRange(2, 3);
+            nextHitwebThreshold = playstyle.equals("nn") ? randomRange(1, 2) : randomRange(2, 3);
             if (canUseCobwebByConservation(bot, CobwebType.HITWEB)) {
                 pendingHitwebTicks = randomRange(2, 4);
                 pendingHitwebBehindDown = RANDOM.nextBoolean();
@@ -5511,7 +5511,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (closeBackstab && distance <= 2.0) {
             Vec3 behindOpponent = opponent.position().subtract(opponent.getLookAngle().multiply(0.9, 0.0, 0.9));
             sendCommand(client, buildPlayerLookCommand(bot, behindOpponent.add(0.0, 0.8, 0.0)));
-            applyMoveCommand(client, "move forward", false);
         }
         strafeTicksRemaining = 0;
         strafeSideDir = null;
@@ -5539,6 +5538,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         stopBotMove(client);
         sendCommand(client, "tag " + botName + " add botrinex_critical_mode");
         sendCommand(client, "player " + botName + " jump once");
+        if (closeBackstab && distance <= 2.0) applyMoveCommand(client, "move forward", false);
     }
 
     private BlockPos getFrontOpponentFeet(Player opponent) {
