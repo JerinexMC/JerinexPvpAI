@@ -67,6 +67,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private static boolean strafeEnabled = true;
     private boolean critEnabled = true;
+    private static final List<String> PLAYSTYLES = PLAYSTYLES;
     private String playstyle = "default";
     private static boolean spacingEnabled = false;
     private static boolean stunEnabled = false;
@@ -660,7 +661,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         botPlacedCobwebBlocks.clear();
         actionDelayTicksRemaining = 0;
         botHitCounter = 0;
-        nextHitwebThreshold = randomRange(2, 3);
+        nextHitwebThreshold = playstyle.equals("nn") ? randomRange(1, 2) : randomRange(2, 3);
         prevOpponentOnGround = true;
         prevBotHealth = -1.0F;
         clientTicks = 0;
@@ -4137,7 +4138,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
 
         double dist = bot.distanceTo(opponent);
-        if (botShieldCooldownTicks <= 0 && dist >= 2.8 && dist <= 3.4 && RANDOM.nextFloat() < 0.35F) {
+        float shieldChance = playstyle.equals("comboer") ? 0.08F : 0.35F;
+        if (botShieldCooldownTicks <= 0 && dist >= 2.8 && dist <= 3.4 && RANDOM.nextFloat() < shieldChance) {
             botShieldCooldownTicks = 24;
             startBotForcedShield(client, bot, 70);
         }
@@ -5468,7 +5470,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         // Comboer deliberately plays a tight sword range and uses frequent lateral
         // movement instead of opening a crit chain on every encounter.
-        if (playstyle.equals("comboer") && !opponentLow && !opponentEating) {
+        if (playstyle.equals("comboer") && !opponentLow && !opponentEating && distance > 2.0) {
             exitCriticalMode(client);
             if (distance > 2.8) applyMoveCommand(client, "move forward", false);
             else if (distance < 2.6) applyMoveCommand(client, "move backward", false);
@@ -5855,6 +5857,22 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (opponent == null || !opponent.isAlive()) {
             if (customHealingMode != 0) stopCustomHealing(client, bot);
             return false;
+        }
+
+        if (customHealingMode == 0 && !botTouchingCobweb
+            && bot.distanceTo(opponent) >= 8.0
+            && bot.getHealth() <= opponent.getHealth() - 4.0F
+            && hasHealingNeed(bot)) {
+            int foodSlot = findHealingFoodSlot(bot);
+            if (foodSlot > 0) {
+                customHealingMode = 2;
+                customHealingTargetUuid = opponent.getUUID();
+                customHealingTicks = 32;
+                sendCommand(client, "player " + botName + " hotbar " + foodSlot);
+                sendCommand(client, "player " + botName + " use continuous");
+                applyMoveCommand(client, "move backward", false);
+                return true;
+            }
         }
 
         if (customHealingMode == 1) {
