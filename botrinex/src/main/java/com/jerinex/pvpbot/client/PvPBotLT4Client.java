@@ -87,6 +87,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private static final int MAX_CONTROLLED_BOTS = 3;
     // The command-selected name is stable; botName is only the bot whose tick is running.
     private String botName= "Bot";
+    private final HealBrain healBrain = new HealBrain();
+    private int windChargeBumpReturnSlot = -1;
+    private int lowHealthEscapeReturnSlot = -1;
     private int axeShieldReleaseCooldownTicks= 0;
     private UUID lockedOpponentUuid= null;
     private final Set<UUID> aggressiveOpponents= new HashSet<>();
@@ -406,6 +409,32 @@ public class PvPBotLT4Client implements ClientModInitializer {
     public PvPBotLT4Client() { }
     private PvPBotLT4Client(String name) { this.botName = name; }
 
+    private final class EatingBotAdapter implements EatController.Bot {
+        private final Minecraft client;
+        private final Player bot;
+        private EatingBotAdapter(Minecraft client,Player bot){ this.client=client; this.bot=bot; }
+
+        @Override public int findFoodSlot(){
+            if(bot==null) return -1;
+            // At full hunger, ordinary food cannot be eaten. Use a golden apple for missing HP.
+            if(bot.getHealth()<bot.getMaxHealth()-0.5F && bot.getFoodData().getFoodLevel()>=20)
+                return findOrMoveHotbarSlot(bot,PvPBotLT4Client.this::isGoldenApple,3);
+            return findOrMoveHotbarSlot(bot,PvPBotLT4Client.this::isAnyFoodStack,3);
+        }
+        @Override public int selectedSlot(){ return bot==null?-1:getSelectedHotbarIndex(bot)+1; }
+        @Override public boolean isEating(){
+            return bot!=null && bot.isUsingItem() && bot.getUseItem().has(DataComponents.FOOD);
+        }
+        @Override public void cmd(String action){ sendCommand(client,"player "+botName+" "+action); }
+        @Override public void moveBackward(){ applyMoveCommand(client,"move backward",false); }
+        @Override public void stopMovement(){ stopBotMove(client); }
+    }
+
+    private void startFoodFollowup(Minecraft client,Player bot,int foodSlot,int returnSlot){
+        if(foodSlot<1 || foodSlot>9 || bot==null || !bot.isAlive()) return;
+        healBrain.request(new EatingBotAdapter(client,bot),foodSlot,returnSlot);
+    }
+
     @Override
     public void onInitializeClient() {
         if (!CONTROLLERS.contains(this)) CONTROLLERS.add(this);
@@ -445,6 +474,9 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void resetAllState(Minecraft client) {
+        healBrain.reset();
+        windChargeBumpReturnSlot=-1;
+        lowHealthEscapeReturnSlot=-1;
         exitCriticalMode(client);
         cancelStrafe(client);
         stopSpinAround(client);
@@ -526,6 +558,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         windChargeBumpDelayTicks = 0;
         windChargeBumpFoodSlot = -1;
         windChargeBumpFoodReturnTicks = 0;
+        windChargeBumpReturnSlot = -1;
         windChargeBumpAimPoint = null;
         boredWindRunCooldownTicks = randomRange(200, 1200);
         windChargeBumpCooldownTicks = randomRange(300, 460);
@@ -1457,13 +1490,56 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (manualActionRunning) return;
             if (tickMaceMode(client, bot, opponent, botTouchingCobweb)) return;
 
+            EatingBotAdapter eatingBot = new EatingBotAdapter(client,bot);
+            HealBrain.Info healInfo = new HealBrain.Info(
+                bot.getHealth(),bot.getMaxHealth(),
+                opponent==null?bot.getHealth():opponent.getHealth(),
+                bot.getFoodData().getFoodLevel(),bot.getFoodData().getSaturationLevel(),
+                opponent==null?Double.POSITIVE_INFINITY:bot.distanceTo(opponent),
+                botTouchingCobweb,bot.isInWater(),-1,-1
+            );
+
+            // Adopt an existing bite, then give the shared eater exclusive ownership.
+            if(!actionPriorityTagActive && !isSpecialActionLocked()){
+                if(!healBrain.busy() && eatingBot.isEating()) healBrain.adopt(eatingBot);
+
+                // Prefer the established WCRUN escape at <=35% HP when food is available.
+                // If no wind charge exists, HealBrain falls back to ordinary food.
+                if(!healBrain.busy() && opponent!=null && opponent.isAlive()
+                    && bot.getHealth()<=bot.getMaxHealth()*0.35F
+                    && bot.distanceTo(opponent)<=7.0
+                    && !botTouchingCobweb && !bot.isInWater()
+                    && lowHealthEscapeStep==0 && lowHealthEscapeCooldownTicks<=0){
+                    int windSlot=windChargesEnabled
+                        ? findOrMoveHotbarSlot(bot,stack->!stack.isEmpty() && stack.is(Items.WIND_CHARGE),1):-1;
+                    int foodSlot=eatingBot.findFoodSlot();
+                    if(windSlot>0 && foodSlot>0){
+                        startLowHealthEscape(client,bot,opponent,windSlot,-1,foodSlot);
+                        return;
+                    }
+                }
+                if(healBrain.tick(eatingBot,healInfo,true)){
+                    if(criticalModeActive) exitCriticalMode(client);
+                    return;
+                }
+            }
+
             // A running special sequence owns the bot for this entire tick. Only advance
             // that sequence; do not run any automatic combat utility/equipment behavior.
             if (actionPriorityTagActive || isSpecialActionLocked()) {
                 exitCriticalMode(client);
-                tickLowHealthEscape(client, bot);
-                tickWindChargeBump(client, bot);
-                tickPreGap(client, bot);
+                boolean eatingWasBusyBeforeSpecialTick=healBrain.busy();
+                tickLowHealthEscape(client,bot);
+                if(!eatingWasBusyBeforeSpecialTick && healBrain.busy()){
+                    syncActionPriorityTag(client);
+                    return;
+                }
+                tickWindChargeBump(client,bot);
+                if(!eatingWasBusyBeforeSpecialTick && healBrain.busy()){
+                    syncActionPriorityTag(client);
+                    return;
+                }
+                tickPreGap(client,bot);
                 tickWindChargeAndSpearTechs(client, bot, botTouchingCobweb);
                 tickPostWindChargeSpear(client, bot, botTouchingCobweb);
                 if (pearlAggroEnabled) handlePearlAggro(client, bot, opponent);
@@ -1506,7 +1582,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             tickWindChargeBump(client, bot);
             tickPreGap(client, bot);
             tickNewCombatTriggers(client, bot, opponent, botTouchingCobweb);
-            if (actionPriorityTagActive) return;
+            if (actionPriorityTagActive || healBrain.busy()) return;
 
             if (windChargeTechStep == 0 && spearTechStep == 0
                 && true && elytraRetreatStep == 0) {
@@ -3046,14 +3122,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void tickFoodEatingSoundIllusion(Minecraft client, Player bot) {
-        if (!isHoldingFood(bot)) {
-            foodEatSoundTicks = 0;
-            foodEatSoundItem = "";
+        if(bot==null || !bot.isUsingItem() || !bot.getUseItem().has(DataComponents.FOOD)){
+            foodEatSoundTicks=0;
+            foodEatSoundItem="";
             return;
         }
 
-        ItemStack heldFood = bot.getMainHandItem().has(DataComponents.FOOD)
-            ? bot.getMainHandItem() : bot.getOffhandItem();
+        ItemStack heldFood=bot.getUseItem();
         String itemId = BuiltInRegistries.ITEM.getKey(heldFood.getItem()).getPath();
         if (!itemId.equals(foodEatSoundItem)) {
             foodEatSoundItem = itemId;
@@ -4691,7 +4766,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private boolean isBotEatingOrHealing(Player bot) {
         if (bot == null) return false;
         boolean activelyEating = bot.isUsingItem() && bot.getUseItem().has(DataComponents.FOOD);
-        return activelyEating || isHoldingGoldenApple(bot);
+        return activelyEating || healBrain.busy();
     }
 
     private void handleAutomaticFoodBuffs(Minecraft client, Player bot) {
@@ -5696,6 +5771,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         requestActionPriority(client);
         sendCommand(client, "player " + botName + " stop");
         lowHealthEscapeFoodSlot = foodSlot;
+        lowHealthEscapeReturnSlot = getSelectedHotbarIndex(bot) + 1;
         lowHealthEscapeCooldownTicks = 100;
         lowHealthEscapeDelayTicks = 1;
         if (windSlot > 0) {
@@ -5750,10 +5826,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 lowHealthEscapeStep = 3;
                 lowHealthEscapeDelayTicks = 8;
             } else {
-                if (lowHealthEscapeFoodSlot > 0) {
-                    sendCommand(client, "player " + botName + " hotbar " + lowHealthEscapeFoodSlot);
-                }
+                int foodSlot=lowHealthEscapeFoodSlot;
+                int returnSlot=lowHealthEscapeReturnSlot;
                 clearLowHealthEscape();
+                startFoodFollowup(client,bot,foodSlot,returnSlot);
             }
             return;
         }
@@ -5773,7 +5849,10 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 1024");
                 sendCommand(client, "player " + botName + " attack once");
                 sendCommand(client, "attribute " + botName + " minecraft:attack_speed base set 4");
+                int foodSlot=lowHealthEscapeFoodSlot;
+                int returnSlot=lowHealthEscapeReturnSlot;
                 clearLowHealthEscape();
+                startFoodFollowup(client,bot,foodSlot,returnSlot);
             }
         }
     }
@@ -5785,6 +5864,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         lowHealthEscapeWindSlot = -1;
         lowHealthEscapeSpearSlot = -1;
         lowHealthEscapeFoodSlot = -1;
+        lowHealthEscapeReturnSlot = -1;
         lowHealthEscapeAimPoint = null;
     }
 
@@ -5794,6 +5874,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         sendCommand(client, "player " + botName + " stop");
         windChargeBumpStep = 1;
         windChargeBumpDelayTicks = 1;
+        windChargeBumpReturnSlot = getSelectedHotbarIndex(bot) + 1;
         windChargeBumpFoodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
         int actualWindSlot = findOrMoveHotbarSlot(bot,
             stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
@@ -5818,6 +5899,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         windChargeBumpDelayTicks = 0;
         windChargeBumpFoodSlot = -1;
         windChargeBumpFoodReturnTicks = 0;
+        windChargeBumpReturnSlot = -1;
         windChargeBumpAimPoint = null;
     }
 
@@ -5825,10 +5907,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (windChargeBumpStep == 0) {
             if (windChargeBumpFoodReturnTicks > 0) {
                 windChargeBumpFoodReturnTicks--;
-                if (windChargeBumpFoodReturnTicks == 0 && windChargeBumpFoodSlot > 0) {
-                    sendCommand(client, "player " + botName + " hotbar " + windChargeBumpFoodSlot);
-                    windChargeBumpFoodSlot = -1;
-                    windChargeBumpAimPoint = null;
+                if(windChargeBumpFoodReturnTicks==0){
+                    int foodSlot=windChargeBumpFoodSlot;
+                    int returnSlot=windChargeBumpReturnSlot;
+                    windChargeBumpFoodSlot=-1;
+                    windChargeBumpReturnSlot=-1;
+                    windChargeBumpAimPoint=null;
+                    startFoodFollowup(client,bot,foodSlot,returnSlot);
                 }
             }
             return;
@@ -5941,12 +6026,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
             && (isHoldingFood(opponent) || opponent.getFoodData().getSaturationLevel() >= 10.0F)) {
             float chance = botTouchingCobweb ? 1.0F : 0.86F;
             int gappleSlot = findOrMoveHotbarSlot(bot, this::isGoldenApple, 3);
-            if (gappleSlot > 0 && RANDOM.nextFloat() < chance) {
-                requestActionPriority(client);
-                sendCommand(client, "player " + botName + " hotbar " + gappleSlot);
-                sendCommand(client, "player " + botName + " use continuous");
-                preGapActiveTicks = 32;
-                preGapCooldownTicks = 160;
+            if(gappleSlot>0 && RANDOM.nextFloat()<chance){
+                EatingBotAdapter eatingBot=new EatingBotAdapter(client,bot);
+                healBrain.request(eatingBot,gappleSlot,eatingBot.selectedSlot(),true);
+                preGapActiveTicks=0;
+                preGapCooldownTicks=160;
                 return;
             }
         }
@@ -5955,14 +6039,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
         if (opponentWebbed && !botTouchingCobweb && bot.getHealth() <= opponent.getHealth() - 6.0F
             && webGappleRetreatTicks <= 0) {
             int gappleSlot = findOrMoveHotbarSlot(bot, this::isGoldenApple, 3);
-            if (gappleSlot > 0) {
-                requestActionPriority(client);
-                sendCommand(client, "player " + botName + " hotbar " + gappleSlot);
-                sendCommand(client, "player " + botName + " use continuous");
-                sendCommand(client, "attribute " + botName + " minecraft:movement_speed base set 0.025");
-                sendCommand(client, "player " + botName + " move backward");
-                preGapActiveTicks = 32;
-                webGappleRetreatTicks = 32;
+            if(gappleSlot>0){
+                EatingBotAdapter eatingBot=new EatingBotAdapter(client,bot);
+                healBrain.request(eatingBot,gappleSlot,eatingBot.selectedSlot(),true);
+                preGapActiveTicks=0;
+                webGappleRetreatTicks=0;
             }
         }
         // A periodic WCBUMP: roughly every 15-23 seconds, independently of combo triggers.
