@@ -1503,7 +1503,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
             HealBrain.Info healInfo = new HealBrain.Info(
                 bot.getHealth(), bot.getMaxHealth(),
                 opponent == null ? bot.getHealth() : opponent.getHealth(),
-                bot.getFoodData().getFoodLevel(), opponent == null
+                bot.getFoodData().getFoodLevel(), bot.getFoodData().getSaturationLevel(), opponent == null
                     ? Double.POSITIVE_INFINITY : bot.distanceTo(opponent),
                 botTouchingCobweb, bot.isInWater(), -1, -1
             );
