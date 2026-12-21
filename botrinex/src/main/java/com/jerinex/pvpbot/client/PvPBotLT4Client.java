@@ -5508,12 +5508,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        boolean botWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, bot);
-        if (botWebbed) {
-            exitCriticalMode(client);
-            return;
-        }
-
         if (criticalModeActive) {
             if (isSpecialActionLocked() || opponent == null || !opponent.isAlive()
                 || (criticalModeTargetUuid != null && !criticalModeTargetUuid.equals(opponent.getUUID()))) {
@@ -5521,18 +5515,20 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 return;
             }
             boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
-            boolean opponentStillFoodTriggered = opponent.distanceTo(bot) <= 7.0 && isHoldingFood(opponent);
-            if (criticalModeWasFoodTrigger && !opponentStillFoodTriggered && !criticalModeHasCrit) {
+            boolean opponentFoodPunish = isHoldingFood(opponent)
+                || (opponent.isUsingItem() && opponent.getUseItem().has(DataComponents.FOOD));
+            boolean opponentFiveHeartsLower = bot.getHealth() - opponent.getHealth() >= 10.0F;
+            boolean opponentStillPunishable = opponentWebbed || opponentFoodPunish || opponentFiveHeartsLower;
+            // Keep punishing while any trigger remains; do not cancel because food was consumed
+            // or because the opponent is at a lower health value.
+            if (!opponentStillPunishable && !criticalModeHasCrit
+                && (criticalModeWasFoodTrigger || criticalModeWasWebTrigger)) {
                 exitCriticalMode(client);
                 return;
             }
-            if (opponentWebbed && !criticalModeWasWebTrigger) {
+            if (opponentWebbed) {
                 criticalModeWasWebTrigger = true;
-                criticalWebStopHealth = randomRange(4, 10);
-            }
-            if (criticalModeWasWebTrigger && opponent.getHealth() <= criticalWebStopHealth) {
-                exitCriticalMode(client);
-                return;
+                criticalWebStopHealth = 0;
             }
 
             // Before the first confirmed crit, retry the jump after landing rather than getting stuck.
@@ -5548,14 +5544,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         double distance = bot.distanceTo(opponent);
         boolean opponentWebbed = client.level != null && isEntityTouchingAnyCobweb(client.level, opponent);
-        boolean foodTrigger = distance <= 7.0
-            && (isHoldingFood(opponent) || (opponent.isUsingItem() && isHoldingFood(opponent)));
-        // Food is the one unconditional Critical Mode trigger: it overrides an active
-        // combo strafe for this bot, regardless of either player's health.
-        if (!foodTrigger && isComboStrafeModeActive()) return;
-        boolean lowHealthTrigger = opponent.getHealth() <= 8.0F
-            && opponent.getHealth() >= bot.getHealth();
-        boolean webTrigger = opponentWebbed && !botWebbed;
+        boolean foodTrigger = distance <= 9.0
+            && (isHoldingFood(opponent)
+                || (opponent.isUsingItem() && opponent.getUseItem().has(DataComponents.FOOD)));
+        // Web contact, eating/holding food, or a five-heart health lead all trigger a punish.
+        // The opponent having less health than the bot is a reason to attack, not a veto.
+        if (!foodTrigger && !opponentWebbed && isComboStrafeModeActive()
+            && bot.getHealth() - opponent.getHealth() < 10.0F) return;
+        boolean lowHealthTrigger = distance <= 9.0 && bot.getHealth() - opponent.getHealth() >= 10.0F;
+        boolean webTrigger = opponentWebbed;
 
         boolean surpriseAggro = false;
         if (distance <= 9.0 && criticalSurpriseAggroCooldownTicks <= 0) {
