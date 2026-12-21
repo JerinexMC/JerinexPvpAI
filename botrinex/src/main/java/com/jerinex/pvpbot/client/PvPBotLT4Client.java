@@ -187,6 +187,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
     private int windHealReturnSlot = -1;
     private int windHealCooldownTicks = 0;
     // Dedicated BotRinex healing controller: 0=idle, 1=hit-web, 2=back-away, 3=look-back.
+    private final HealBrain healBrain = new HealBrain();
+    private int windChargeBumpReturnSlot = -1;
     private int customHealingMode = 0;
     private int customHealingTicks = 0;
     private int customHealingWebDelay = -1;
@@ -454,6 +456,52 @@ public class PvPBotLT4Client implements ClientModInitializer {
         return false;
     }
 
+    private final class EatingBotAdapter implements EatController.Bot {
+        private final Minecraft client;
+        private final Player bot;
+
+        private EatingBotAdapter(Minecraft client, Player bot) {
+            this.client = client;
+            this.bot = bot;
+        }
+
+        @Override
+        public int findFoodSlot() {
+            if (bot.getHealth() < bot.getMaxHealth()
+                && bot.getFoodData().getFoodLevel() >= 20) {
+                int goldenApple = findOrMoveHotbarSlot(bot,
+                    stack -> !stack.isEmpty() && stack.is(Items.GOLDEN_APPLE), 3);
+                if (goldenApple > 0) return goldenApple;
+            }
+            return findHealingFoodSlot(bot);
+        }
+
+        @Override
+        public int selectedSlot() {
+            return getSelectedHotbarIndex(bot) + 1;
+        }
+
+        @Override
+        public boolean isEating() {
+            return bot.isUsingItem() && bot.getUseItem().has(DataComponents.FOOD);
+        }
+
+        @Override
+        public void cmd(String action) {
+            sendCommand(client, "player " + botName + " " + action);
+        }
+
+        @Override
+        public void moveBackward() {
+            applyMoveCommand(client, "move backward", false);
+        }
+
+        @Override
+        public void stopMovement() {
+            stopBotMove(client);
+        }
+    }
+
     private void registerDisconnectCleanup() {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             for (PvPBotLT4Client controller : new ArrayList<>(CONTROLLERS)) controller.resetAllState(client);
@@ -484,6 +532,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
         }
         actionPriorityTagActive = false;
         actionPriorityTicks = 0;
+        healBrain.reset();
+        windChargeBumpReturnSlot = -1;
         foodRetreatActive = false;
         foodRetreatSawUse = false;
         foodRetreatFinishedWhileHeld = false;
@@ -1448,8 +1498,24 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (tickBotHeadWebEscape(client, bot)) return;
             if (!isSpecialActionLocked()) tickQueuedCritJump(client, bot);
 
-            // Healing must arbitrate before Critical Mode: otherwise the critical-mode
-            // early return can keep the bot attacking instead of ever selecting food.
+            // A started bite has exclusive ownership until it naturally finishes.
+            EatingBotAdapter eatingBot = new EatingBotAdapter(client, bot);
+            HealBrain.Info healInfo = new HealBrain.Info(
+                bot.getHealth(), bot.getMaxHealth(),
+                opponent == null ? bot.getHealth() : opponent.getHealth(),
+                bot.getFoodData().getFoodLevel(), bot.getFoodData().getSaturationLevel(), opponent == null
+                    ? Double.POSITIVE_INFINITY : bot.distanceTo(opponent),
+                botTouchingCobweb, bot.isInWater(), -1, -1
+            );
+            if (healBrain.busy()) {
+                healBrain.tick(eatingBot, healInfo, false);
+                syncActionPriorityTag(client);
+                tickActionPriorityWatchdog(client);
+                return;
+            }
+
+            // Healing arbitrates before Critical Mode. WCRUN remains the existing
+            // action sequence; ordinary food is delegated to the shared eater.
             if (!actionPriorityTagActive && !isSpecialActionLocked()) {
                 if (tickCustomHealing(client, bot, opponent, botTouchingCobweb)) {
                     if (criticalModeActive) exitCriticalMode(client);
@@ -1457,6 +1523,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     return;
                 }
                 if (tryStartWindChargeHealing(client, bot, opponent, botTouchingCobweb)) return;
+                if (healBrain.tick(eatingBot, healInfo, true)) {
+                    if (criticalModeActive) exitCriticalMode(client);
+                    tickActionPriorityWatchdog(client);
+                    return;
+                }
             }
 
             // Run the close-range food retreat in the normal combat path too.
@@ -2092,50 +2163,43 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
     private boolean tickFoodRetreatMovement(Minecraft client, Player bot, Player opponent) {
         boolean holdingFood = isHoldingFood(bot);
-        boolean eatingFood = bot != null && bot.isUsingItem() && bot.getUseItem().has(DataComponents.FOOD);
+        boolean eatingFood = bot != null && bot.isUsingItem()
+            && bot.getUseItem().has(DataComponents.FOOD);
 
         if (!holdingFood || opponent == null || !opponent.isAlive()) {
-            if (foodRetreatActive) {
-                foodRetreatActive = false;
-                foodRetreatSawUse = false;
-                stopBotMove(client);
-            }
-            if (!holdingFood) foodRetreatFinishedWhileHeld = false;
+            if (foodRetreatActive) stopBotMove(client);
+            foodRetreatActive = false;
+            foodRetreatSawUse = false;
+            foodRetreatFinishedWhileHeld = false;
             return false;
         }
 
         if (foodRetreatFinishedWhileHeld && !eatingFood) return false;
-        if (foodRetreatActive && foodRetreatSawUse && !eatingFood) {
+
+        // Mark the completed bite so the same remaining stack does not trigger
+        // another automatic bite on the next tick.
+        if (foodRetreatActive && !healBrain.busy() && !eatingFood) {
             foodRetreatActive = false;
             foodRetreatSawUse = false;
             foodRetreatFinishedWhileHeld = true;
-            sendCommand(client, "player " + botName + " stop");
             stopBotMove(client);
             return false;
         }
 
-        double distance = bot.distanceTo(opponent);
-        // Start the food-only movement lock when food is held inside four blocks.
-        // Use the literal backward movement command: do not turn around and run forward.
-        if (!foodRetreatActive && distance > 4.0 && !eatingFood) return false;
-
-        if (!foodRetreatActive) {
+        EatingBotAdapter eatingBot = new EatingBotAdapter(client, bot);
+        if (eatingFood) {
             foodRetreatActive = true;
-            foodRetreatSawUse = false;
-            sendCommand(client, "player " + botName + " stop");
-            if (!eatingFood) sendCommand(client, "player " + botName + " use continuous");
+            foodRetreatSawUse = true;
+            return healBrain.adopt(eatingBot);
         }
 
-        if (eatingFood) foodRetreatSawUse = true;
+        if (bot.distanceTo(opponent) > 4.0) return false;
 
-        // Retreat backward until there is a 6.5-block gap. Once safe, stop moving
-        // but keep this tick locked so combat cannot interrupt the eating action.
-        if (distance < 6.5) {
-            applyMoveCommand(client, "move backward", false);
-        } else {
-            stopBotMove(client);
-        }
-        return true;
+        int selectedFoodSlot = getSelectedHotbarIndex(bot) + 1;
+        if (selectedFoodSlot < 1 || selectedFoodSlot > 9) return false;
+        foodRetreatActive = true;
+        foodRetreatSawUse = false;
+        return healBrain.request(eatingBot, selectedFoodSlot, selectedFoodSlot);
     }
 
     private void startPostHitStopAndTapBack(Minecraft client, Player bot) {
@@ -4670,31 +4734,24 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return;
         }
 
-        // Finish a started eating cycle even if the opponent closes the gap.
+        // The shared HealBrain owns the full eating cycle. This flag only
+        // prevents the DiaSMP branch from choosing a weapon during that cycle.
         if (diaEatingActive) {
-            diaEatingTicks--;
-            applyMoveCommand(client, "move forward", false);
-            if (diaEatingTicks <= 0) {
-                diaEatingActive = false;
-                sendCommand(client, "player " + botName + " stop");
-                applyMoveCommand(client, null, false);
-            }
-            return;
+            if (healBrain.busy()) return;
+            diaEatingActive = false;
+            diaEatingTicks = 0;
         }
 
         // Disengage when at least two hearts behind and the encounter has opened up.
         if (distance > 3.5 && opponent.getHealth() >= bot.getHealth() + 4.0F
             && bot.getFoodData().getSaturationLevel() < 19.0F) {
-            int foodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
+            int foodSlot = findHealingFoodSlot(bot);
             if (foodSlot > 0) {
                 sendCommand(client, "player " + botName + " look back");
-                sendCommand(client, "player " + botName + " hotbar " + foodSlot);
                 sendCommand(client, "player " + botName + " jump once");
-                sendCommand(client, "player " + botName + " use continuous");
-                diaEatingActive = true;
-                diaEatingTicks = 33;
-                applyMoveCommand(client, "move forward", false);
-                return;
+                diaEatingActive = healBrain.request(new EatingBotAdapter(client, bot), foodSlot);
+                diaEatingTicks = 0;
+                if (diaEatingActive) return;
             }
         }
 
@@ -5669,33 +5726,20 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private void tickWindChargeHealFollowup(Minecraft client, Player bot) {
-        if (windHealDelayTicks >= 0) {
-            if (windHealDelayTicks > 0) {
-                windHealDelayTicks--;
-                return;
-            }
-            if (windHealFoodSlot > 0) {
-                sendCommand(client, "player " + botName + " hotbar " + windHealFoodSlot);
-                sendCommand(client, "player " + botName + " use continuous");
-                windHealEatTicks = 32;
-            } else {
-                windHealDelayTicks = -1;
-            }
-            windHealDelayTicks = -1;
+        if (windHealDelayTicks < 0) return;
+        if (windHealDelayTicks > 0) {
+            windHealDelayTicks--;
             return;
         }
 
-        if (windHealEatTicks > 0) {
-            windHealEatTicks--;
-            if (windHealEatTicks == 0) {
-                sendCommand(client, "player " + botName + " stop");
-                if (windHealReturnSlot > 0) {
-                    sendCommand(client, "player " + botName + " hotbar " + windHealReturnSlot);
-                }
-                windHealFoodSlot = -1;
-                windHealReturnSlot = -1;
-            }
+        windHealDelayTicks = -1;
+        if (windHealFoodSlot > 0) {
+            healBrain.request(new EatingBotAdapter(client, bot),
+                windHealFoodSlot, windHealReturnSlot);
         }
+        windHealEatTicks = 0;
+        windHealFoodSlot = -1;
+        windHealReturnSlot = -1;
     }
 
     private void clearLowHealthEscape() {
@@ -5724,12 +5768,13 @@ public class PvPBotLT4Client implements ClientModInitializer {
         sendCommand(client, "player " + botName + " stop");
         windChargeBumpStep = 1;
         windChargeBumpDelayTicks = 1;
-        windChargeBumpFoodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
+        windChargeBumpFoodSlot = findHealingFoodSlot(bot);
         int actualWindSlot = findOrMoveHotbarSlot(bot,
             stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
         if (actualWindSlot < 1) { clearWindChargeBumpState(); return; }
         windChargeBumpFoodReturnTicks = 0;
         windChargeBumpEatingTicks = 0;
+        windChargeBumpReturnSlot = getSelectedHotbarIndex(bot) + 1;
         windChargeBumpAimPoint = RANDOM.nextBoolean()
             ? new Vec3(opponent.getX(), opponent.getY() + 0.05, opponent.getZ())
             : opponent.getEyePosition(1.0F);
@@ -5750,6 +5795,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
         windChargeBumpFoodSlot = -1;
         windChargeBumpFoodReturnTicks = 0;
         windChargeBumpEatingTicks = 0;
+        windChargeBumpReturnSlot = -1;
         windChargeBumpAimPoint = null;
     }
 
@@ -5758,21 +5804,12 @@ public class PvPBotLT4Client implements ClientModInitializer {
             if (windChargeBumpFoodReturnTicks > 0) {
                 windChargeBumpFoodReturnTicks--;
                 if (windChargeBumpFoodReturnTicks == 0 && windChargeBumpFoodSlot > 0) {
-                    // The old follow-up selected food but never started eating.
-                    sendCommand(client, "player " + botName + " hotbar " + windChargeBumpFoodSlot);
-                    sendCommand(client, "player " + botName + " use continuous");
+                    healBrain.request(new EatingBotAdapter(client, bot),
+                        windChargeBumpFoodSlot, windChargeBumpReturnSlot);
                     windChargeBumpFoodSlot = -1;
-                    windChargeBumpEatingTicks = 32;
+                    windChargeBumpEatingTicks = 0;
+                    windChargeBumpReturnSlot = -1;
                     windChargeBumpAimPoint = null;
-                }
-            }
-            if (windChargeBumpEatingTicks > 0) {
-                windChargeBumpEatingTicks--;
-                if (windChargeBumpEatingTicks == 0) {
-                    sendCommand(client, "player " + botName + " stop");
-                    sendCommand(client, "tag " + botName + " remove botrinex_action_priority");
-                    actionPriorityTagActive = false;
-                    actionPriorityTicks = 0;
                 }
             }
             // While the bump sequence owns the bot, run the post-throw side-step here.
@@ -5845,6 +5882,15 @@ public class PvPBotLT4Client implements ClientModInitializer {
     }
 
     private int findHealingFoodSlot(Player bot) {
+        if (bot == null) return -1;
+        // Ordinary food cannot be consumed at full hunger. Prefer a golden
+        // apple when health is missing so healing still works at hunger 20.
+        if (bot.getHealth() < bot.getMaxHealth()
+            && bot.getFoodData().getFoodLevel() >= 20) {
+            int goldenApple = findOrMoveHotbarSlot(bot,
+                stack -> !stack.isEmpty() && stack.is(Items.GOLDEN_APPLE), 3);
+            if (goldenApple > 0) return goldenApple;
+        }
         return findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
     }
 
@@ -5867,22 +5913,11 @@ public class PvPBotLT4Client implements ClientModInitializer {
             return false;
         }
 
-        if (customHealingMode == 0 && !botTouchingCobweb
-            && bot.distanceTo(opponent) >= 8.0
-            && bot.getHealth() <= opponent.getHealth() - 4.0F
-            && hasHealingNeed(bot)) {
-            int foodSlot = findHealingFoodSlot(bot);
-            if (foodSlot > 0) {
-                customHealingMode = 2;
-                customHealingTargetUuid = opponent.getUUID();
-                customHealingTicks = 32;
-                sendCommand(client, "player " + botName + " hotbar " + foodSlot);
-                sendCommand(client, "player " + botName + " use continuous");
-                applyMoveCommand(client, "move backward", false);
-                return true;
-            }
-        }
+        EatingBotAdapter eatingBot = new EatingBotAdapter(client, bot);
+        double distance = bot.distanceTo(opponent);
 
+        // HEALWEB preparation remains part of the existing cobweb placement
+        // pipeline. The actual bite is handed to the shared EatController.
         if (customHealingMode == 1) {
             if (!opponent.getUUID().equals(customHealingTargetUuid) || botTouchingCobweb) {
                 stopCustomHealing(client, bot);
@@ -5898,91 +5933,48 @@ public class PvPBotLT4Client implements ClientModInitializer {
                     executeCob(client, bot, opponent, opponent.blockPosition(), CobwebType.HEALWEB);
                 }
                 int foodSlot = findHealingFoodSlot(bot);
+                customHealingMode = 0;
+                customHealingTargetUuid = null;
                 if (foodSlot < 1) {
                     stopCustomHealing(client, bot);
                     return false;
                 }
-                sendCommand(client, "player " + botName + " hotbar " + foodSlot);
-                sendCommand(client, "player " + botName + " use continuous");
-                sendCommand(client, "player " + botName + " jump continuous");
-                applyMoveCommand(client, "move backward", false);
-                customHealingTicks = 32;
-                customHealingSawUse = true;
-                return true;
-            }
-            if (customHealingTicks > 0) {
-                customHealingTicks--;
-                if (customHealingTicks == 0 || !hasHealingNeed(bot)) {
-                    stopCustomHealing(client, bot);
-                    return false;
-                }
-                return true;
+                return healBrain.request(eatingBot, foodSlot);
             }
             return true;
         }
 
-        if (customHealingMode == 2 || customHealingMode == 3 || customHealingMode == 4) {
-            double distance = bot.distanceTo(opponent);
-            if ((customHealingMode == 3 || customHealingMode == 4)
-                && (botTouchingCobweb || distance <= 3.0)) {
+        // Close-range low-health setup: back away first, then let the shared
+        // eater equip, use, retreat, and restore the previous hotbar slot.
+        if (customHealingMode == 3) {
+            if (botTouchingCobweb || distance <= 3.0) {
                 stopCustomHealing(client, bot);
                 return false;
             }
-            if (customHealingMode == 2 && distance < 6.0) {
-                stopCustomHealing(client, bot);
-                return false;
-            }
-            if (customHealingMode == 3) {
-                if (distance < 5.0) {
-                    Vec3 away = bot.position().subtract(opponent.position());
-                    Vec3 flatAway = new Vec3(away.x, 0.0, away.z);
-                    if (flatAway.lengthSqr() < 0.001) flatAway = new Vec3(0.0, 0.0, 1.0);
-                    flatAway = flatAway.normalize();
-                    // Keep facing the opponent and use the actual backward command
-                    // rather than turning around and issuing forward movement.
-                    applyMoveCommand(client, "move backward", false);
-                    return true;
-                }
-                int foodSlot = findHealingFoodSlot(bot);
-                if (foodSlot < 1) {
-                    stopCustomHealing(client, bot);
-                    return false;
-                }
-                customHealingMode = 4;
-                customHealingTicks = 32;
-                sendCommand(client, "player " + botName + " stop");
-                sendCommand(client, "player " + botName + " hotbar " + foodSlot);
-                sendCommand(client, "player " + botName + " use continuous");
+            if (distance < 5.0) {
+                applyMoveCommand(client, "move backward", false);
                 return true;
             }
-            if (!hasHealingNeed(bot) || customHealingTicks <= 0) {
+            int foodSlot = findHealingFoodSlot(bot);
+            customHealingMode = 0;
+            customHealingTargetUuid = null;
+            if (foodSlot < 1) {
                 stopCustomHealing(client, bot);
                 return false;
             }
-            customHealingTicks--;
-            if (customHealingMode == 2 || (customHealingMode == 4 && distance <= 4.0)) {
-                applyMoveCommand(client, "move backward", false);
-            }
-            return true;
+            return healBrain.request(eatingBot, foodSlot);
         }
 
-        // Start low-health hit-web healing only after a confirmed successful hit.
+        // Retire legacy timer states; all active eating is now owned by HealBrain.
+        if (customHealingMode == 2 || customHealingMode == 4) {
+            customHealingMode = 0;
+            customHealingTicks = 0;
+            customHealingTargetUuid = null;
+        }
+
+        // Start low-health HEALWEB only when the opponent has the health lead.
         if (botTouchingCobweb || !hasHealingNeed(bot)
             || bot.getHealth() > 10.0F || opponent.getHealth() <= bot.getHealth()) return false;
-
-        double distance = bot.distanceTo(opponent);
-        if (distance >= 6.0) {
-            int foodSlot = findHealingFoodSlot(bot);
-            if (foodSlot > 0) {
-                customHealingMode = 2;
-                customHealingTargetUuid = opponent.getUUID();
-                customHealingTicks = 32;
-                sendCommand(client, "player " + botName + " hotbar " + foodSlot);
-                sendCommand(client, "player " + botName + " use continuous");
-                applyMoveCommand(client, "move backward", false);
-                return true;
-            }
-        }
 
         if (distance < 5.0 && customHealingMode == 0) {
             int foodSlot = findHealingFoodSlot(bot);
@@ -6007,7 +5999,7 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
         int healWindSlot = findOrMoveHotbarSlot(bot,
             stack -> !stack.isEmpty() && stack.is(Items.WIND_CHARGE), 1);
-        int healFoodSlot = findOrMoveHotbarSlot(bot, this::isAnyFoodStack, 3);
+        int healFoodSlot = findHealingFoodSlot(bot);
         if (healWindSlot <= 0 || healFoodSlot <= 0
             || !queueManualAction(client, bot, opponent, "wcrun", healWindSlot)) return false;
 
@@ -6160,6 +6152,8 @@ public class PvPBotLT4Client implements ClientModInitializer {
 
             actionPriorityTagActive = false;
             actionPriorityTicks = 0;
+            healBrain.reset();
+            windChargeBumpReturnSlot = -1;
             foodRetreatActive = false;
             foodRetreatSawUse = false;
             foodRetreatFinishedWhileHeld = false;
