@@ -64,7 +64,9 @@ public final class EatController {
         boolean eating=bot.isEating();
         if(eating) sawEating=true;
         if(!sawEating && ticks>12){ finish(bot); return true; }
-        if(sawEating && !eating && ticks>=18){ finish(bot); return true; }
+        // Do not mistake a brief client/server use-state flicker for a completed bite.
+        // Normal food use takes about 32 ticks; only finish early after that window.
+        if(sawEating && !eating && ticks>=32){ finish(bot); return true; }
         if(ticks>=48){ finish(bot); return true; }
 
         if(forceRetreat || enemyDistance<=4.0 || (retreating && enemyDistance<6.5)){
