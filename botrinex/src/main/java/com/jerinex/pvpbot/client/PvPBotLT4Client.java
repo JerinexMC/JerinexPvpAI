@@ -46,7 +46,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.ListIterator;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
@@ -501,7 +500,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
         manualSpearHoldTicks = 0;
         manualSpearTargetHealth = -1.0F;
         manualSpearTargetUuid = null;
-        timedCobwebs.clear();
         pendingCobwebWaterClearPos = null;
         pendingCobwebWaterClearTicks = -1;
         cobwebWaterEscapeCooldownTicks = 0;
