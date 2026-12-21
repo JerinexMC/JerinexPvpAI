@@ -1420,7 +1420,6 @@ public class PvPBotLT4Client implements ClientModInitializer {
                 tickPendingCounterCob(client, bot, opponent);
                 tickPendingWindCharge(client, bot, false);
             }
-            if (botTouchingCobweb) exitCriticalMode(client);
             if (!isSpecialActionLocked()) tickQueuedCritJump(client, bot);
             tickCritOpening(client, bot, opponent);
             if (criticalModeActive) {
